@@ -1,0 +1,65 @@
+# =============================================================================
+# HermitCore — .gitignore (Python, Flet, PyInstaller, Audit Outputs & IDEs)
+# =============================================================================
+
+# Python bytecode & caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Packaging, builds & PyInstaller
+build/
+dist/
+*.egg-info/
+*.egg
+*.whl
+.eggs/
+wheelhouse/*.whl
+
+# Local audit outputs, demo runs & user preferences
+audit_*/
+demo_cpp98_output/
+.hermitcore/
+.legacy_cpp_audit/
+hermitcore_settings.json
+*.log
+
+# Flet / Flutter local build caches
+.flet/
+assets_build/
+
+# IDEs & editors
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS artifacts (Windows / macOS / Linux)
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+.DS_Store
+*.lnk
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+*.bak
+
+antigravity/
+samples/

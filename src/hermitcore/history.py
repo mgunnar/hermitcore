@@ -1,0 +1,538 @@
+"""Past-audit discovery, summaries, cross-run comparison, environment diagnostics, and user preferences.
+
+All functions here only READ previous audit output directories (never the audited source tree),
+except `save_preferences` / `write_sample_config`, which write to user-chosen locations that are
+validated to be outside the audited roots.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import platform
+import sys
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any
+
+from hermitcore import __version__
+from hermitcore.models.finding import VALID_SEVERITIES
+
+PREFS_ENV_VAR = "HERMITCORE_HOME"
+MAX_RECENT_ITEMS = 10
+
+
+@dataclass
+class AuditRunSummary:
+    """Lightweight summary of a previously generated audit directory."""
+
+    audit_id: str
+    path: str
+    root_path: str = ""
+    project_name: str = ""
+    started_at_local: str = ""
+    completed_at_local: str = ""
+    date_label: str = ""
+    migration_label: str = ""
+    tool_version: str = ""
+    duration_seconds: float = 0.0
+    exit_code: int | None = None
+    solutions: int = 0
+    projects: int = 0
+    findings_total: int = 0
+    by_severity: dict[str, int] = field(default_factory=dict)
+    hours_min: float = 0.0
+    hours_max: float = 0.0
+    hours_friendly: str = ""
+    partial: bool = False
+    has_pdf: bool = False
+    valid_metadata: bool = True
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
+class FindingKey:
+    """Stable comparison identity for a finding across runs (rule + affected scope)."""
+
+    rule_id: str
+    scope: str
+    title: str
+    severity: str
+
+    @property
+    def key(self) -> tuple[str, str]:
+        return (self.rule_id, self.scope)
+
+
+@dataclass
+class AuditComparison:
+    """Delta between a baseline audit and a newer audit."""
+
+    baseline_id: str
+    current_id: str
+    new_findings: list[FindingKey] = field(default_factory=list)
+    resolved_findings: list[FindingKey] = field(default_factory=list)
+    persisting_findings: list[FindingKey] = field(default_factory=list)
+    severity_delta: dict[str, int] = field(default_factory=dict)
+    solutions_delta: int = 0
+    projects_delta: int = 0
+
+
+@dataclass
+class UserPreferences:
+    """Unified JSON app configuration: paths, scan profile, UI, and safe rule overrides/custom rules."""
+
+    schema_version: str = "2.0"
+    last_root_path: str = ""
+    last_output_dir: str = ""
+    last_history_dir: str = ""
+    last_config_file: str = ""
+    recent_roots: list[str] = field(default_factory=list)
+    recent_outputs: list[str] = field(default_factory=list)
+    default_output: str = ""
+    default_config: str = ""
+    source_language: str = "auto"
+    target_language: str = "same"
+    source_standard: str = "auto"
+    target_standard: str = "c++23"
+    migration_mode: str = "upgrade"
+    enabled_languages: list[str] = field(default_factory=list)
+    enabled_plugins: list[str] = field(default_factory=list)
+    generate_pdf: bool = False
+    pdf_mode: str = "all"
+    pdf_view: str = "full"
+    anonymize_paths: bool = False
+    hash_binaries: bool = False
+    theme_mode: str = "system"  # system | dark | light
+    code_font_size: int = 12
+    source_max_mb: float = 16.0
+    source_context_lines: int = 10
+    default_qt_strategy: str = "remove_framework"
+    default_misra_profile: str = "all"
+    rule_overrides: dict[str, dict[str, Any]] = field(default_factory=dict)
+    custom_rules: list[dict[str, Any]] = field(default_factory=list)
+
+    def remember_root(self, root: str) -> None:
+        cleaned = root.strip()
+        if cleaned:
+            self.last_root_path = cleaned
+            self.recent_roots = _push_recent(self.recent_roots, cleaned)
+
+    def remember_output(self, output: str) -> None:
+        cleaned = output.strip()
+        if cleaned:
+            self.last_output_dir = cleaned
+            self.default_output = cleaned
+            self.recent_outputs = _push_recent(self.recent_outputs, cleaned)
+            if not self.last_history_dir:
+                self.last_history_dir = cleaned
+
+
+def _push_recent(items: list[str], value: str) -> list[str]:
+    norm = os.path.normcase(os.path.abspath(value))
+    kept = [i for i in items if os.path.normcase(os.path.abspath(i)) != norm]
+    return [value, *kept][:MAX_RECENT_ITEMS]
+
+
+def _read_json(path: Path) -> dict[str, Any] | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def is_audit_directory(path: Path) -> bool:
+    """Return True if `path` looks like an `audit_*` run directory produced by this tool."""
+    return path.is_dir() and path.name.startswith("audit_") and (path / "metadata").is_dir()
+
+
+def format_audit_timestamp(iso_str: str, fallback: str = "") -> str:
+    """Convert ISO timestamp like '2026-12-05T13:10:42-03:00' into human-readable '05/12/2026 13:10'."""
+    raw = (iso_str or "").strip()
+    if len(raw) >= 16 and raw[4:5] == "-" and raw[7:8] == "-":
+        yyyy, mm, dd = raw[0:4], raw[5:7], raw[8:10]
+        hhmm = raw[11:16]
+        return f"{dd}/{mm}/{yyyy} {hhmm}"
+    return raw or fallback
+
+
+def derive_project_name(root_path: str, inventory: dict[str, Any] | None = None) -> str:
+    """Determine a clear human-readable project name for history and reports."""
+    if root_path:
+        cleaned = root_path.rstrip("\\/ ")
+        if cleaned:
+            name = Path(cleaned).name
+            if name:
+                return name
+    if isinstance(inventory, dict):
+        sols = inventory.get("solutions", []) or []
+        if sols and isinstance(sols[0], dict) and sols[0].get("name"):
+            return str(sols[0]["name"])
+        projs = inventory.get("projects", []) or []
+        if projs and isinstance(projs[0], dict) and projs[0].get("name"):
+            return str(projs[0]["name"])
+    return "Projeto Auditado"
+
+
+def summarize_audit_dir(audit_dir: Path) -> AuditRunSummary:
+    """Build a summary for one audit directory, tolerating missing or corrupted JSON files."""
+    from hermitcore.analyzers.effort import format_hours_friendly, parse_range_to_hours
+
+    meta = _read_json(audit_dir / "metadata" / "audit_metadata.json")
+    cov = _read_json(audit_dir / "metadata" / "coverage.json") or {}
+    fnd = _read_json(audit_dir / "findings" / "findings.json") or {}
+    inv = _read_json(audit_dir / "inventory" / "inventory.json") or {}
+
+    summary = AuditRunSummary(audit_id=audit_dir.name, path=str(audit_dir))
+    if meta is None:
+        summary.valid_metadata = False
+    else:
+        summary.audit_id = str(meta.get("audit_id", audit_dir.name))
+        summary.root_path = str(meta.get("root_path", ""))
+        summary.started_at_local = str(meta.get("started_at_local", ""))
+        summary.completed_at_local = str(meta.get("completed_at_local", ""))
+        summary.tool_version = str(meta.get("tool_version", ""))
+        summary.duration_seconds = float(meta.get("duration_seconds", 0.0) or 0.0)
+        exit_raw = meta.get("exit_code")
+        summary.exit_code = int(exit_raw) if isinstance(exit_raw, int) else None
+        mp = meta.get("migration_profile", {})
+        if isinstance(mp, dict) and mp:
+            sl = str(mp.get("source_language", "auto"))
+            ss = str(mp.get("source_standard", "auto"))
+            tl = str(mp.get("target_language", "same"))
+            ts = str(mp.get("target_standard", "auto"))
+            summary.migration_label = f"{sl} ({ss}) -> {tl} ({ts})"
+
+    summary.project_name = derive_project_name(summary.root_path, inv)
+    summary.date_label = format_audit_timestamp(
+        summary.completed_at_local or summary.started_at_local,
+        fallback=summary.audit_id,
+    )
+    summary.solutions = int(cov.get("solutions_total", 0) or 0)
+    summary.projects = int(cov.get("projects_total", 0) or 0)
+    summary.partial = bool(cov.get("partial_audit", False))
+    summary.findings_total = int(fnd.get("findings_count", 0) or 0)
+    by_sev = fnd.get("by_severity", {})
+    summary.by_severity = {s: int(by_sev.get(s, 0)) for s in VALID_SEVERITIES} if isinstance(by_sev, dict) else {}
+
+    h_min = 0.0
+    h_max = 0.0
+    for t in (inv.get("roadmap_tasks", []) or []):
+        if not isinstance(t, dict):
+            continue
+        lo = float(t.get("estimated_hours_min", 0.0) or 0.0)
+        hi = float(t.get("estimated_hours_max", 0.0) or 0.0)
+        if hi <= 0:
+            lo, hi = parse_range_to_hours(str(t.get("effort_estimate", "")))
+        h_min += lo
+        h_max += hi
+    summary.hours_min = round(h_min, 1)
+    summary.hours_max = round(h_max, 1)
+    summary.hours_friendly = format_hours_friendly(h_min, h_max, include_days=False) if h_max > 0 else "0h"
+
+    pdf_dir = audit_dir / "pdf"
+    summary.has_pdf = pdf_dir.is_dir() and any(pdf_dir.glob("*.pdf"))
+    return summary
+
+
+def list_audit_runs(output_parent: Path) -> list[AuditRunSummary]:
+    """List past audit runs inside `output_parent`, newest first."""
+    if not output_parent.exists() or not output_parent.is_dir():
+        return []
+    runs = [summarize_audit_dir(p) for p in output_parent.iterdir() if is_audit_directory(p)]
+
+    def _sort_key(r: AuditRunSummary) -> tuple[str, int, str]:
+        p = Path(r.path)
+        try:
+            mtime = p.stat().st_mtime_ns
+        except OSError:
+            mtime = 0
+        return (r.started_at_local or p.name, mtime, p.name)
+
+    runs.sort(key=_sort_key, reverse=True)
+    return runs
+
+
+def list_report_files(audit_dir: Path) -> list[Path]:
+    """List human-readable report files (Markdown + PDF + instructions) in an audit directory."""
+    files: list[Path] = sorted(audit_dir.glob("*.md"))
+    files += sorted((audit_dir / "instructions").glob("*.md")) if (audit_dir / "instructions").is_dir() else []
+    files += sorted((audit_dir / "pdf").glob("*.pdf")) if (audit_dir / "pdf").is_dir() else []
+    return files
+
+
+def read_report_text(report_path: Path, max_lines: int | None = None) -> str:
+    """Read a Markdown/text report for terminal display (PDFs are not rendered as text)."""
+    if report_path.suffix.lower() == ".pdf":
+        return f"[PDF] {report_path} ({report_path.stat().st_size} bytes) — abra em um leitor de PDF."
+    text = report_path.read_text(encoding="utf-8", errors="replace")
+    if max_lines is not None:
+        lines = text.splitlines()
+        if len(lines) > max_lines:
+            remaining = len(lines) - max_lines
+            return "\n".join(lines[:max_lines]) + f"\n... ({remaining} linha(s) restante(s))"
+    return text
+
+
+def _finding_keys(audit_dir: Path) -> dict[tuple[str, str], FindingKey]:
+    payload = _read_json(audit_dir / "findings" / "findings.json") or {}
+    keys: dict[tuple[str, str], FindingKey] = {}
+    for item in payload.get("findings", []):
+        if not isinstance(item, dict):
+            continue
+        scope_parts = sorted(item.get("affected_projects", []) or []) + sorted(
+            item.get("affected_configurations", []) or []
+        )
+        fk = FindingKey(
+            rule_id=str(item.get("rule_id", "?")),
+            scope=",".join(scope_parts) or str(item.get("title", "")),
+            title=str(item.get("title", "")),
+            severity=str(item.get("severity", "")),
+        )
+        keys[fk.key] = fk
+    return keys
+
+
+def compare_audits(baseline_dir: Path, current_dir: Path) -> AuditComparison:
+    """Compare two audit runs: new, resolved, and persisting findings plus inventory deltas."""
+    base_keys = _finding_keys(baseline_dir)
+    curr_keys = _finding_keys(current_dir)
+    base_sum = summarize_audit_dir(baseline_dir)
+    curr_sum = summarize_audit_dir(current_dir)
+
+    comp = AuditComparison(baseline_id=base_sum.audit_id, current_id=curr_sum.audit_id)
+    comp.new_findings = sorted(
+        (curr_keys[k] for k in curr_keys.keys() - base_keys.keys()), key=lambda f: f.key
+    )
+    comp.resolved_findings = sorted(
+        (base_keys[k] for k in base_keys.keys() - curr_keys.keys()), key=lambda f: f.key
+    )
+    comp.persisting_findings = sorted(
+        (curr_keys[k] for k in curr_keys.keys() & base_keys.keys()), key=lambda f: f.key
+    )
+    comp.severity_delta = {
+        s: curr_sum.by_severity.get(s, 0) - base_sum.by_severity.get(s, 0) for s in VALID_SEVERITIES
+    }
+    comp.solutions_delta = curr_sum.solutions - base_sum.solutions
+    comp.projects_delta = curr_sum.projects - base_sum.projects
+    return comp
+
+
+def format_comparison(comp: AuditComparison, max_items: int = 25) -> str:
+    """Render a comparison as readable terminal/Markdown text."""
+    lines = [
+        f"# Comparação de Auditorias: {comp.baseline_id} -> {comp.current_id}",
+        "",
+        f"- Soluções: {comp.solutions_delta:+d} | Projetos: {comp.projects_delta:+d}",
+        f"- Novos findings: {len(comp.new_findings)} | Resolvidos: {len(comp.resolved_findings)} | Persistentes: {len(comp.persisting_findings)}",
+        "- Delta por severidade: " + ", ".join(f"{s}={d:+d}" for s, d in comp.severity_delta.items()),
+    ]
+    for label, items in (("Novos", comp.new_findings), ("Resolvidos", comp.resolved_findings)):
+        lines.extend(["", f"## {label}"])
+        if not items:
+            lines.append("- (nenhum)")
+        for fk in items[:max_items]:
+            lines.append(f"- [{fk.severity}] {fk.rule_id} — {fk.title}")
+        if len(items) > max_items:
+            lines.append(f"- ... (+{len(items) - max_items})")
+    return "\n".join(lines) + "\n"
+
+
+def format_run_table(runs: list[AuditRunSummary]) -> str:
+    """Render past runs as a compact numbered table for the terminal."""
+    if not runs:
+        return "(nenhuma auditoria encontrada)\n"
+    header = f"{'#':>3}  {'Auditoria':<34} {'Sln':>4} {'Proj':>5} {'Find':>5} {'Crit':>4} {'High':>4}  {'PDF':<3} Status"
+    rows = [header, "-" * len(header)]
+    for idx, r in enumerate(runs, start=1):
+        status = "PARCIAL" if r.partial else ("INVALIDO" if not r.valid_metadata else "OK")
+        rows.append(
+            f"{idx:>3}  {r.audit_id[:34]:<34} {r.solutions:>4} {r.projects:>5} {r.findings_total:>5} "
+            f"{r.by_severity.get('Critical', 0):>4} {r.by_severity.get('High', 0):>4}  "
+            f"{'sim' if r.has_pdf else 'não':<3} {status}"
+        )
+    return "\n".join(rows) + "\n"
+
+
+def run_environment_diagnostics() -> dict[str, str]:
+    """Passive, offline diagnostics for the tool environment (no network, no process execution)."""
+    from hermitcore.reporting.pdf_report import is_pdf_backend_available
+    from hermitcore.util.environment import detect_local_toolchains_passively
+
+    diag: dict[str, str] = {
+        "tool_version": __version__,
+        "python_version": sys.version.split()[0],
+        "python_ok": "yes" if sys.version_info >= (3, 11) else "no (requires >= 3.11)",
+        "platform": platform.platform(),
+        "pdf_backend_fpdf2": "available" if is_pdf_backend_available() else "missing (install from wheelhouse/pdf)",
+        "preferences_file": str(preferences_path()),
+    }
+    for k, v in detect_local_toolchains_passively().items():
+        diag[f"toolchain_{k}"] = v
+    return diag
+
+
+def preferences_path() -> Path:
+    """Location of the menu preferences file (override with HERMITCORE_HOME)."""
+    base = os.environ.get(PREFS_ENV_VAR)
+    home = Path(base) if base else Path.home() / ".hermitcore"
+    return home / "preferences.json"
+
+
+def _coerce_preferences(data: dict[str, Any]) -> UserPreferences:
+    """Safely validate and deserialize a unified JSON configuration dictionary into `UserPreferences`."""
+    import re as _re
+
+    prefs = UserPreferences()
+    defaults = asdict(prefs)
+    for key in defaults:
+        if key in data and key not in ("rule_overrides", "custom_rules"):
+            setattr(prefs, key, data[key])
+
+    # Backfill paths from legacy preferences files cleanly
+    if not prefs.last_root_path and prefs.recent_roots:
+        prefs.last_root_path = str(prefs.recent_roots[0])
+    if not prefs.last_output_dir:
+        prefs.last_output_dir = prefs.default_output or (str(prefs.recent_outputs[0]) if prefs.recent_outputs else "")
+    if not prefs.last_history_dir and prefs.last_output_dir:
+        prefs.last_history_dir = prefs.last_output_dir
+    if not prefs.last_config_file and prefs.default_config:
+        prefs.last_config_file = prefs.default_config
+
+    if prefs.theme_mode not in ("system", "dark", "light"):
+        prefs.theme_mode = "system"
+    prefs.code_font_size = max(10, min(18, int(prefs.code_font_size or 12)))
+    prefs.source_max_mb = max(1.0, min(64.0, float(prefs.source_max_mb or 16.0)))
+    prefs.source_context_lines = max(3, min(40, int(prefs.source_context_lines or 10)))
+
+    # Validate rule overrides safely
+    raw_ov = data.get("rule_overrides")
+    if isinstance(raw_ov, dict):
+        clean_ov: dict[str, dict[str, Any]] = {}
+        for rid, entry in raw_ov.items():
+            if not isinstance(rid, str) or not rid.strip() or not isinstance(entry, dict):
+                continue
+            sev = str(entry.get("severity_override") or "").strip()
+            if sev and sev not in VALID_SEVERITIES:
+                sev = ""
+            clean_ov[rid.strip()] = {
+                "enabled": bool(entry.get("enabled", True)),
+                "severity_override": sev,
+                "display_name": str(entry.get("display_name") or "").strip()[:160],
+                "justification": str(entry.get("justification") or "").strip()[:400],
+            }
+        prefs.rule_overrides = clean_ov
+
+    # Validate custom rules safely (regex must compile!)
+    raw_cr = data.get("custom_rules")
+    if isinstance(raw_cr, list):
+        clean_cr: list[dict[str, Any]] = []
+        seen_ids: set[str] = set()
+        for entry in raw_cr:
+            if not isinstance(entry, dict):
+                continue
+            rid = str(entry.get("rule_id") or "").strip()
+            pat = str(entry.get("pattern") or "").strip()
+            title = str(entry.get("title") or rid).strip()
+            if not rid or not pat or rid in seen_ids:
+                continue
+            try:
+                _re.compile(pat, _re.MULTILINE)
+            except _re.error:
+                continue
+            sev = str(entry.get("severity") or "Medium").strip()
+            if sev not in VALID_SEVERITIES:
+                sev = "Medium"
+            exts = entry.get("applicable_extensions") or [".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx"]
+            clean_cr.append(
+                {
+                    "rule_id": rid,
+                    "title": title[:160],
+                    "pattern": pat,
+                    "severity": sev,
+                    "category": str(entry.get("category") or "cpp_compatibility").strip(),
+                    "detection_method": "regex_raw" if entry.get("detection_method") == "regex_raw" else "regex_code",
+                    "applicable_extensions": [str(x).strip().lower() for x in exts if str(x).strip()],
+                    "why_problem": str(entry.get("why_problem") or "").strip()[:800],
+                    "recommendation": str(entry.get("recommendation") or "").strip()[:400],
+                    "enabled": bool(entry.get("enabled", True)),
+                }
+            )
+            seen_ids.add(rid)
+        prefs.custom_rules = clean_cr
+    return prefs
+
+
+def load_preferences() -> UserPreferences:
+    data = _read_json(preferences_path())
+    if not data:
+        return UserPreferences()
+    return _coerce_preferences(data)
+
+
+def save_preferences(prefs: UserPreferences) -> Path:
+    path = preferences_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(asdict(prefs), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return path
+
+
+def export_preferences_json(prefs: UserPreferences, target_path: Path) -> Path:
+    """Export ALL unified app settings, paths, and rule customizations into a portable JSON file."""
+    out = target_path.resolve()
+    out.parent.mkdir(parents=True, exist_ok=True)
+    payload = asdict(prefs)
+    payload["schema_version"] = "2.0"
+    payload["exported_by"] = f"hermitcore {__version__}"
+    out.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return out
+
+
+def import_preferences_json(source_path: Path) -> UserPreferences:
+    """Load, validate, and persist a unified JSON configuration file exported earlier."""
+    raw = json.loads(source_path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise ValueError("O arquivo JSON de configuração deve conter um objeto raiz válido.")
+    prefs = _coerce_preferences(raw)
+    save_preferences(prefs)
+    return prefs
+
+
+SAMPLE_CONFIG_TEMPLATE = """# hermitcore configuration (generated by `init-config`)
+informed_boost_version = "1.42.0"
+informed_codejock_version = "11.1.3"
+max_file_size_mb = 16.0
+hash_binaries = false
+inspect_binaries = true
+anonymize_paths = false
+generate_pdf = false
+pdf_mode = "all"          # all | individual | dossier
+min_summary_severity = "Low"
+
+excluded_dirs = [".git", ".svn", ".hg", ".vs", "Debug", "Release", "x64", "Win32", "ipch", "obj", "out", "build"]
+excluded_globs = ["cmake-build-*", "*.suo", "*.ncb", "*.aps", "*.user"]
+include_roots = []
+
+[path_aliases]
+# "X:\\\\SharedSdk" = "D:\\\\LocalMirror\\\\SharedSdk"
+
+[legacy_32bit_library]
+names = []
+dlls = []
+libs = []
+paths = []
+headers = []
+exported_symbols = []
+"""
+
+
+def write_sample_config(target: Path, overwrite: bool = False) -> Path:
+    """Write a commented starter TOML config. Refuses to overwrite unless `overwrite=True`."""
+    if target.exists() and not overwrite:
+        raise FileExistsError(f"Config file already exists: {target}")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(SAMPLE_CONFIG_TEMPLATE, encoding="utf-8")
+    return target

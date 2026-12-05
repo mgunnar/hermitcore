@@ -1,0 +1,17 @@
+# Demo configuration: C++98 -> VS2022 / C++23 (+ Qt remove_framework)
+informed_boost_version = "1.42.0"
+informed_codejock_version = "11.1.3"
+generate_pdf = true
+pdf_mode = "all"
+pdf_view = "full"
+
+[migration]
+mode = "upgrade"
+source_language = "cpp"
+target_language = "same"
+source_standard = "c++98"
+target_standard = "c++23"
+target_toolchain = "vs2022-v143"
+
+[plugins.qt]
+strategy = "remove_framework"

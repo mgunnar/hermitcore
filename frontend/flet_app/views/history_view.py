@@ -1,0 +1,475 @@
+"""Project History & Remediation Burn-down Progress view (Flet 1.x) with one-click Re-Scan."""
+
+from __future__ import annotations
+
+import threading
+from typing import Callable
+
+import flet as ft
+
+from frontend.flet_app.components import info_banner, kpi_card, severity_badge, surface_card
+from frontend.flet_app.state import AuditAppState
+from frontend.flet_app.theme import icon, palette
+from hermitcore.service import ScanProgressEvent
+
+
+def build_history_view(
+    page: ft.Page,
+    state: AuditAppState,
+    *,
+    file_picker: ft.FilePicker,
+    on_open_audit: Callable[[str], None],
+) -> ft.Control:
+    """Build the 'Histórico & Progresso' burn-down dashboard with live Re-Scan."""
+    pal = palette()
+    ACCENT_DANGER = pal.accent_danger
+    ACCENT_PRIMARY = pal.accent_primary
+    ACCENT_SUCCESS = pal.accent_success
+    ACCENT_WARNING = pal.accent_warning
+    BG_ELEVATED = pal.bg_elevated
+    BG_SURFACE = pal.bg_surface
+    BORDER_SUBTLE = pal.border_subtle
+    TEXT_MUTED = pal.text_muted
+    TEXT_PRIMARY = pal.text_primary
+    hist_tf = ft.TextField(
+        label="Pasta de Histórico do Projeto (contendo execuções audit_*)",
+        value=state.history_dir or state.output_dir,
+        expand=True,
+        border_color=BORDER_SUBTLE,
+    )
+    progress_area = ft.Column(spacing=12)
+    runs_col = ft.Column(spacing=8)
+    compare_box = ft.Column(spacing=8)
+    baseline_dd = ft.Dropdown(label="Baseline (Anterior)", width=290, options=[])
+    current_dd = ft.Dropdown(label="Atual (Mais Recente)", width=290, options=[])
+
+    def _render_progress_dashboard() -> None:
+        prog = state.progress_summary
+        if prog is None or prog.runs_count == 0:
+            progress_area.controls = [
+                info_banner(
+                    "Selecione a pasta de saída do projeto para acompanhar sua linha do tempo de evolução "
+                    "(rode a auditoria → faça ajustes no código → clique em 'Re-executar Análise' para ver o progresso!).",
+                    "info",
+                )
+            ]
+            return
+
+        # KPI cards for remediation progress
+        pct_str = f"{prog.completion_percent:.0f}%"
+        delta_txt = (
+            f"{prog.baseline_findings} → {prog.latest_findings}"
+            if prog.runs_count >= 2
+            else f"{prog.latest_findings} (baseline)"
+        )
+        kpis = ft.Row(
+            spacing=12,
+            controls=[
+                kpi_card("Progresso", pct_str, ACCENT_SUCCESS if prog.completion_percent > 0 else ACCENT_PRIMARY, "TRENDING_UP"),
+                kpi_card("Issues (Inicial → Atual)", delta_txt, ACCENT_SUCCESS if prog.latest_findings < prog.baseline_findings else ACCENT_WARNING, "BUG_REPORT"),
+                kpi_card("Resolvidos", str(prog.findings_resolved_since_baseline), ACCENT_SUCCESS, "CHECK_CIRCLE_OUTLINE"),
+                kpi_card("Esforço Restante", f"~{int(round(prog.hours_remaining_mid))}h" if prog.hours_remaining_mid > 0 else "0h", ACCENT_PRIMARY, "SCHEDULE"),
+                kpi_card("Economizado", prog.hours_saved_friendly, ACCENT_SUCCESS if prog.hours_saved_mid > 0 else TEXT_MUTED, "SAVINGS"),
+            ],
+        )
+
+        # Visual Burn-down Bars per chronological execution
+        max_f = max([pt.findings_total for pt in prog.timeline] or [1]) or 1
+        bar_rows: list[ft.Control] = []
+        for idx, pt in enumerate(prog.timeline, start=1):
+            ratio = min(1.0, pt.findings_total / max_f)
+            if idx == 1:
+                evo_txt = "Baseline inicial"
+                evo_col = TEXT_MUTED
+            elif pt.delta_vs_previous < 0:
+                evo_txt = f"↓ Melhorou ({pt.delta_vs_previous} issues · -{pt.resolved_vs_previous} resolvido(s))"
+                evo_col = ACCENT_SUCCESS
+            elif pt.delta_vs_previous > 0:
+                evo_txt = f"↑ Piorou (+{pt.delta_vs_previous} issues · +{pt.new_vs_previous} novo(s))"
+                evo_col = ACCENT_DANGER
+            else:
+                evo_txt = "= Estável (0 alterações)"
+                evo_col = TEXT_MUTED
+            bar_color = ACCENT_SUCCESS if pt.trend_status == "improved" else (ACCENT_DANGER if pt.trend_status == "regressed" else ACCENT_PRIMARY)
+            proj_lbl = pt.project_name or prog.project_name or "Projeto"
+            bar_rows.append(
+                ft.Container(
+                    bgcolor=BG_ELEVATED,
+                    border=ft.Border.all(1, BORDER_SUBTLE),
+                    border_radius=8,
+                    padding=10,
+                    content=ft.Column(
+                        spacing=4,
+                        controls=[
+                            ft.Row(
+                                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                                controls=[
+                                    ft.Text(
+                                        f"#{idx}  {proj_lbl}  •  {pt.timestamp_label}  ({pt.audit_id})",
+                                        size=12,
+                                        weight=ft.FontWeight.W_600,
+                                        color=TEXT_PRIMARY,
+                                    ),
+                                    ft.Text(
+                                        f"{pt.findings_total} issues (Crit:{pt.critical} High:{pt.high} Med:{pt.medium} Low:{pt.low})  •  {pt.hours_friendly}  |  {evo_txt}",
+                                        size=11,
+                                        color=evo_col,
+                                        weight=ft.FontWeight.W_600 if idx > 1 else None,
+                                    ),
+                                ],
+                            ),
+                            ft.ProgressBar(value=ratio, height=8, color=bar_color, bgcolor=BG_SURFACE),
+                        ],
+                    ),
+                )
+            )
+
+        # Show what changed in the most recent re-scan automatically!
+        recent_changes: list[ft.Control] = []
+        if prog.latest_vs_previous is not None:
+            d = prog.latest_vs_previous
+            res_list = [
+                ft.Row(spacing=8, controls=[severity_badge(f["severity"]), ft.Text(f"Resolvido: {f['rule_id']} ({f['scope']})", size=12, color=ACCENT_SUCCESS)])
+                for f in d.resolved_findings[:10]
+            ]
+            new_list = [
+                ft.Row(spacing=8, controls=[severity_badge(f["severity"]), ft.Text(f"Novo: {f['rule_id']} ({f['scope']})", size=12, color=ACCENT_DANGER)])
+                for f in d.new_findings[:10]
+            ]
+            recent_changes.append(
+                surface_card(
+                    f"O que mudou na última re-análise ({d.baseline_id} → {d.current_id})",
+                    content=ft.Column(
+                        spacing=6,
+                        controls=[
+                            ft.Text(
+                                f"Resolvidos: {len(d.resolved_findings)}  •  Novos: {len(d.new_findings)}  •  Persistentes: {d.persisting_count}",
+                                size=12,
+                                weight=ft.FontWeight.W_600,
+                                color=TEXT_PRIMARY,
+                            ),
+                            *res_list,
+                            *new_list,
+                            *(
+                                [ft.Text("Nenhuma alteração de findings detectada entre as duas últimas execuções.", size=12, color=TEXT_MUTED)]
+                                if not res_list and not new_list
+                                else []
+                            ),
+                        ],
+                    ),
+                )
+            )
+
+        progress_area.controls = [
+            kpis,
+            surface_card(
+                f"Progresso Geral — {prog.project_name or 'Projeto'} ({pct_str} concluído desde o baseline)",
+                subtitle=f"Raiz: {prog.latest_root_path}  •  {prog.runs_count} execução(ões) registrada(s)",
+                content=ft.Column(
+                    spacing=10,
+                    controls=[
+                        ft.ProgressBar(
+                            value=min(1.0, max(0.0, prog.completion_percent / 100.0)),
+                            height=12,
+                            color=ACCENT_SUCCESS,
+                            bgcolor=BG_ELEVATED,
+                        ),
+                        *bar_rows,
+                    ],
+                ),
+            ),
+            *recent_changes,
+        ]
+
+    def _load_history(_e=None) -> None:
+        runs = state.refresh_history(hist_tf.value or "")
+        if runs and runs[0].root_path and not state.root_path:
+            state.root_path = runs[0].root_path
+        if hist_tf.value:
+            state.output_dir = hist_tf.value
+            state.history_dir = hist_tf.value
+            state.save_app_settings()
+        _render_progress_dashboard()
+
+        opts = [
+            ft.DropdownOption(
+                key=r.path,
+                text=f"{r.project_name or 'Projeto'} • {r.date_label or r.audit_id} ({r.findings_total} issues)",
+            )
+            for r in runs
+        ]
+        baseline_dd.options = opts
+        current_dd.options = opts
+        if len(runs) >= 2:
+            current_dd.value = runs[0].path
+            baseline_dd.value = runs[1].path
+        elif len(runs) == 1:
+            current_dd.value = runs[0].path
+            baseline_dd.value = runs[0].path
+
+        cards: list[ft.Control] = []
+        for r in runs:
+            crit_c = r.by_severity.get("Critical", 0)
+            high_c = r.by_severity.get("High", 0)
+            med_c = r.by_severity.get("Medium", 0)
+            low_c = r.by_severity.get("Low", 0)
+            cards.append(
+                ft.Container(
+                    bgcolor=BG_ELEVATED,
+                    border=ft.Border.all(1, BORDER_SUBTLE),
+                    border_radius=8,
+                    padding=12,
+                    content=ft.Row(
+                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                        controls=[
+                            ft.Column(
+                                spacing=2,
+                                expand=True,
+                                controls=[
+                                    ft.Text(
+                                        f"{r.project_name or 'Projeto'}  —  {r.date_label or r.audit_id}",
+                                        size=13,
+                                        weight=ft.FontWeight.W_600,
+                                        color=TEXT_PRIMARY,
+                                    ),
+                                    ft.Text(
+                                        f"ID: {r.audit_id}  •  Issues: {r.findings_total} "
+                                        f"(Crit:{crit_c} High:{high_c} Med:{med_c} Low:{low_c})  •  "
+                                        f"Esforço: {r.hours_friendly or '-'}  •  PDF: {'Sim' if r.has_pdf else 'Não'}"
+                                        + (f"  •  {r.migration_label}" if r.migration_label else ""),
+                                        size=11,
+                                        color=TEXT_MUTED,
+                                    ),
+                                ],
+                            ),
+                            ft.FilledButton(
+                                content="Abrir",
+                                icon=icon("OPEN_IN_NEW"),
+                                on_click=lambda _ev, _p=r.path: on_open_audit(_p),
+                            ),
+                        ],
+                    ),
+                )
+            )
+        runs_col.controls = cards or [info_banner("Nenhuma execução `audit_*` encontrada nesta pasta.", "info")]
+        page.update()
+
+    async def _pick_hist_dir(_e) -> None:
+        chosen = await file_picker.get_directory_path(dialog_title="Selecionar pasta de histórico do projeto")
+        if chosen:
+            hist_tf.value = chosen
+            _load_history()
+
+    def _rescan_now(_e) -> None:
+        """Re-run analysis on the same project after code edits to measure progress immediately."""
+        if state.is_scanning:
+            return
+        if state.progress_summary and state.progress_summary.latest_root_path:
+            state.root_path = state.progress_summary.latest_root_path
+        if hist_tf.value:
+            state.output_dir = hist_tf.value
+        val = state.validate_current_request()
+        if not val.valid:
+            page.show_dialog(
+                ft.AlertDialog(
+                    title=ft.Text("Não foi possível re-executar"),
+                    content=ft.Text("\n".join(val.errors)),
+                    actions=[ft.FilledButton(content="OK", on_click=lambda _: (page.pop_dialog(), page.update()))],
+                )
+            )
+            page.update()
+            return
+
+        pct_txt = ft.Text("5%", size=20, weight=ft.FontWeight.BOLD, color=ACCENT_PRIMARY)
+        stg_txt = ft.Text("Re-executando análise para medir progresso...", size=13, color=TEXT_PRIMARY)
+        bar = ft.ProgressBar(value=0.05, width=440, height=10, color=ACCENT_PRIMARY, bgcolor=BG_ELEVATED)
+        loading_dlg = ft.AlertDialog(
+            modal=True,
+            bgcolor=BG_SURFACE,
+            title=ft.Row(
+                spacing=10,
+                controls=[
+                    ft.ProgressRing(width=22, height=22, stroke_width=3, color=ACCENT_PRIMARY),
+                    ft.Text("Re-executando Análise...", size=16, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+                ],
+            ),
+            content=ft.Container(
+                width=460,
+                content=ft.Column(
+                    tight=True,
+                    spacing=10,
+                    controls=[
+                        ft.Row(alignment=ft.MainAxisAlignment.SPACE_BETWEEN, controls=[stg_txt, pct_txt]),
+                        bar,
+                    ],
+                ),
+            ),
+        )
+        page.show_dialog(loading_dlg)
+        page.update()
+
+        def _on_prog(ev: ScanProgressEvent) -> None:
+            pct = max(0, min(100, int(round(ev.percent * 100))))
+            pct_txt.value = f"{pct}%"
+            stg_txt.value = ev.message
+            bar.value = ev.percent
+            page.update()
+
+        def _worker() -> None:
+            job = state.execute_scan(on_progress=_on_prog)
+            if hasattr(page, "pop_dialog"):
+                page.pop_dialog()
+            _load_history()
+            prog = state.progress_summary
+            msg = (
+                f"Nova análise concluída ({job.audit_id})!\n"
+                f"Findings atuais: {job.findings_total} | Esforço restante: {job.total_hours_friendly}"
+            )
+            if prog and prog.latest_vs_previous is not None:
+                d = prog.latest_vs_previous
+                msg += (
+                    f"\nComparado à execução anterior: "
+                    f"{len(d.resolved_findings)} resolvido(s), {len(d.new_findings)} novo(s)."
+                )
+            done_dlg = ft.AlertDialog(
+                modal=True,
+                bgcolor=BG_SURFACE,
+                icon=ft.Icon(icon("CHECK_CIRCLE"), color=ACCENT_SUCCESS, size=38),
+                title=ft.Text("Re-análise Concluída!", weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+                content=ft.Text(msg if job.success else f"Erro: {job.error_message}", size=13, color=TEXT_PRIMARY),
+                actions=[
+                    ft.OutlinedButton(content="Continuar no Histórico", on_click=lambda _: (page.pop_dialog(), page.update())),
+                    *(
+                        [
+                            ft.FilledButton(
+                                content="Abrir Resultados",
+                                bgcolor=ACCENT_SUCCESS,
+                                color=TEXT_PRIMARY,
+                                on_click=lambda _: (page.pop_dialog(), on_open_audit(job.run_dir)),
+                            )
+                        ]
+                        if job.success
+                        else []
+                    ),
+                ],
+            )
+            page.show_dialog(done_dlg)
+            page.update()
+
+        if hasattr(page, "run_thread"):
+            page.run_thread(_worker)
+        else:
+            threading.Thread(target=_worker, daemon=True).start()
+
+    def _run_compare(_e) -> None:
+        if not baseline_dd.value or not current_dd.value:
+            compare_box.controls = [info_banner("Selecione duas auditorias para comparar.", "warning")]
+            page.update()
+            return
+        try:
+            delta = state.compare_runs(baseline_dd.value, current_dd.value)
+            sev_chips = [
+                ft.Container(
+                    bgcolor=BG_SURFACE,
+                    border=ft.Border.all(1, BORDER_SUBTLE),
+                    border_radius=6,
+                    padding=ft.Padding.symmetric(horizontal=10, vertical=6),
+                    content=ft.Text(
+                        f"{sev}: {'+' if val > 0 else ''}{val}",
+                        size=12,
+                        color=ACCENT_DANGER if val > 0 else (ACCENT_SUCCESS if val < 0 else TEXT_MUTED),
+                        weight=ft.FontWeight.W_600,
+                    ),
+                )
+                for sev, val in delta.severity_delta.items()
+            ]
+            resolved_items = [
+                ft.Row(spacing=8, controls=[severity_badge(f["severity"]), ft.Text(f"{f['rule_id']} ({f['scope']})", size=12, color=ACCENT_SUCCESS)])
+                for f in delta.resolved_findings[:20]
+            ]
+            new_items = [
+                ft.Row(spacing=8, controls=[severity_badge(f["severity"]), ft.Text(f"{f['rule_id']} ({f['scope']})", size=12, color=ACCENT_DANGER)])
+                for f in delta.new_findings[:20]
+            ]
+            compare_box.controls = [
+                info_banner(
+                    f"Delta {delta.baseline_id} → {delta.current_id}: "
+                    f"Resolvidos={len(delta.resolved_findings)}, Novos={len(delta.new_findings)}, "
+                    f"Persistentes={delta.persisting_count}.",
+                    "success" if len(delta.resolved_findings) >= len(delta.new_findings) else "warning",
+                ),
+                ft.Row(wrap=True, spacing=8, controls=sev_chips),
+                *(
+                    [ft.Text("Findings Resolvidos:", size=12, weight=ft.FontWeight.W_600, color=ACCENT_SUCCESS), *resolved_items]
+                    if resolved_items
+                    else []
+                ),
+                *(
+                    [ft.Text("Novos Findings:", size=12, weight=ft.FontWeight.W_600, color=ACCENT_DANGER), *new_items]
+                    if new_items
+                    else []
+                ),
+            ]
+        except Exception as exc:
+            compare_box.controls = [info_banner(f"Erro na comparação: {exc}", "error")]
+        page.update()
+
+    if hist_tf.value:
+        _load_history()
+    else:
+        _render_progress_dashboard()
+
+    return ft.Column(
+        scroll=ft.ScrollMode.AUTO,
+        expand=True,
+        spacing=16,
+        controls=[
+            ft.Row(
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                controls=[
+                    ft.Text("Histórico e Progresso do Projeto", size=22, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+                    ft.FilledButton(
+                        content="Re-executar Análise Agora",
+                        icon=icon("REFRESH"),
+                        bgcolor=ACCENT_SUCCESS,
+                        color=TEXT_PRIMARY,
+                        on_click=_rescan_now,
+                    ),
+                ],
+            ),
+            ft.Row(
+                spacing=8,
+                controls=[
+                    hist_tf,
+                    ft.OutlinedButton(content="Pasta", icon=icon("FOLDER_OPEN"), on_click=_pick_hist_dir),
+                    ft.FilledButton(content="Atualizar", icon=icon("SEARCH"), on_click=_load_history),
+                ],
+            ),
+            progress_area,
+            surface_card("Execuções Registradas", content=runs_col),
+            surface_card(
+                "Comparação Manual (Quaisquer 2 Execuções)",
+                content=ft.Column(
+                    spacing=12,
+                    controls=[
+                        ft.Row(
+                            wrap=True,
+                            spacing=12,
+                            controls=[
+                                baseline_dd,
+                                current_dd,
+                                ft.FilledButton(
+                                    content="Comparar",
+                                    icon=icon("COMPARE_ARROWS"),
+                                    bgcolor=ACCENT_PRIMARY,
+                                    color=TEXT_PRIMARY,
+                                    on_click=_run_compare,
+                                ),
+                            ],
+                        ),
+                        compare_box,
+                    ],
+                ),
+            ),
+        ],
+    )

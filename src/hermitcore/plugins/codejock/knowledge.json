@@ -1,0 +1,43 @@
+{
+  "plugin_id": "codejock",
+  "knowledge_version": "1.0.0",
+  "description": "Offline Codejock Xtreme ToolkitPro module catalog and migration notes.",
+  "codejock_modules": {
+    "CommandBars": {
+      "patterns": ["CommandBars", "CXTPCommandBars", "CXTPControl", "CXTPToolBar", "CXTPMenuBar"],
+      "notes": "Menus, toolbars, and customizable command bars tightly coupled to MFC CFrameWnd/CMDIFrameWnd."
+    },
+    "Ribbon": {
+      "patterns": ["Ribbon", "CXTPRibbonBar", "CXTPRibbonTab", "CXTPRibbonGroup"],
+      "notes": "Office-style Ribbon UI; often relies on Codejock .rc / XML style resources."
+    },
+    "DockingPane": {
+      "patterns": ["DockingPane", "CXTPDockingPane", "CXTPDockingPaneManager"],
+      "notes": "Dockable tool windows and pane layout serialization."
+    },
+    "ReportControl": {
+      "patterns": ["ReportControl", "CXTPReportControl", "CXTPReportRecord", "CXTPReportColumn"],
+      "notes": "Grid/report control (renamed to GridControl in newer Codejock SuitePro/ToolkitPro releases; check header/class aliases when upgrading)."
+    },
+    "PropertyGrid": {
+      "patterns": ["PropertyGrid", "CXTPPropertyGrid", "CXTPPropertyGridItem"],
+      "notes": "Property inspector grid control."
+    },
+    "Controls": {
+      "patterns": ["Controls/", "CXTPButton", "CXTPComboBox", "CXTPEdit", "CXTPTabControl", "CXTPDialog"],
+      "notes": "Themed common/extended MFC controls."
+    },
+    "SkinFramework": {
+      "patterns": ["SkinFramework", "CXTPSkinManager", "XTPSkinManager"],
+      "notes": "Window/API hooking skinning engine; sensitive to Windows version, API hooks, and x86/x64 architecture."
+    },
+    "TaskPanel_ShortcutBar": {
+      "patterns": ["TaskPanel", "CXTPTaskPanel", "ShortcutBar", "CXTPShortcutBar"],
+      "notes": "Navigation bars and task panels."
+    },
+    "Calendar_Chart_SyntaxEdit": {
+      "patterns": ["Calendar", "CXTPCalendarControl", "Chart", "CXTPChartControl", "SyntaxEdit", "CXTPSyntaxEditCtrl"],
+      "notes": "Specialized UI controls with dedicated resource files."
+    }
+  }
+}

@@ -1,0 +1,223 @@
+{
+  "knowledge_base_version": "1.0.0",
+  "description": "Offline knowledge base for Boost 1.42.0 components, Codejock Xtreme ToolkitPro 11.1.3 modules, and MSVC runtime artifacts. All entries declare explicit provenance.",
+  "boost_components": {
+    "smart_ptr": {
+      "header_prefixes": ["boost/shared_ptr.hpp", "boost/scoped_ptr.hpp", "boost/weak_ptr.hpp", "boost/enable_shared_from_this.hpp", "boost/make_shared.hpp", "boost/smart_ptr"],
+      "linkage": "header_only",
+      "std_equivalent": "std::shared_ptr, std::weak_ptr, std::unique_ptr (for scoped_ptr/shared_array review)",
+      "default_strategy": "2_or_3_update_boost_or_gradual_std_candidate",
+      "legacy_1_42_notes": "Header-only in Boost 1.42; however Boost 1.42 boost/config headers do not recognize MSVC 19.3x+ (_MSC_VER >= 1930) without updating Boost or config headers. Note subtle differences if boost::shared_ptr custom deleters or boost::scoped_ptr are exposed across DLL ABIs.",
+      "source": "embedded_heuristic_and_cpp_standard_catalog"
+    },
+    "filesystem": {
+      "header_prefixes": ["boost/filesystem.hpp", "boost/filesystem/"],
+      "linkage": "compiled_library",
+      "lib_stem": "boost_filesystem",
+      "std_equivalent": "std::filesystem (C++17+, requires path encoding/wide-string behavioral verification on Windows)",
+      "default_strategy": "2_update_boost_first_then_evaluate_std_filesystem",
+      "legacy_1_42_notes": "CRITICAL API BREAK: Boost 1.42 defaulted to Boost.Filesystem v2 (removed in Boost 1.50+). Upgrading Boost or switching to std::filesystem requires adapting v2 APIs (e.g. leaf(), branch_path(), complete(), initial_path(), native_file_string()). Requires compiled lib + boost_system.",
+      "source": "embedded_heuristic_and_boost_release_history"
+    },
+    "system": {
+      "header_prefixes": ["boost/system/"],
+      "linkage": "compiled_library",
+      "lib_stem": "boost_system",
+      "std_equivalent": "std::error_code / std::system_error (C++11+)",
+      "default_strategy": "2_update_with_boost_dependents",
+      "legacy_1_42_notes": "Compiled library in Boost 1.42 (became header-only in much newer Boost releases); autolink looks for vc80 toolset tag unless rebuilt.",
+      "source": "embedded_heuristic_and_boost_release_history"
+    },
+    "thread": {
+      "header_prefixes": ["boost/thread.hpp", "boost/thread/"],
+      "linkage": "compiled_library",
+      "lib_stem": "boost_thread",
+      "std_equivalent": "std::thread, std::mutex, std::condition_variable, std::jthread (C++20); note boost::thread interruption has no direct std::thread equivalent (check C++20 stop_token).",
+      "default_strategy": "2_update_boost_and_verify_interruption_semantics",
+      "legacy_1_42_notes": "Requires compiled library; check thread interruption points (interrupt(), interruption_requested()) before considering std::thread.",
+      "source": "embedded_heuristic_and_cpp_standard_catalog"
+    },
+    "regex": {
+      "header_prefixes": ["boost/regex.hpp", "boost/regex/"],
+      "linkage": "compiled_library",
+      "lib_stem": "boost_regex",
+      "std_equivalent": "std::regex (C++11+, verify dialect/performance differences before replacing)",
+      "default_strategy": "2_update_boost",
+      "legacy_1_42_notes": "Requires compiled library in typical MSVC autolink configurations; std::regex differs in performance and Perl extension edge cases.",
+      "source": "embedded_heuristic_and_cpp_standard_catalog"
+    },
+    "signals": {
+      "header_prefixes": ["boost/signals.hpp", "boost/signal.hpp", "boost/signals/"],
+      "linkage": "compiled_library",
+      "lib_stem": "boost_signals",
+      "std_equivalent": "None in C++ standard library (use Boost.Signals2)",
+      "default_strategy": "4_migrate_to_boost_signals2",
+      "legacy_1_42_notes": "CRITICAL REMOVAL: Original Boost.Signals (v1) was deprecated and completely removed in Boost 1.69. Code using boost/signals.hpp must migrate to Boost.Signals2 when updating Boost.",
+      "source": "embedded_heuristic_and_boost_release_history"
+    },
+    "signals2": {
+      "header_prefixes": ["boost/signals2.hpp", "boost/signals2/"],
+      "linkage": "header_only",
+      "std_equivalent": "None in C++ standard library",
+      "default_strategy": "2_update_boost",
+      "legacy_1_42_notes": "Header-only thread-safe replacement for Boost.Signals.",
+      "source": "embedded_heuristic_and_boost_release_history"
+    },
+    "bind": {
+      "header_prefixes": ["boost/bind.hpp", "boost/bind/"],
+      "linkage": "header_only",
+      "std_equivalent": "Lambdas or std::bind / std::bind_front (C++20)",
+      "default_strategy": "2_update_boost_or_gradual_lambda_candidate",
+      "legacy_1_42_notes": "Global placeholders (_1, _2) in boost/bind.hpp may collide with std::placeholders if 'using namespace std;' is present.",
+      "source": "embedded_heuristic_and_cpp_standard_catalog"
+    },
+    "function": {
+      "header_prefixes": ["boost/function.hpp", "boost/function/"],
+      "linkage": "header_only",
+      "std_equivalent": "std::function / C++23 std::move_only_function",
+      "default_strategy": "2_update_boost_or_gradual_std_candidate",
+      "legacy_1_42_notes": "Header-only; check ABI boundaries if passed across DLLs.",
+      "source": "embedded_heuristic_and_cpp_standard_catalog"
+    },
+    "asio": {
+      "header_prefixes": ["boost/asio.hpp", "boost/asio/"],
+      "linkage": "header_mostly_links_system",
+      "lib_stem": "boost_system",
+      "std_equivalent": "None in C++23 standard library",
+      "default_strategy": "2_update_boost_with_api_adaptation",
+      "legacy_1_42_notes": "Major Boost.Asio API changes between 1.42 and modern Boost: io_service -> io_context,strand/post/resolver patterns, and Windows _WIN32_WINNT macro requirements.",
+      "source": "embedded_heuristic_and_boost_release_history"
+    },
+    "date_time": {
+      "header_prefixes": ["boost/date_time.hpp", "boost/date_time/"],
+      "linkage": "compiled_or_header",
+      "lib_stem": "boost_date_time",
+      "std_equivalent": "std::chrono calendar/time_zone (C++20, partial overlap)",
+      "default_strategy": "2_update_boost",
+      "legacy_1_42_notes": "May link libboost_date_time unless BOOST_DATE_TIME_NO_LIB is set.",
+      "source": "embedded_heuristic_and_boost_release_history"
+    },
+    "serialization": {
+      "header_prefixes": ["boost/serialization/", "boost/archive/"],
+      "linkage": "compiled_library",
+      "lib_stem": "boost_serialization",
+      "std_equivalent": "None in C++ standard library",
+      "default_strategy": "2_update_boost_and_test_archive_compatibility",
+      "legacy_1_42_notes": "HIGH DATA RISK: Verify backward compatibility of persisted Boost.Serialization binary/text/XML archives across Boost versions and 32-bit vs 64-bit builds.",
+      "source": "embedded_heuristic_and_boost_release_history"
+    },
+    "lexical_cast": {
+      "header_prefixes": ["boost/lexical_cast.hpp"],
+      "linkage": "header_only",
+      "std_equivalent": "std::to_string, std::from_chars/to_chars (locale-independent, verify formatting differences)",
+      "default_strategy": "2_update_boost",
+      "legacy_1_42_notes": "Header-only; locale-dependent stream semantics differ from std::from_chars.",
+      "source": "embedded_heuristic_and_cpp_standard_catalog"
+    },
+    "algorithm_string": {
+      "header_prefixes": ["boost/algorithm/string.hpp", "boost/algorithm/string/"],
+      "linkage": "header_only",
+      "std_equivalent": "Partial overlap with <algorithm>/<string_view>/<ranges>",
+      "default_strategy": "2_update_boost",
+      "legacy_1_42_notes": "Header-only utility library.",
+      "source": "embedded_heuristic_and_cpp_standard_catalog"
+    },
+    "program_options": {
+      "header_prefixes": ["boost/program_options.hpp", "boost/program_options/"],
+      "linkage": "compiled_library",
+      "lib_stem": "boost_program_options",
+      "std_equivalent": "None in C++ standard library",
+      "default_strategy": "2_update_boost",
+      "legacy_1_42_notes": "Compiled library.",
+      "source": "embedded_heuristic_and_boost_release_history"
+    },
+    "spirit": {
+      "header_prefixes": ["boost/spirit.hpp", "boost/spirit/"],
+      "linkage": "header_only",
+      "std_equivalent": "None in C++ standard library",
+      "default_strategy": "2_update_boost_check_classic_spirit",
+      "legacy_1_42_notes": "Boost 1.42 code often uses Spirit.Classic (boost/spirit/include/classic_*); verify C++20/23 conformance mode compatibility.",
+      "source": "embedded_heuristic_and_boost_release_history"
+    },
+    "format": {
+      "header_prefixes": ["boost/format.hpp", "boost/format/"],
+      "linkage": "header_only",
+      "std_equivalent": "std::format (C++20, different format string syntax: {} vs %1%)",
+      "default_strategy": "2_update_boost",
+      "legacy_1_42_notes": "Header-only.",
+      "source": "embedded_heuristic_and_cpp_standard_catalog"
+    },
+    "optional": {
+      "header_prefixes": ["boost/optional.hpp", "boost/optional/"],
+      "linkage": "header_only",
+      "std_equivalent": "std::optional (C++17+; note boost::optional<T&> supports references whereas C++23 std::optional<T&> does not)",
+      "default_strategy": "2_update_boost_or_gradual_std_candidate",
+      "legacy_1_42_notes": "Check for optional references boost::optional<T&> before considering std::optional.",
+      "source": "embedded_heuristic_and_cpp_standard_catalog"
+    },
+    "tuple_array_any_variant": {
+      "header_prefixes": ["boost/tuple/", "boost/array.hpp", "boost/any.hpp", "boost/variant.hpp", "boost/variant/"],
+      "linkage": "header_only",
+      "std_equivalent": "std::tuple, std::array, std::any, std::variant (verify visitation/never-empty guarantee differences for variant)",
+      "default_strategy": "2_update_boost_or_gradual_std_candidate",
+      "legacy_1_42_notes": "Header-only.",
+      "source": "embedded_heuristic_and_cpp_standard_catalog"
+    }
+  },
+  "codejock_modules": {
+    "CommandBars": {
+      "patterns": ["CommandBars", "CXTPCommandBars", "CXTPControl", "CXTPToolBar", "CXTPMenuBar"],
+      "notes": "Menus, toolbars, and customizable command bars tightly coupled to MFC CFrameWnd/CMDIFrameWnd."
+    },
+    "Ribbon": {
+      "patterns": ["Ribbon", "CXTPRibbonBar", "CXTPRibbonTab", "CXTPRibbonGroup"],
+      "notes": "Office-style Ribbon UI; often relies on Codejock .rc / XML style resources."
+    },
+    "DockingPane": {
+      "patterns": ["DockingPane", "CXTPDockingPane", "CXTPDockingPaneManager"],
+      "notes": "Dockable tool windows and pane layout serialization."
+    },
+    "ReportControl": {
+      "patterns": ["ReportControl", "CXTPReportControl", "CXTPReportRecord", "CXTPReportColumn"],
+      "notes": "Grid/report control (renamed to GridControl in newer Codejock SuitePro/ToolkitPro releases; check header/class aliases when upgrading)."
+    },
+    "PropertyGrid": {
+      "patterns": ["PropertyGrid", "CXTPPropertyGrid", "CXTPPropertyGridItem"],
+      "notes": "Property inspector grid control."
+    },
+    "Controls": {
+      "patterns": ["Controls/", "CXTPButton", "CXTPComboBox", "CXTPEdit", "CXTPTabControl", "CXTPDialog"],
+      "notes": "Themed common/extended MFC controls."
+    },
+    "SkinFramework": {
+      "patterns": ["SkinFramework", "CXTPSkinManager", "XTPSkinManager"],
+      "notes": "Window/API hooking skinning engine; sensitive to Windows version, API hooks, and x86/x64 architecture."
+    },
+    "TaskPanel_ShortcutBar": {
+      "patterns": ["TaskPanel", "CXTPTaskPanel", "ShortcutBar", "CXTPShortcutBar"],
+      "notes": "Navigation bars and task panels."
+    },
+    "Calendar_Chart_SyntaxEdit": {
+      "patterns": ["Calendar", "CXTPCalendarControl", "Chart", "CXTPChartControl", "SyntaxEdit", "CXTPSyntaxEditCtrl"],
+      "notes": "Specialized UI controls with dedicated resource files."
+    }
+  },
+  "msvc_legacy_runtimes": [
+    "msvcr80.dll",
+    "msvcr80d.dll",
+    "msvcp80.dll",
+    "msvcp80d.dll",
+    "mfc80.dll",
+    "mfc80u.dll",
+    "mfc80d.dll",
+    "mfc80ud.dll",
+    "mfcm80.dll",
+    "atl80.dll",
+    "vcomp.dll",
+    "Microsoft.VC80.CRT",
+    "Microsoft.VC80.DebugCRT",
+    "Microsoft.VC80.MFC",
+    "Microsoft.VC80.DebugMFC",
+    "Microsoft.VC80.ATL"
+  ]
+}

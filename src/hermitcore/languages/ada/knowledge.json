@@ -1,0 +1,82 @@
+{
+  "knowledge_base_version": "1.0.0",
+  "language": "ada",
+  "standards": ["ada83", "ada95", "ada2005", "ada2012", "ada2022"],
+  "compiler_switches": {
+    "ada83": "-gnat83",
+    "ada95": "-gnat95",
+    "ada2005": "-gnat2005",
+    "ada2012": "-gnat2012",
+    "ada2022": "-gnat2022"
+  },
+  "reserved_words_by_standard": {
+    "ada95": ["abstract", "aliased", "protected", "requeue", "tagged", "until"],
+    "ada2005": ["interface", "overriding", "synchronized"],
+    "ada2012": ["some"]
+  },
+  "ada_to_cpp_mapping": {
+    "PackagesAndChildUnits": {
+      "ada_construct": "package / package body / child packages / with-use",
+      "cpp_equivalent": "namespace + headers (.hpp/.cpp) ou C++20 modules",
+      "min_cpp_std": "C++17 / C++20",
+      "tier": 1,
+      "semantic_risks": "Ordem de elaboração (`Elaborate_All`/`Elaborate_Body`) em Ada não tem equivalente automático em C++ (risco de Static Initialization Order Fiasco)."
+    },
+    "Generics": {
+      "ada_construct": "generic ... package / procedure / function + new instantiation",
+      "cpp_equivalent": "template<...> + C++20 concepts / requires",
+      "min_cpp_std": "C++20",
+      "tier": 1,
+      "semantic_risks": "Generics Ada checam contrato na definição; templates C++ sem concepts só validam na instanciação."
+    },
+    "Exceptions": {
+      "ada_construct": "exception / raise / when ... => / when others =>",
+      "cpp_equivalent": "std::exception hierarchy / throw / try-catch + RAII",
+      "min_cpp_std": "C++17",
+      "tier": 1,
+      "semantic_risks": "Em Ada, violação de range/overflow dispara Constraint_Error; em C++, signed overflow e acesso fora dos limites são Undefined Behavior."
+    },
+    "ConstrainedScalarAndFixed": {
+      "ada_construct": "type T is range A .. B / mod N / delta D (fixed-point)",
+      "cpp_equivalent": "Strong-type wrappers C++ com validação explícita + fixed-point library",
+      "min_cpp_std": "C++17 / C++20",
+      "tier": 2,
+      "semantic_risks": "C++ não possui checagem automática de faixa (range) nem tipo fixed-point nativo; omitir validação introduz bugs silenciosos de segurança."
+    },
+    "VariantRecords": {
+      "ada_construct": "record com discriminante (case D is when ...)",
+      "cpp_equivalent": "std::variant<...> + std::visit",
+      "min_cpp_std": "C++17",
+      "tier": 2,
+      "semantic_risks": "Discriminantes mutáveis e layouts em memória exigem modelagem cuidadosa para preservar invariantes."
+    },
+    "ContractsAndAspects": {
+      "ada_construct": "Pre / Post / Type_Invariant / Dynamic_Predicate aspects",
+      "cpp_equivalent": "Assertivas / wrappers de contrato (ou C++26 Contracts quando disponível)",
+      "min_cpp_std": "C++20",
+      "tier": 2,
+      "semantic_risks": "Remover pré/pós-condições verificadas em runtime reduz garantias formais de integridade."
+    },
+    "UncheckedLowLevel": {
+      "ada_construct": "Ada.Unchecked_Conversion / Unchecked_Deallocation / System.Address",
+      "cpp_equivalent": "std::bit_cast (C++20) / std::unique_ptr / std::span",
+      "min_cpp_std": "C++20",
+      "tier": 2,
+      "semantic_risks": "Strict aliasing e lifetime rules em C++ proíbem reinterpret_cast arbitrário; usar std::bit_cast ou std::memcpy."
+    },
+    "RepresentationClauses": {
+      "ada_construct": "for Rec use record ... at ... range ... / for X'Address use",
+      "cpp_equivalent": "Serialização explícita por bytes/bitfields validados (evitar #pragma pack direto)",
+      "min_cpp_std": "C++20",
+      "tier": 3,
+      "semantic_risks": "Bit-ordering, endianness e padding em C++ são implementation-defined; nunca assumir equivalência de layout binário com Ada."
+    },
+    "TaskingAndRendezvous": {
+      "ada_construct": "task / task type / entry / accept / select / protected / requeue",
+      "cpp_equivalent": "std::jthread + std::mutex + std::condition_variable + fila de mensagens / actor model",
+      "min_cpp_std": "C++20",
+      "tier": 3,
+      "semantic_risks": "Semântica determinística de rendezvous, prioridades Ravenscar e guards de protected objects não existem 1:1 na STL C++; exige redesenho concorrente."
+    }
+  }
+}

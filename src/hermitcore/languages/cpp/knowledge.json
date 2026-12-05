@@ -1,0 +1,164 @@
+{
+  "knowledge_base_version": "1.0.0",
+  "language": "cpp",
+  "standards": ["c++98", "c++03", "c++11", "c++14", "c++17", "c++20", "c++23"],
+  "compiler_switches": {
+    "c++11": { "msvc": "(default in VS2015+)", "gcc_clang": "-std=c++11" },
+    "c++14": { "msvc": "/std:c++14", "gcc_clang": "-std=c++14" },
+    "c++17": { "msvc": "/std:c++17", "gcc_clang": "-std=c++17" },
+    "c++20": { "msvc": "/std:c++20", "gcc_clang": "-std=c++20" },
+    "c++23": { "msvc": "/std:c++23preview ou /std:c++latest", "gcc_clang": "-std=c++23" }
+  },
+  "rule_standard_metadata": {
+    "CPP-REMOVED-C-GETS": {
+      "deprecated_in": "c++11",
+      "breaking_in": "c++14",
+      "replacement": "fgets() / std::getline()"
+    },
+    "CPP-TR1": {
+      "deprecated_in": "c++11",
+      "breaking_in": "c++14",
+      "replacement": "std:: equivalents (shared_ptr, unordered_map, regex, function, tuple)"
+    },
+    "CPP-HASH-MAP": {
+      "deprecated_in": "c++11",
+      "breaking_in": "c++14",
+      "replacement": "std::unordered_map / std::unordered_set"
+    },
+    "CPP-AUTO-PTR": {
+      "deprecated_in": "c++11",
+      "breaking_in": "c++17",
+      "replacement": "std::unique_ptr / std::shared_ptr"
+    },
+    "CPP-FUNC-ADAPTERS": {
+      "deprecated_in": "c++11",
+      "breaking_in": "c++17",
+      "replacement": "Lambdas, std::bind, std::mem_fn"
+    },
+    "CPP-RANDOM-SHUFFLE": {
+      "deprecated_in": "c++14",
+      "breaking_in": "c++17",
+      "replacement": "std::shuffle with URBG (e.g. std::mt19937)"
+    },
+    "CPP-REGISTER-KEYWORD": {
+      "deprecated_in": "c++11",
+      "breaking_in": "c++17",
+      "replacement": "Remove 'register' storage class specifier"
+    },
+    "CPP-DYNAMIC-EXCEPT-SPEC": {
+      "deprecated_in": "c++11",
+      "breaking_in": "c++17",
+      "replacement": "noexcept (for throw()) or remove throw(T)"
+    },
+    "CPP17-TRIGRAPHS": {
+      "deprecated_in": "c++11",
+      "breaking_in": "c++17",
+      "replacement": "Escape or replace trigraph sequence (??=, ??/, etc.)"
+    },
+    "CPP17-UNCAUGHT-EXCEPTION": {
+      "deprecated_in": "c++17",
+      "breaking_in": "c++20",
+      "replacement": "std::uncaught_exceptions() > 0"
+    },
+    "CPP20-RESULT-OF": {
+      "deprecated_in": "c++17",
+      "breaking_in": "c++20",
+      "replacement": "std::invoke_result<F, Args...> / std::invoke_result_t"
+    },
+    "CPP20-REMOVED-MEMORY-TRAITS": {
+      "deprecated_in": "c++17",
+      "breaking_in": "c++20",
+      "replacement": "std::uninitialized_copy / allocator_traits / constexpr checks"
+    },
+    "CPP20-U8-STRING-LITERAL": {
+      "deprecated_in": "",
+      "breaking_in": "c++20",
+      "replacement": "std::u8string / char8_t* or explicit UTF-8 conversion helper"
+    },
+    "CPP20-IMPLICIT-THIS-CAPTURE": {
+      "deprecated_in": "c++20",
+      "breaking_in": "c++20",
+      "replacement": "Explicit [=, this] or [=, *this] lambda capture"
+    },
+    "CPP20-NEW-KEYWORDS": {
+      "deprecated_in": "",
+      "breaking_in": "c++20",
+      "replacement": "Rename identifier colliding with C++20 keyword (concept/requires/co_await/char8_t/consteval/constinit)"
+    },
+    "CPP23-CODECVT-WSTRING-CONVERT": {
+      "deprecated_in": "c++17",
+      "breaking_in": "c++23",
+      "replacement": "Platform/ICU UTF conversion helper or explicit UTF-8/UTF-16 codec"
+    },
+    "CPP23-ALIGNED-STORAGE": {
+      "deprecated_in": "c++23",
+      "breaking_in": "c++23",
+      "replacement": "alignas(T) std::byte storage[sizeof(T)]"
+    },
+    "CPP23-GARBAGE-COLLECTION-ABI": {
+      "deprecated_in": "",
+      "breaking_in": "c++23",
+      "replacement": "Remove unused C++11 GC ABI calls (removed in C++23)"
+    },
+    "CPP-STRSTREAM": {
+      "deprecated_in": "c++98",
+      "breaking_in": "c++23",
+      "replacement": "std::stringstream or C++23 std::spanstream"
+    },
+    "CPP-USING-NAMESPACE-HEADER": {
+      "deprecated_in": "",
+      "breaking_in": "c++14",
+      "replacement": "Use explicit qualification (`std::...`) in headers (ISO C++ Core Guidelines SF.7)"
+    },
+    "CPP-THROW-IN-DESTRUCTOR": {
+      "deprecated_in": "c++11",
+      "breaking_in": "c++14",
+      "replacement": "Catch/handle errors inside destructor instead of throwing (implicitly noexcept since C++11)"
+    },
+    "CPP11-STRING-LITERAL-TO-CHAR-PTR": {
+      "deprecated_in": "c++98",
+      "breaking_in": "c++11",
+      "replacement": "const char* ou std::string_view"
+    },
+    "CPP14-DEPRECATED-C-HEADERS": {
+      "deprecated_in": "c++17",
+      "breaking_in": "c++20",
+      "replacement": "Remover <cstdbool>/<ciso646>/<cstdalign> e usar <complex>/<cmath>"
+    },
+    "CPP17-BOOL-INCREMENT": {
+      "deprecated_in": "c++98",
+      "breaking_in": "c++17",
+      "replacement": "Atribuição explícita b = true"
+    },
+    "CPP17-STD-ITERATOR-BASE": {
+      "deprecated_in": "c++17",
+      "breaking_in": "c++17",
+      "replacement": "Declarar os 5 typedefs de iterador diretamente na classe"
+    },
+    "CPP20-ALLOCATOR-REMOVED": {
+      "deprecated_in": "c++17",
+      "breaking_in": "c++20",
+      "replacement": "std::allocator_traits<Alloc>::construct / destroy / rebind_alloc"
+    },
+    "CPP20-VOLATILE-DEPRECATED": {
+      "deprecated_in": "c++20",
+      "breaking_in": "c++20",
+      "replacement": "std::atomic<T> ou leitura/escrita explícita (v = v + 1)"
+    },
+    "CPP20-IS-POD-REMOVED": {
+      "deprecated_in": "c++20",
+      "breaking_in": "c++20",
+      "replacement": "std::is_trivial_v<T> && std::is_standard_layout_v<T>"
+    },
+    "CPP20-U8PATH-DEPRECATED": {
+      "deprecated_in": "c++20",
+      "breaking_in": "c++20",
+      "replacement": "std::filesystem::path(std::u8string_view(...))"
+    },
+    "CPP-MEMSET-ON-OBJECT": {
+      "deprecated_in": "",
+      "breaking_in": "c++11",
+      "replacement": "Inicializadores de membro in-class ou lista de inicialização do construtor"
+    }
+  }
+}

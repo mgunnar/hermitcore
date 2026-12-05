@@ -1,0 +1,79 @@
+{
+  "knowledge_base_version": "1.0.0",
+  "language": "c",
+  "standards": ["c89", "c99", "c11", "c17", "c23"],
+  "compiler_switches": {
+    "c89": { "msvc": "(legacy C)", "gcc_clang": "-std=c89" },
+    "c99": { "msvc": "(partial)", "gcc_clang": "-std=c99" },
+    "c11": { "msvc": "/std:c11", "gcc_clang": "-std=c11" },
+    "c17": { "msvc": "/std:c17", "gcc_clang": "-std=c17" },
+    "c23": { "msvc": "/std:clatest", "gcc_clang": "-std=c23" }
+  },
+  "iso_rule_references": {
+    "C-REMOVED-GETS": {
+      "iso_ref": "ISO/IEC 9899:2011 (removed)",
+      "breaking_in": "c11",
+      "replacement": "fgets() ou gets_s() com tamanho explícito do buffer"
+    },
+    "C-UNBOUNDED-STRING-IO": {
+      "iso_ref": "ISO/IEC TR 24731-1 / CERT STR31-C",
+      "breaking_in": "c11",
+      "replacement": "snprintf() / strncpy() com terminação garantida / strcpy_s()"
+    },
+    "C-SCANF-UNBOUNDED": {
+      "iso_ref": "ISO/IEC TS 17961 / CERT STR31-C",
+      "breaking_in": "c11",
+      "replacement": "Especificar largura máxima (%63s) ou usar fgets() + strtol()"
+    },
+    "C-UNSAFE-TEMP-FILE": {
+      "iso_ref": "ISO/IEC 9899 / CERT FIO21-C (TOCTOU)",
+      "breaking_in": "c11",
+      "replacement": "tmpfile() / tmpfile_s() / mkstemp()"
+    },
+    "C-ALLOCA-STACK-OVERFLOW": {
+      "iso_ref": "Non-ISO extension / CERT MEM05-C",
+      "breaking_in": "c11",
+      "replacement": "Buffer de tamanho fixo validado ou alocação controlada"
+    },
+    "C-NONSTANDARD-POSIX": {
+      "iso_ref": "ISO/IEC 9899 portability",
+      "breaking_in": "c11",
+      "replacement": "Equivalentes ISO C ou wrappers portáveis (_stricmp/_strdup)"
+    },
+    "C23-NEW-KEYWORDS": {
+      "iso_ref": "ISO/IEC 9899:2024 (C23 §6.4.1)",
+      "breaking_in": "c23",
+      "replacement": "Renomear identificadores colidindo com bool/true/false/nullptr/constexpr/static_assert/thread_local/typeof"
+    },
+    "C23-KR-FUNCTION-DEF": {
+      "iso_ref": "ISO/IEC 9899:2024 (C23 N2841 — removed)",
+      "breaking_in": "c23",
+      "replacement": "Converter para protótipo ANSI/ISO C com tipos nos parâmetros"
+    },
+    "C23-REALLOC-ZERO-UB": {
+      "iso_ref": "ISO/IEC 9899:2024 (C23 §7.24.3.7 — UB)",
+      "breaking_in": "c23",
+      "replacement": "Substituir realloc(ptr, 0) por free(ptr); ptr = NULL;"
+    },
+    "C23-TRIGRAPHS": {
+      "iso_ref": "ISO/IEC 9899:2024 (C23 N2940 — removed)",
+      "breaking_in": "c23",
+      "replacement": "Remover ou escapar sequências trigraph (??=, ??/, ??!)"
+    },
+    "C11-VLA-STACK-RISK": {
+      "iso_ref": "ISO/IEC 9899:2011 (opcional) / MISRA C:2012 Rule 18.8 / CERT ARR32-C",
+      "breaking_in": "c11",
+      "replacement": "Array de tamanho fixo validado ou alocação dinâmica controlada"
+    },
+    "C-LEGACY-BSD-STRINGS": {
+      "iso_ref": "POSIX.1-2008 (removed) / ISO C <string.h>",
+      "breaking_in": "c99",
+      "replacement": "memset() / memmove() / memcmp() / strrchr()"
+    },
+    "C-FORMAT-STRING-NONLITERAL": {
+      "iso_ref": "CERT FIO30-C / CWE-134",
+      "breaking_in": "c11",
+      "replacement": "printf(\"%s\", msg) ou fputs(msg, fp)"
+    }
+  }
+}

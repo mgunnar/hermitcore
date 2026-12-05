@@ -1,0 +1,792 @@
+"""App Settings menu: Unified JSON Config (Export/Import), Auto-Saved Paths, Safe Rule Editor, and Environment."""
+
+from __future__ import annotations
+
+from typing import Callable
+
+import flet as ft
+
+from frontend.flet_app.components import info_banner, severity_badge, styled_data_table, surface_card
+from frontend.flet_app.state import AuditAppState
+from frontend.flet_app.theme import icon, palette
+from hermitcore.service import RuleCatalogEntryDTO
+
+_VALID_SEVS = ("Critical", "High", "Medium", "Low", "Informational")
+
+
+def build_settings_view(
+    page: ft.Page,
+    state: AuditAppState,
+    *,
+    file_picker: ft.FilePicker,
+    on_theme_changed: Callable[[str], None],
+) -> ft.Control:
+    """Build the 'Configurações e Ambiente' screen with Unified JSON Export/Import and Safe Rule Editor."""
+    p = palette()
+    save_feedback = ft.Column(spacing=6)
+
+    # =========================================================================
+    # TAB 1: GERAL, CAMINHOS PERSISTIDOS & CONFIGURAÇÃO UNIFICADA (JSON)
+    # =========================================================================
+    def _on_theme_select(e) -> None:
+        new_mode = str(e.control.value or "system")
+        state.theme_mode = new_mode
+        state.save_app_settings()
+        on_theme_changed(new_mode)
+
+    theme_dd = ft.Dropdown(
+        label="Tema do Aplicativo",
+        value=state.theme_mode if state.theme_mode in ("system", "dark", "light") else "system",
+        width=280,
+        options=[
+            ft.DropdownOption(key="system", text="Seguir tema do Windows (Padrão)"),
+            ft.DropdownOption(key="dark", text="Modo Escuro"),
+            ft.DropdownOption(key="light", text="Modo Claro"),
+        ],
+        on_select=_on_theme_select,
+    )
+
+    font_dd = ft.Dropdown(
+        label="Tamanho da Fonte no Código",
+        value=str(state.code_font_size),
+        width=200,
+        options=[ft.DropdownOption(key=str(sz), text=f"{sz} px") for sz in (10, 11, 12, 13, 14, 16)],
+        on_select=lambda e: (setattr(state, "code_font_size", int(e.control.value or 12)), state.save_app_settings()),
+    )
+    max_mb_dd = ft.Dropdown(
+        label="Limite Máx. de Arquivo no Code Explorer",
+        value=str(int(round(state.source_max_mb))),
+        width=250,
+        options=[ft.DropdownOption(key=str(mb), text=f"{mb} MB") for mb in (4, 8, 16, 32, 64)],
+        on_select=lambda e: (setattr(state, "source_max_mb", float(e.control.value or 16)), state.save_app_settings()),
+    )
+    ctx_dd = ft.Dropdown(
+        label="Linhas de Contexto (Arquivos Grandes)",
+        value=str(state.source_context_lines),
+        width=250,
+        options=[ft.DropdownOption(key=str(n), text=f"±{n} linhas") for n in (5, 10, 15, 25)],
+        on_select=lambda e: (setattr(state, "source_context_lines", int(e.control.value or 10)), state.save_app_settings()),
+    )
+
+    # Auto-persisted paths (saved immediately into unified JSON)
+    default_root_tf = ft.TextField(
+        label="Pasta Raiz do Projeto (último projeto auditado)",
+        value=state.root_path,
+        expand=True,
+        border_color=p.border_subtle,
+        on_change=lambda e: setattr(state, "root_path", e.control.value or ""),
+        on_blur=lambda _e: state.save_app_settings(),
+    )
+    default_out_tf = ft.TextField(
+        label="Pasta Padrão de Saída / Histórico das Auditorias",
+        value=state.output_dir,
+        expand=True,
+        border_color=p.border_subtle,
+        on_change=lambda e: (
+            setattr(state, "output_dir", e.control.value or ""),
+            setattr(state, "history_dir", e.control.value or ""),
+        ),
+        on_blur=lambda _e: state.save_app_settings(),
+    )
+    default_cfg_tf = ft.TextField(
+        label="Arquivo de Configuração Extra TOML/JSON (opcional)",
+        value=state.config_path,
+        expand=True,
+        border_color=p.border_subtle,
+        on_change=lambda e: setattr(state, "config_path", e.control.value or ""),
+        on_blur=lambda _e: state.save_app_settings(),
+    )
+
+    async def _pick_default_root(_e) -> None:
+        chosen = await file_picker.get_directory_path(dialog_title="Selecionar pasta raiz padrão do projeto")
+        if chosen:
+            state.root_path = chosen
+            default_root_tf.value = chosen
+            state.save_app_settings()
+            save_feedback.controls = [info_banner(f"Pasta raiz salva no JSON: {chosen}", "success")]
+            page.update()
+
+    async def _pick_default_out(_e) -> None:
+        chosen = await file_picker.get_directory_path(dialog_title="Selecionar pasta padrão de saída")
+        if chosen:
+            state.output_dir = chosen
+            state.history_dir = chosen
+            default_out_tf.value = chosen
+            state.save_app_settings()
+            save_feedback.controls = [info_banner(f"Pasta de saída salva no JSON: {chosen}", "success")]
+            page.update()
+
+    async def _pick_default_cfg(_e) -> None:
+        files = await file_picker.pick_files(
+            dialog_title="Selecionar configuração TOML/JSON",
+            allowed_extensions=["toml", "json"],
+        )
+        if files and files[0].path:
+            state.config_path = files[0].path
+            default_cfg_tf.value = files[0].path
+            state.save_app_settings()
+            page.update()
+
+    pdf_default_sw = ft.Switch(
+        label="Gerar PDFs automaticamente em toda auditoria",
+        value=state.generate_pdf,
+        disabled=not state.environment.pdf_available,
+        on_change=lambda e: (setattr(state, "generate_pdf", bool(e.control.value)), state.save_app_settings()),
+    )
+    pdf_mode_dd = ft.Dropdown(
+        label="Modo PDF Padrão",
+        value=state.pdf_mode,
+        width=160,
+        options=[ft.DropdownOption(key=m, text=m) for m in state.catalog.pdf_modes],
+        on_select=lambda e: (setattr(state, "pdf_mode", e.control.value or "all"), state.save_app_settings()),
+    )
+    pdf_view_dd = ft.Dropdown(
+        label="Visão PDF Padrão",
+        value=state.pdf_view,
+        width=160,
+        options=[ft.DropdownOption(key=v, text=v) for v in state.catalog.pdf_views],
+        on_select=lambda e: (setattr(state, "pdf_view", e.control.value or "full"), state.save_app_settings()),
+    )
+    qt_def_dd = ft.Dropdown(
+        label="Estratégia Qt Padrão",
+        value=state.qt_strategy,
+        width=210,
+        options=[ft.DropdownOption(key=s, text=s) for s in state.catalog.qt_strategies],
+        on_select=lambda e: (setattr(state, "qt_strategy", e.control.value or "remove_framework"), state.save_app_settings()),
+    )
+    misra_def_dd = ft.Dropdown(
+        label="Perfil MISRA/ISO Padrão",
+        value=state.misra_profile,
+        width=200,
+        options=[ft.DropdownOption(key=m, text=m) for m in (state.catalog.misra_profiles or ["all"])],
+        on_select=lambda e: (setattr(state, "misra_profile", e.control.value or "all"), state.save_app_settings()),
+    )
+    anon_def_sw = ft.Switch(
+        label="Anonimizar caminhos nos relatórios por padrão",
+        value=state.anonymize_paths,
+        on_change=lambda e: (setattr(state, "anonymize_paths", bool(e.control.value)), state.save_app_settings()),
+    )
+    hash_def_sw = ft.Switch(
+        label="Calcular SHA-256 de binários por padrão",
+        value=state.hash_binaries,
+        on_change=lambda e: (setattr(state, "hash_binaries", bool(e.control.value)), state.save_app_settings()),
+    )
+
+    def _save_all(_e) -> None:
+        saved = state.save_app_settings()
+        save_feedback.controls = [
+            info_banner(
+                f"Todas as configurações e caminhos foram salvos no JSON: {saved.preferences_file}",
+                "success",
+            )
+        ]
+        page.update()
+
+    async def _export_json(_e) -> None:
+        dest = await file_picker.save_file(
+            dialog_title="Exportar todas as configurações em JSON",
+            file_name="hermitcore_settings.json",
+            allowed_extensions=["json"],
+        )
+        if not dest:
+            return
+        try:
+            exported = state.export_settings_json(dest)
+            save_feedback.controls = [
+                info_banner(f"Configurações completas exportadas em JSON com sucesso: {exported}", "success")
+            ]
+        except Exception as exc:
+            save_feedback.controls = [info_banner(f"Erro ao exportar JSON: {exc}", "error")]
+        page.update()
+
+    async def _import_json(_e) -> None:
+        files = await file_picker.pick_files(
+            dialog_title="Importar configurações JSON exportadas",
+            allowed_extensions=["json"],
+        )
+        if not files or not files[0].path:
+            return
+        try:
+            loaded = state.import_settings_json(files[0].path)
+            default_root_tf.value = loaded.last_root_path
+            default_out_tf.value = loaded.last_output_dir
+            default_cfg_tf.value = loaded.last_config_file
+            theme_dd.value = loaded.theme_mode
+            font_dd.value = str(loaded.code_font_size)
+            max_mb_dd.value = str(int(round(loaded.source_max_mb)))
+            ctx_dd.value = str(loaded.source_context_lines)
+            pdf_default_sw.value = loaded.generate_pdf
+            pdf_mode_dd.value = loaded.pdf_mode
+            pdf_view_dd.value = loaded.pdf_view
+            qt_def_dd.value = loaded.default_qt_strategy
+            misra_def_dd.value = loaded.default_misra_profile
+            anon_def_sw.value = loaded.anonymize_paths
+            hash_def_sw.value = loaded.hash_binaries
+            _reload_rules_list()
+            save_feedback.controls = [
+                info_banner(
+                    f"Configurações importadas e validadas com sucesso ({len(loaded.rule_overrides)} override(s), "
+                    f"{len(loaded.custom_rules)} regra(s) customizada(s)).",
+                    "success",
+                )
+            ]
+            on_theme_changed(loaded.theme_mode)
+        except Exception as exc:
+            save_feedback.controls = [info_banner(f"JSON inválido ou incompatível: {exc}", "error")]
+            page.update()
+
+    tab_prefs = ft.Column(
+        scroll=ft.ScrollMode.ALWAYS,
+        expand=True,
+        spacing=14,
+        controls=[
+            surface_card(
+                "Configuração Unificada (JSON) — Exportar & Importar",
+                subtitle=(
+                    f"Todas as preferências, caminhos de pastas, overrides de regras e regras customizadas ficam em um único JSON: "
+                    f"{state.preferences_file or '~/.hermitcore/preferences.json'}"
+                ),
+                content=ft.Column(
+                    spacing=10,
+                    controls=[
+                        ft.Row(
+                            wrap=True,
+                            spacing=10,
+                            controls=[
+                                ft.FilledButton(
+                                    content="Salvar Tudo no JSON",
+                                    icon=icon("SAVE"),
+                                    bgcolor=p.accent_primary,
+                                    color="#FFFFFF",
+                                    on_click=_save_all,
+                                ),
+                                ft.OutlinedButton(
+                                    content="Exportar Configurações (.json)",
+                                    icon=icon("DOWNLOAD"),
+                                    on_click=_export_json,
+                                ),
+                                ft.OutlinedButton(
+                                    content="Importar Configurações (.json)",
+                                    icon=icon("UPLOAD_FILE"),
+                                    on_click=_import_json,
+                                ),
+                            ],
+                        ),
+                        save_feedback,
+                    ],
+                ),
+            ),
+            surface_card(
+                "Caminhos de Pastas Persistidos",
+                subtitle="Salvos automaticamente no JSON a cada seleção/alteração para não se perderem ao reabrir o app.",
+                content=ft.Column(
+                    spacing=10,
+                    controls=[
+                        ft.Row(
+                            spacing=8,
+                            controls=[
+                                default_root_tf,
+                                ft.OutlinedButton(content="Escolher Raiz", icon=icon("FOLDER_OPEN"), on_click=_pick_default_root),
+                            ],
+                        ),
+                        ft.Row(
+                            spacing=8,
+                            controls=[
+                                default_out_tf,
+                                ft.OutlinedButton(content="Escolher Saída", icon=icon("FOLDER_OPEN"), on_click=_pick_default_out),
+                            ],
+                        ),
+                        ft.Row(
+                            spacing=8,
+                            controls=[
+                                default_cfg_tf,
+                                ft.OutlinedButton(content="Escolher Arquivo", icon=icon("ARTICLE"), on_click=_pick_default_cfg),
+                            ],
+                        ),
+                    ],
+                ),
+            ),
+            surface_card(
+                "Aparência & Visualizador de Código",
+                subtitle="Segue o tema do Windows por padrão; ajuste limites para headers grandes e fonte.",
+                content=ft.Row(wrap=True, spacing=12, run_spacing=12, controls=[theme_dd, max_mb_dd, ctx_dd, font_dd]),
+            ),
+            surface_card(
+                "Padrões de Auditoria e Relatórios",
+                subtitle="HTML interativo é gerado automaticamente; configure PDF, plugins e opções de segurança.",
+                content=ft.Column(
+                    spacing=10,
+                    controls=[
+                        ft.Row(wrap=True, spacing=14, controls=[pdf_default_sw, pdf_mode_dd, pdf_view_dd]),
+                        ft.Row(wrap=True, spacing=14, controls=[qt_def_dd, misra_def_dd]),
+                        ft.Row(wrap=True, spacing=18, controls=[anon_def_sw, hash_def_sw]),
+                    ],
+                ),
+            ),
+        ],
+    )
+
+    # =========================================================================
+    # TAB 2: EDITOR SEGURO DE REGRAS (DENTRO DE CONFIGURAÇÕES)
+    # =========================================================================
+    rule_feedback = ft.Column(spacing=6)
+    rules_list_col = ft.Column(scroll=ft.ScrollMode.ALWAYS, expand=True, spacing=8)
+    rules_count_lbl = ft.Text("", size=12, color=p.text_muted)
+
+    rule_search_tf = ft.TextField(
+        hint_text="Buscar regra por ID, nome, categoria ou padrão ISO/MISRA...",
+        dense=True,
+        expand=True,
+        border_color=p.border_subtle,
+    )
+    rule_origin_dd = ft.Dropdown(
+        label="Grupo / Categoria",
+        value="TODAS",
+        width=220,
+        dense=True,
+        options=[
+            ft.DropdownOption(key="TODAS", text="Todas as Regras"),
+            ft.DropdownOption(key="Linguagem C++", text="Linguagem C++"),
+            ft.DropdownOption(key="Linguagem C", text="Linguagem C"),
+            ft.DropdownOption(key="MISRA / ISO CERT", text="MISRA / ISO CERT"),
+            ft.DropdownOption(key="Portabilidade x64", text="Portabilidade x64"),
+            ft.DropdownOption(key="Build & Projeto", text="Build & Projeto"),
+            ft.DropdownOption(key="Customizada", text="Customizadas"),
+            ft.DropdownOption(key="__MODIFIED__", text="Apenas Modificadas"),
+        ],
+    )
+
+    rules_cache: dict[str, list[RuleCatalogEntryDTO]] = {"items": state.list_rules()}
+
+    def _open_edit_rule_dialog(rule: RuleCatalogEntryDTO) -> None:
+        name_tf = ft.TextField(
+            label="Nome de Identificação da Regra",
+            value=rule.display_name,
+            helper_text=f"Nome original: {rule.default_title}",
+            width=520,
+        )
+        sev_dd = ft.Dropdown(
+            label="Severidade Efetiva",
+            value=rule.effective_severity,
+            width=220,
+            options=[ft.DropdownOption(key=s, text=s) for s in _VALID_SEVS],
+        )
+        en_sw = ft.Switch(label="Regra ativa nas auditorias", value=rule.enabled)
+        just_tf = ft.TextField(
+            label="Justificativa da Customização (auditoria / rastreabilidade)",
+            value=rule.justification,
+            multiline=True,
+            min_lines=2,
+            max_lines=3,
+            width=520,
+        )
+        dlg_err = ft.Text("", size=12, color=p.accent_danger)
+
+        def _confirm_edit(_e) -> None:
+            ok, msg, updated = state.save_rule_override(
+                rule.rule_id,
+                enabled=bool(en_sw.value),
+                severity_override=str(sev_dd.value or rule.default_severity),
+                display_name=str(name_tf.value or ""),
+                justification=str(just_tf.value or ""),
+            )
+            if not ok:
+                dlg_err.value = msg
+                page.update()
+                return
+            rules_cache["items"] = updated
+            page.pop_dialog()
+            rule_feedback.controls = [info_banner(msg, "success")]
+            _render_rules_list()
+            page.update()
+
+        def _restore_one(_e) -> None:
+            rules_cache["items"] = state.reset_rule_override(rule.rule_id)
+            page.pop_dialog()
+            rule_feedback.controls = [info_banner(f"Regra '{rule.rule_id}' restaurada para o padrão original.", "info")]
+            _render_rules_list()
+            page.update()
+
+        def _delete_custom(_e) -> None:
+            rules_cache["items"] = state.delete_custom_rule(rule.rule_id)
+            page.pop_dialog()
+            rule_feedback.controls = [info_banner(f"Regra customizada '{rule.rule_id}' removida.", "warning")]
+            _render_rules_list()
+            page.update()
+
+        actions: list[ft.Control] = [
+            ft.TextButton(content="Cancelar", on_click=lambda _: (page.pop_dialog(), page.update())),
+        ]
+        if rule.is_custom:
+            actions.append(
+                ft.OutlinedButton(content="Excluir Regra", icon=icon("DELETE"), on_click=_delete_custom)
+            )
+        elif rule.is_modified:
+            actions.append(
+                ft.OutlinedButton(content="Restaurar Padrão", icon=icon("REFRESH"), on_click=_restore_one)
+            )
+        actions.append(
+            ft.FilledButton(
+                content="Salvar com Segurança",
+                icon=icon("SAVE"),
+                bgcolor=p.accent_primary,
+                color="#FFFFFF",
+                on_click=_confirm_edit,
+            )
+        )
+
+        dlg = ft.AlertDialog(
+            modal=True,
+            title=ft.Text(f"Editar Regra: {rule.rule_id}", size=16, weight=ft.FontWeight.BOLD),
+            content=ft.Container(
+                width=560,
+                content=ft.Column(
+                    tight=True,
+                    spacing=10,
+                    scroll=ft.ScrollMode.AUTO,
+                    controls=[
+                        ft.Text(
+                            f"Origem: {rule.origin}  •  Categoria: {rule.category}"
+                            + (f"  •  Ref.: {rule.standard_ref}" if rule.standard_ref else ""),
+                            size=11,
+                            color=p.accent_primary,
+                        ),
+                        ft.Text(rule.why_problem, size=12, color=p.text_muted),
+                        name_tf,
+                        ft.Row(spacing=16, controls=[sev_dd, en_sw]),
+                        just_tf,
+                        dlg_err,
+                    ],
+                ),
+            ),
+            actions=actions,
+        )
+        page.show_dialog(dlg)
+        page.update()
+
+    def _open_new_custom_rule_dialog(_e) -> None:
+        id_tf = ft.TextField(label="ID Único da Regra (prefixo CUSTOM- automático)", hint_text="Ex.: CUSTOM-BAN-LEGACY-LOG", width=520)
+        title_tf = ft.TextField(label="Nome Claro da Regra", hint_text="Ex.: Proibir uso de LegacyLog() fora do módulo core", width=520)
+        pat_tf = ft.TextField(label="Padrão Regex (validado antes de salvar)", hint_text=r"Ex.: \bLegacyLog\s*\(", width=520)
+        sev_dd = ft.Dropdown(
+            label="Severidade",
+            value="Medium",
+            width=200,
+            options=[ft.DropdownOption(key=s, text=s) for s in _VALID_SEVS],
+        )
+        ext_tf = ft.TextField(label="Extensões Alvo", value=".c, .cc, .cpp, .cxx, .h, .hpp", width=300)
+        why_tf = ft.TextField(
+            label="Por que isso é um problema? (exibido no botão '+ Por quê?')",
+            multiline=True,
+            min_lines=2,
+            max_lines=3,
+            width=520,
+        )
+        rec_tf = ft.TextField(label="Recomendação de Correção", width=520)
+        err_lbl = ft.Text("", size=12, color=p.accent_danger)
+
+        def _create_rule(_ev) -> None:
+            ok, msg, updated = state.save_custom_rule(
+                {
+                    "rule_id": id_tf.value or "",
+                    "title": title_tf.value or "",
+                    "pattern": pat_tf.value or "",
+                    "severity": sev_dd.value or "Medium",
+                    "applicable_extensions": ext_tf.value or ".c,.cpp,.h,.hpp",
+                    "why_problem": why_tf.value or "",
+                    "recommendation": rec_tf.value or "",
+                    "enabled": True,
+                }
+            )
+            if not ok:
+                err_lbl.value = msg
+                page.update()
+                return
+            rules_cache["items"] = updated
+            page.pop_dialog()
+            rule_feedback.controls = [info_banner(msg, "success")]
+            _render_rules_list()
+            page.update()
+
+        dlg = ft.AlertDialog(
+            modal=True,
+            title=ft.Text("Nova Regra Customizada (Validada e Segura)", size=16, weight=ft.FontWeight.BOLD),
+            content=ft.Container(
+                width=560,
+                content=ft.Column(
+                    tight=True,
+                    spacing=8,
+                    scroll=ft.ScrollMode.AUTO,
+                    controls=[id_tf, title_tf, pat_tf, ft.Row(spacing=12, controls=[sev_dd, ext_tf]), why_tf, rec_tf, err_lbl],
+                ),
+            ),
+            actions=[
+                ft.TextButton(content="Cancelar", on_click=lambda _: (page.pop_dialog(), page.update())),
+                ft.FilledButton(
+                    content="Validar e Salvar Regra",
+                    icon=icon("ADD"),
+                    bgcolor=p.accent_primary,
+                    color="#FFFFFF",
+                    on_click=_create_rule,
+                ),
+            ],
+        )
+        page.show_dialog(dlg)
+        page.update()
+
+    def _render_rules_list() -> None:
+        q = (rule_search_tf.value or "").strip().lower()
+        orig_f = rule_origin_dd.value or "TODAS"
+        all_r = rules_cache["items"]
+        filtered: list[RuleCatalogEntryDTO] = []
+        for r in all_r:
+            if orig_f == "__MODIFIED__" and not r.is_modified:
+                continue
+            elif orig_f not in ("TODAS", "__MODIFIED__") and r.origin != orig_f:
+                continue
+            if q:
+                hay = f"{r.rule_id} {r.display_name} {r.default_title} {r.origin} {r.category} {r.standard_ref}".lower()
+                if q not in hay:
+                    continue
+            filtered.append(r)
+
+        mod_cnt = sum(1 for r in all_r if r.is_modified)
+        rules_count_lbl.value = f"Exibindo {len(filtered)} de {len(all_r)} regra(s)  •  {mod_cnt} customizada(s)/modificada(s)"
+
+        cards: list[ft.Control] = []
+        for r in filtered:
+            def _quick_toggle(e, _r=r) -> None:
+                ok, msg, updated = state.save_rule_override(
+                    _r.rule_id,
+                    enabled=bool(e.control.value),
+                    severity_override=_r.effective_severity,
+                    display_name=_r.display_name,
+                    justification=_r.justification,
+                )
+                if ok:
+                    rules_cache["items"] = updated
+                    rule_feedback.controls = [info_banner(msg, "info")]
+                    _render_rules_list()
+                    page.update()
+
+            def _quick_sev(e, _r=r) -> None:
+                new_sev = str(e.control.value or _r.effective_severity)
+                ok, msg, updated = state.save_rule_override(
+                    _r.rule_id,
+                    enabled=_r.enabled,
+                    severity_override=new_sev,
+                    display_name=_r.display_name,
+                    justification=_r.justification,
+                )
+                if ok:
+                    rules_cache["items"] = updated
+                    rule_feedback.controls = [info_banner(msg, "info")]
+                    _render_rules_list()
+                    page.update()
+
+            tag_text = f"{r.origin}  •  {r.rule_id}"
+            if r.standard_ref:
+                tag_text += f"  •  {r.standard_ref}"
+            status_chip = (
+                ft.Container(
+                    bgcolor=p.bg_surface,
+                    border=ft.Border.all(1, p.accent_warning if not r.is_custom else p.accent_success),
+                    border_radius=999,
+                    padding=ft.Padding.symmetric(horizontal=7, vertical=2),
+                    content=ft.Text(
+                        "Customizada" if r.is_custom else "Editada",
+                        size=10,
+                        weight=ft.FontWeight.W_600,
+                        color=p.accent_success if r.is_custom else p.accent_warning,
+                    ),
+                )
+                if r.is_modified
+                else None
+            )
+
+            cards.append(
+                ft.Container(
+                    bgcolor=p.bg_elevated,
+                    border=ft.Border.all(1, p.accent_primary if r.is_modified else p.border_subtle),
+                    border_radius=8,
+                    padding=10,
+                    opacity=1.0 if r.enabled else 0.58,
+                    content=ft.Row(
+                        spacing=10,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        controls=[
+                            ft.Switch(value=r.enabled, on_change=_quick_toggle),
+                            ft.Column(
+                                spacing=2,
+                                expand=True,
+                                controls=[
+                                    ft.Row(
+                                        spacing=8,
+                                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                        controls=[
+                                            severity_badge(r.effective_severity),
+                                            ft.Text(
+                                                r.display_name,
+                                                size=13,
+                                                weight=ft.FontWeight.W_600,
+                                                color=p.text_primary,
+                                                expand=True,
+                                            ),
+                                            *([status_chip] if status_chip is not None else []),
+                                        ],
+                                    ),
+                                    ft.Text(tag_text, size=11, color=p.accent_primary),
+                                    ft.Text(
+                                        (r.why_problem[:180] + "…") if len(r.why_problem) > 180 else r.why_problem,
+                                        size=11,
+                                        color=p.text_muted,
+                                    ),
+                                ],
+                            ),
+                            ft.Dropdown(
+                                value=r.effective_severity,
+                                width=140,
+                                dense=True,
+                                options=[ft.DropdownOption(key=s, text=s) for s in _VALID_SEVS],
+                                on_select=_quick_sev,
+                            ),
+                            ft.OutlinedButton(
+                                content="Editar",
+                                icon=icon("TUNE"),
+                                on_click=lambda _ev, _r=r: _open_edit_rule_dialog(_r),
+                            ),
+                        ],
+                    ),
+                )
+            )
+        rules_list_col.controls = cards or [info_banner("Nenhuma regra corresponde ao filtro atual.", "info")]
+
+    def _reload_rules_list() -> None:
+        rules_cache["items"] = state.list_rules()
+        _render_rules_list()
+
+    def _reset_all_rules(_e) -> None:
+        rules_cache["items"] = state.reset_rule_override(None)
+        rule_feedback.controls = [info_banner("Todos os overrides de regras padrão foram restaurados.", "info")]
+        _render_rules_list()
+        page.update()
+
+    rule_search_tf.on_change = lambda _e: (_render_rules_list(), page.update())
+    rule_origin_dd.on_select = lambda _e: (_render_rules_list(), page.update())
+    _render_rules_list()
+
+    tab_rules = ft.Column(
+        expand=True,
+        spacing=10,
+        controls=[
+            info_banner(
+                "Edição Segura de Regras: o catálogo original da ferramenta nunca é sobrescrito. "
+                "Personalizações de nome, severidade, ativação e regras customizadas (validadas por regex) ficam salvas no JSON unificado.",
+                "info",
+            ),
+            ft.Row(
+                spacing=8,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                controls=[
+                    rule_search_tf,
+                    rule_origin_dd,
+                    ft.FilledButton(
+                        content="+ Nova Regra",
+                        icon=icon("ADD"),
+                        bgcolor=p.accent_primary,
+                        color="#FFFFFF",
+                        on_click=_open_new_custom_rule_dialog,
+                    ),
+                    ft.OutlinedButton(
+                        content="Restaurar Padrões",
+                        icon=icon("REFRESH"),
+                        on_click=_reset_all_rules,
+                    ),
+                ],
+            ),
+            rules_count_lbl,
+            rule_feedback,
+            rules_list_col,
+        ],
+    )
+
+    # =========================================================================
+    # TAB 3: AMBIENTE & CATÁLOGO
+    # =========================================================================
+    env = state.backend.get_environment_info()
+    cat = state.catalog
+    diag_rows = [[k, v] for k, v in env.diagnostics.items()]
+    comp_rows = (
+        [["Linguagem", l["id"], l["display_name"]] for l in cat.languages]
+        + [["Plugin", pl["id"], pl["display_name"]] for pl in cat.plugins]
+        + [["Build", b["id"], b["display_name"]] for b in cat.build_systems]
+        + [["Plataforma", a["id"], a["display_name"]] for a in cat.platforms]
+    )
+
+    tab_env = ft.Column(
+        scroll=ft.ScrollMode.ALWAYS,
+        expand=True,
+        spacing=14,
+        controls=[
+            info_banner(
+                "Frontend Flet isolado em `frontend/flet_app/`, consumindo exclusivamente `AuditBackendProtocol` "
+                "(`src/hermitcore/service/`). Núcleo 100% offline, somente leitura e substituível.",
+                "success",
+            ),
+            surface_card(
+                "Diagnóstico Passivo do Ambiente (doctor)",
+                content=styled_data_table(["Item", "Valor Detectado"], diag_rows),
+            ),
+            surface_card(
+                f"Catálogo Registrado no Backend ({cat.tool_name} v{cat.tool_version})",
+                content=styled_data_table(["Dimensão", "ID", "Descrição"], comp_rows),
+            ),
+        ],
+    )
+
+    # Fixed container tabs (zero accidental horizontal TabBarView slide!)
+    tab_bodies: list[ft.Control] = [tab_prefs, tab_rules, tab_env]
+    tab_host = ft.Container(expand=True, padding=ft.Padding.only(top=12), content=tab_bodies[0])
+
+    def _on_settings_tab_change(e) -> None:
+        raw_idx = getattr(e.control, "selected_index", None)
+        if raw_idx is None:
+            raw_idx = getattr(e, "data", 0)
+        try:
+            idx = int(raw_idx)
+        except (TypeError, ValueError):
+            idx = 0
+        if 0 <= idx < len(tab_bodies):
+            tab_host.content = tab_bodies[idx]
+            page.update()
+
+    tabs = ft.Tabs(
+        length=len(tab_bodies),
+        selected_index=0,
+        animation_duration=0,
+        on_change=_on_settings_tab_change,
+        expand=True,
+        content=ft.Column(
+            expand=True,
+            spacing=0,
+            controls=[
+                ft.TabBar(
+                    tabs=[
+                        ft.Tab(label="Geral, Caminhos & JSON", icon=icon("SETTINGS")),
+                        ft.Tab(label="Editor Seguro de Regras", icon=icon("TUNE")),
+                        ft.Tab(label="Ambiente & Catálogo", icon=icon("INFO_OUTLINE")),
+                    ]
+                ),
+                tab_host,
+            ],
+        ),
+    )
+
+    return ft.Column(
+        expand=True,
+        spacing=12,
+        controls=[
+            ft.Text("Configurações, Regras e Ambiente", size=22, weight=ft.FontWeight.BOLD, color=p.text_primary),
+            tabs,
+        ],
+    )

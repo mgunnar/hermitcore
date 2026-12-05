@@ -1,0 +1,148 @@
+"""Analyzers stage orchestrator: executes registered language, build, platform, and plugin components."""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+from typing import Callable
+
+from hermitcore.config import AuditConfig
+from hermitcore.core.consolidator import AuditConsolidator
+from hermitcore.core.contracts import AnalysisContext
+from hermitcore.core.registry import ComponentRegistry, build_default_registry
+from hermitcore.graph.builder import recompute_graph_metrics_and_impact
+from hermitcore.models.audit import AuditResult
+from hermitcore.platform.windows.constants import LEGACY_MSVC_RUNTIMES, STANDARD_WINDOWS_SDK_LIBS
+from hermitcore.plugins.third_party_catalog import catalog_other_third_party_deps
+from hermitcore.rules import LoadedCatalog
+
+
+def run_analyzers_stage(
+    root: Path,
+    authorized_roots: list[Path],
+    config: AuditConfig,
+    catalog: LoadedCatalog,
+    result: AuditResult,
+    logger: logging.Logger,
+    registry: ComponentRegistry | None = None,
+    on_progress: Callable[[str, str, float], None] | None = None,
+) -> None:
+    """Execute registered language modules, build settings analyzers, platform analyzers, and technology plugins."""
+    def _prog(stage: str, msg: str, pct: float) -> None:
+        if on_progress is not None:
+            on_progress(stage, msg, pct)
+
+    active_registry = registry or build_default_registry()
+    context = AnalysisContext(
+        root=root,
+        authorized_roots=authorized_roots,
+        config=config,
+        catalog=catalog,
+        result=result,
+        logger=logger,
+    )
+    context.rebuild_indexes()
+    consolidator = AuditConsolidator(result=result, catalog=catalog, config=config)
+
+    result.active_components = active_registry.active_summary(config)
+
+    # 1. Active language modules (C, C++, Ada, future languages)
+    active_langs = active_registry.active_language_modules(config)
+    for idx, lang_mod in enumerate(active_langs):
+        _prog("languages", f"Analisando linguagem: {lang_mod.display_name}...", 0.36 + (0.14 * (idx / max(1, len(active_langs)))))
+        logger.debug("Running language module '%s'...", lang_mod.component_id)
+        lang_mod.analyze(context, consolidator)
+
+    # 2. Build system settings analysis (Visual Studio/MSBuild, CMake, Makefile, GNAT GPR)
+    _prog("build", "Auditando configurações de build...", 0.52)
+    for build_int in active_registry.build_integrations:
+        logger.debug("Running build settings analyzer '%s'...", build_int.component_id)
+        build_int.analyze_build_settings(context, consolidator)
+
+    # 3. Platform & architecture analyzers (Windows API/PE-COFF/x64, future platforms)
+    _prog("platform", "Analisando plataforma, ABI e binários PE/COFF...", 0.60)
+    for plat_an in active_registry.platform_analyzers:
+        logger.debug("Running platform analyzer '%s'...", plat_an.component_id)
+        plat_an.analyze(context, consolidator)
+
+    # 4. Recompute graph cycles & transitive consumer blast radius with all include/pragma/LoadLibrary/PE edges
+    _prog("graph_recompute", "Recalculando grafo de impacto transitivo...", 0.66)
+    recompute_graph_metrics_and_impact(result)
+
+    # 5. Active technology plugins (Boost, Codejock, Qt, MISRA/ISO, future plugins)
+    active_plugins = active_registry.active_technology_plugins(config)
+    for idx, plugin in enumerate(active_plugins):
+        _prog("plugins", f"Executando plugin: {plugin.display_name}...", 0.68 + (0.12 * (idx / max(1, len(active_plugins)))))
+        logger.debug("Running technology plugin '%s'...", plugin.component_id)
+        plugin.analyze(context, consolidator)
+
+    # 5b. Safe user-defined custom lexical rules (from unified JSON config, regex-validated)
+    if config.custom_rules:
+        import re as _re
+        from hermitcore.languages.common.lexer import LexicalScanArtifacts
+        from hermitcore.languages.common.rule_runner import evaluate_lexical_rules
+        from hermitcore.rules import RuleDefinition
+
+        c_art: LexicalScanArtifacts = context.shared_artifacts.get("c_family_lexical", LexicalScanArtifacts())
+        if c_art.scanned_files:
+            custom_defs: list[RuleDefinition] = []
+            for raw_cr in config.custom_rules:
+                if not isinstance(raw_cr, dict) or not raw_cr.get("enabled", True):
+                    continue
+                rid = str(raw_cr.get("rule_id", "")).strip()
+                pat = str(raw_cr.get("pattern", "")).strip()
+                if not rid or not pat:
+                    continue
+                try:
+                    _re.compile(pat, _re.MULTILINE)
+                except _re.error:
+                    logger.warning("Skipping invalid custom rule regex for '%s'.", rid)
+                    continue
+                sev = str(raw_cr.get("severity", "Medium"))
+                if sev not in ("Critical", "High", "Medium", "Low", "Informational"):
+                    sev = "Medium"
+                exts_raw = raw_cr.get("applicable_extensions") or [".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx"]
+                exts = tuple(str(x).strip().lower() for x in exts_raw if str(x).strip())
+                custom_defs.append(
+                    RuleDefinition(
+                        rule_id=rid,
+                        title=str(raw_cr.get("title") or rid),
+                        description=str(raw_cr.get("why_problem") or raw_cr.get("description") or "Regra customizada definida pelo usuário."),
+                        category=str(raw_cr.get("category") or "cpp_compatibility"),
+                        default_severity=sev,
+                        default_confidence="Medium",
+                        applicable_extensions=exts,
+                        detection_method="regex_code" if raw_cr.get("detection_method") != "regex_raw" else "regex_raw",
+                        pattern=pat,
+                        message=str(raw_cr.get("message") or raw_cr.get("title") or rid),
+                        investigation_guidance=str(raw_cr.get("recommendation") or "Revisar ocorrência conforme regra customizada."),
+                        false_positives=str(raw_cr.get("false_positives") or "Validar contexto da regra customizada."),
+                        validation_status="custom",
+                    )
+                )
+            if custom_defs:
+                consolidator.register_rules(custom_defs)
+                evaluate_lexical_rules(
+                    files=c_art.scanned_files,
+                    rules=custom_defs,
+                    artifacts=c_art,
+                    context=context,
+                    consolidator=consolidator,
+                    origin_component="custom_rules",
+                    origin_dimension="core",
+                    limitations_note="Regra lexical customizada definida pelo usuário via Editor Seguro de Regras.",
+                )
+
+    # 6. Generic catalog of remaining external libraries & legacy runtimes
+    legacy_rtimes = {x.lower() for x in catalog.knowledge_base.get("msvc_legacy_runtimes", [])} | set(
+        LEGACY_MSVC_RUNTIMES
+    )
+    catalog_other_third_party_deps(context, STANDARD_WINDOWS_SDK_LIBS, legacy_rtimes)
+
+    # 7. Final deterministic ordering and stable ID assignment
+    _prog("consolidate", "Consolidando findings e calculando estimativas...", 0.82)
+    consolidator.finalize()
+
+    result.coverage.files_discovered_only = sum(
+        1 for f in result.discovered_files if f.status == "discovered_only"
+    )

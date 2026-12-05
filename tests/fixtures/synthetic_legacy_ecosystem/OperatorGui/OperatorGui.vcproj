@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<VisualStudioProject ProjectType="Visual C++" Version="8.00" Name="OperatorGui" ProjectGUID="{10000000-0000-0000-0000-000000000003}" Keyword="MFCProj">
+  <Platforms><Platform Name="Win32"/></Platforms>
+  <Configurations>
+    <Configuration Name="Release|Win32" ConfigurationType="1" UseOfMFC="2" CharacterSet="2">
+      <Tool Name="VCCLCompilerTool" AdditionalIncludeDirectories="..\CommonCore;..\third_party\codejock\Include;..\third_party\boost;C:\DevMachine\OldSdk\inc" RuntimeLibrary="0"/>
+      <Tool Name="VCLinkerTool" AdditionalLibraryDirectories="..\third_party\codejock\Lib" AdditionalDependencies="CommonCore.lib DeviceGateway.lib"/>
+    </Configuration>
+  </Configurations>
+  <Files>
+    <File RelativePath=".\MainFrm.cpp"/>
+    <File RelativePath=".\GuiApp.rc"/>
+    <File RelativePath=".\GuiApp.manifest"/>
+  </Files>
+</VisualStudioProject>

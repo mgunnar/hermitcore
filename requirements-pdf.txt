@@ -1,0 +1,7 @@
+# Pinned optional PDF export dependencies (offline wheelhouse stored in wheelhouse/pdf/)
+# Install offline with:
+#   python -m pip install --no-index --find-links wheelhouse/pdf fpdf2==2.8.2
+fpdf2==2.8.2
+defusedxml==0.7.1
+fonttools==4.69.1
+Pillow==13.0.0

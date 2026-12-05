@@ -1,0 +1,4 @@
+#pragma once
+#define _XTPLIB_VERSION_MAJOR 11
+#define _XTPLIB_VERSION_MINOR 1
+#define _XTPLIB_VERSION_REVISION 3

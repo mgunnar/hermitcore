@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<VisualStudioProject ProjectType="Visual C++" Version="8.00" Name="DeviceGateway" ProjectGUID="{10000000-0000-0000-0000-000000000002}">
+  <Platforms><Platform Name="Win32"/><Platform Name="x64"/></Platforms>
+  <Configurations>
+    <Configuration Name="Release|Win32" ConfigurationType="2" CharacterSet="1">
+      <Tool Name="VCCLCompilerTool" AdditionalIncludeDirectories="..\CommonCore;..\third_party\boost;$(EXTERNAL_LEGACY_SDK)\include" RuntimeLibrary="2"/>
+      <Tool Name="VCLinkerTool" AdditionalLibraryDirectories="..\third_party\hw32;..\third_party\boost\lib" AdditionalDependencies="CommonCore.lib Dongle32Only.lib libboost_filesystem-vc80-mt-1_42.lib"/>
+    </Configuration>
+    <Configuration Name="Release|x64" ConfigurationType="2" CharacterSet="1">
+      <Tool Name="VCCLCompilerTool" AdditionalIncludeDirectories="..\CommonCore;..\third_party\boost" RuntimeLibrary="2"/>
+      <Tool Name="VCLinkerTool" AdditionalLibraryDirectories="..\third_party\hw32" AdditionalDependencies="CommonCore.lib Dongle32Only.lib"/>
+    </Configuration>
+  </Configurations>
+  <Files><File RelativePath=".\Gateway.cpp"/></Files>
+</VisualStudioProject>

@@ -1,0 +1,1444 @@
+"""Self-contained, 100% offline SonarQube-style interactive HTML report generator.
+
+Features:
+- Zero external CDN/network resources (all CSS and vanilla JS embedded inline).
+- Clickable hyperlinks to every affected source file (`file:///...` and `vscode://file/...:line`).
+- Built-in SonarQube-style Code Explorer showing read-only source lines with inline issue annotations.
+- Live filtering by severity, component, project, and text search.
+- Integrated Roadmap Tasks & Hours view, Component Matrices, and rendered Markdown reports.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from hermitcore.analyzers.effort import format_hours_friendly, parse_range_to_hours
+from hermitcore.history import derive_project_name, format_audit_timestamp, list_audit_runs
+from hermitcore.models.finding import VALID_SEVERITIES
+from hermitcore.reporting.stack_summary import summarize_detected_stack
+from hermitcore.rules.explanations import get_rule_explanation
+from hermitcore.util.encoding import read_text_safely
+from hermitcore.util.safe_paths import atomic_write_text
+
+MAX_INLINE_SOURCE_BYTES = 16 * 1024 * 1024  # Support large single-header libraries (e.g. sqlite_orm.h, boost)
+MAX_FULL_LINES_EMBED = 800  # Beyond 800 lines, embed +/-15-line context windows around every issue
+MAX_INLINE_SOURCE_FILES = 150
+
+
+def _read_json_safe(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _to_file_uri(path_str: str) -> str:
+    """Convert a local Windows/POSIX path to a standards-compliant `file:///` URI."""
+    if not path_str:
+        return ""
+    norm = path_str.replace("\\", "/")
+    # Percent-encode spaces and hash signs conservatively without importing urllib
+    encoded = norm.replace("%", "%25").replace(" ", "%20").replace("#", "%23")
+    if encoded.startswith("/"):
+        return f"file://{encoded}"
+    return f"file:///{encoded}"
+
+
+def _to_vscode_uri(path_str: str, line: int | None = None) -> str:
+    """Build a `vscode://file/...:line` deep link for opening exact lines in VS Code."""
+    if not path_str:
+        return ""
+    norm = path_str.replace("\\", "/")
+    encoded = norm.replace("%", "%25").replace(" ", "%20").replace("#", "%23")
+    prefix = f"vscode://file/{encoded.lstrip('/')}"
+    return f"{prefix}:{int(line)}" if line and line > 0 else prefix
+
+
+def _safe_json_for_html_script(payload: Any) -> str:
+    """Serialize JSON safely for embedding inside `<script type="application/json">` (prevents `</script>` breakout)."""
+    raw = json.dumps(payload, ensure_ascii=False)
+    return (
+        raw.replace("</", "<\\/")
+        .replace("<!--", "<\\!--")
+        .replace("\u2028", "\\u2028")
+        .replace("\u2029", "\\u2029")
+    )
+
+
+def _collect_html_payload(audit_dir: Path) -> dict[str, Any]:
+    """Assemble technology-agnostic JSON payload from canonical audit JSON + Markdown + read-only source excerpts."""
+    meta = _read_json_safe(audit_dir / "metadata" / "audit_metadata.json")
+    cov = _read_json_safe(audit_dir / "metadata" / "coverage.json")
+    inv = _read_json_safe(audit_dir / "inventory" / "inventory.json")
+    fnd = _read_json_safe(audit_dir / "findings" / "findings.json")
+
+    root_raw = str(meta.get("root_path", ""))
+    root_path = Path(root_raw).resolve(strict=False) if root_raw else None
+
+    raw_findings: list[dict[str, Any]] = fnd.get("findings", []) or []
+    sev_counts = {s: 0 for s in VALID_SEVERITIES}
+    comp_counts: dict[str, int] = {}
+    all_projects: set[str] = set()
+
+    # Map file path -> list of issue annotations for the SonarQube Code Explorer
+    files_map: dict[str, dict[str, Any]] = {}
+    issues_out: list[dict[str, Any]] = []
+
+    def _rel_display(path_str: str) -> str:
+        if not path_str:
+            return ""
+        if root_path is not None:
+            try:
+                return Path(path_str).resolve(strict=False).relative_to(root_path).as_posix()
+            except ValueError:
+                pass
+        return path_str.replace("\\", "/")
+
+    for rf in raw_findings:
+        sev = str(rf.get("severity", "Informational"))
+        comp = str(rf.get("origin_component", "core"))
+        sev_counts[sev] = sev_counts.get(sev, 0) + 1
+        comp_counts[comp] = comp_counts.get(comp, 0) + 1
+        projs = [str(p) for p in (rf.get("affected_projects", []) or [])]
+        all_projects.update(projs)
+
+        eff = rf.get("effort_estimate")
+        h_min, h_max = 0.0, 0.0
+        eff_label = "TBD"
+        if isinstance(eff, dict):
+            h_min = float(eff.get("estimated_hours_min", 0.0) or 0.0)
+            h_max = float(eff.get("estimated_hours_max", 0.0) or 0.0)
+            if h_max <= 0:
+                for k in ("investigation_range", "implementation_range", "validation_range"):
+                    lo, hi = parse_range_to_hours(str(eff.get(k, "")))
+                    h_min += lo
+                    h_max += hi
+            if h_max > 0:
+                eff_label = f"{int(round(h_min))}-{int(round(h_max))}h"
+
+        evidences_out: list[dict[str, Any]] = []
+        for ev in rf.get("evidence", []) or []:
+            if not isinstance(ev, dict):
+                continue
+            epath = str(ev.get("path", ""))
+            ln = ev.get("line_start")
+            ln_int = int(ln) if isinstance(ln, int) and ln > 0 else None
+            rel_p = _rel_display(epath)
+            ev_obj = {
+                "path": epath,
+                "rel_path": rel_p,
+                "line_start": ln_int,
+                "snippet": str(ev.get("snippet", "")),
+                "context": str(ev.get("context", "")),
+                "file_uri": _to_file_uri(epath),
+                "vscode_uri": _to_vscode_uri(epath, ln_int),
+            }
+            evidences_out.append(ev_obj)
+
+            if epath:
+                f_rec = files_map.setdefault(
+                    epath,
+                    {
+                        "path": epath,
+                        "rel_path": rel_p,
+                        "file_uri": _to_file_uri(epath),
+                        "vscode_uri": _to_vscode_uri(epath, None),
+                        "projects": set(),
+                        "severities": {s: 0 for s in VALID_SEVERITIES},
+                        "annotations": [],
+                    },
+                )
+                f_rec["projects"].update(projs)
+                f_rec["severities"][sev] = f_rec["severities"].get(sev, 0) + 1
+                rid_str = str(rf.get("rule_id", ""))
+                expl = get_rule_explanation(
+                    rid_str,
+                    fallback_impact=str(rf.get("impact", "")),
+                    fallback_recommendation=str(rf.get("recommendation", "")),
+                )
+                f_rec["annotations"].append(
+                    {
+                        "finding_id": str(rf.get("finding_id", "")),
+                        "rule_id": rid_str,
+                        "title": str(rf.get("title", "")),
+                        "severity": sev,
+                        "origin_component": comp,
+                        "line": ln_int or 1,
+                        "message": str(rf.get("description", "")),
+                        "recommendation": str(rf.get("recommendation", "")),
+                        "hours": format_hours_friendly(h_min, h_max, include_days=False) if h_max > 0 else eff_label,
+                        "why_problem": expl.why_problem,
+                        "standard_ref": expl.standard_ref,
+                        "before_example": expl.before_example,
+                        "after_example": expl.after_example,
+                    }
+                )
+
+        issues_out.append(
+            {
+                "finding_id": str(rf.get("finding_id", "")),
+                "rule_id": str(rf.get("rule_id", "")),
+                "title": str(rf.get("title", "")),
+                "severity": sev,
+                "confidence": str(rf.get("confidence", "Low")),
+                "status": str(rf.get("status", "Unknown")),
+                "category": str(rf.get("category", "")),
+                "origin_component": comp,
+                "origin_dimension": str(rf.get("origin_dimension", "core")),
+                "description": str(rf.get("description", "")),
+                "impact": str(rf.get("impact", "")),
+                "recommendation": str(rf.get("recommendation", "")),
+                "affected_projects": projs,
+                "hours_min": round(h_min, 1),
+                "hours_max": round(h_max, 1),
+                "hours_label": eff_label,
+                "evidence": evidences_out,
+            }
+        )
+
+    # Sort files by highest severity / issue count and read bounded source lines (strictly read-only)
+    sev_weight = {"Critical": 100, "High": 25, "Medium": 6, "Low": 2, "Informational": 1}
+
+    def _file_score(rec: dict[str, Any]) -> tuple[int, int, str]:
+        score = sum(rec["severities"].get(s, 0) * w for s, w in sev_weight.items())
+        return (-score, -len(rec["annotations"]), rec["rel_path"].lower())
+
+    sorted_files = sorted(files_map.values(), key=_file_score)
+    files_out: list[dict[str, Any]] = []
+    for idx, frec in enumerate(sorted_files):
+        source_lines: list[str] | None = None
+        line_chunks: list[list[Any]] | None = None
+        total_lines_count = 0
+        source_note = ""
+        anns_sorted = sorted(frec["annotations"], key=lambda a: (a["line"], a["rule_id"]))
+        if idx < MAX_INLINE_SOURCE_FILES:
+            fp = Path(frec["path"])
+            if fp.is_file():
+                try:
+                    fsize = fp.stat().st_size
+                    if fsize <= MAX_INLINE_SOURCE_BYTES:
+                        dec = read_text_safely(fp, max_bytes=MAX_INLINE_SOURCE_BYTES)
+                        all_lines = dec.text.splitlines()
+                        total_lines_count = len(all_lines)
+                        if total_lines_count <= MAX_FULL_LINES_EMBED:
+                            source_lines = all_lines
+                        else:
+                            # Large file (e.g. single-header library): embed +/-15-line context around every issue
+                            win_nums: set[int] = set()
+                            for a in anns_sorted:
+                                ln = int(a.get("line", 1) or 1)
+                                for k in range(max(1, ln - 15), min(total_lines_count, ln + 15) + 1):
+                                    win_nums.add(k)
+                            line_chunks = [[ln, all_lines[ln - 1]] for ln in sorted(win_nums)]
+                            source_note = (
+                                f"Arquivo grande ({total_lines_count} linhas): exibindo trechos focados (±15 linhas) "
+                                "ao redor de todos os apontamentos."
+                            )
+                    else:
+                        source_note = (
+                            f"Arquivo excede {MAX_INLINE_SOURCE_BYTES // (1024 * 1024)} MB; "
+                            "exibindo lista de apontamentos e hiperlinks diretos."
+                        )
+                except (OSError, ValueError):
+                    source_note = "Não foi possível ler o arquivo no disco local."
+            else:
+                source_note = "Arquivo não encontrado no caminho original (pode ter sido movido ou auditado em outra máquina)."
+        else:
+            source_note = "Pré-visualização inline limitada aos 150 arquivos mais críticos; abra via hiperlink local."
+
+        files_out.append(
+            {
+                "path": frec["path"],
+                "rel_path": frec["rel_path"],
+                "file_uri": frec["file_uri"],
+                "vscode_uri": frec["vscode_uri"],
+                "projects": sorted(frec["projects"]),
+                "severities": frec["severities"],
+                "issue_count": len(anns_sorted),
+                "annotations": anns_sorted,
+                "lines": source_lines,
+                "line_chunks": line_chunks,
+                "total_lines": total_lines_count,
+                "source_note": source_note,
+            }
+        )
+
+    # Roadmap tasks & total hours
+    tasks_out: list[dict[str, Any]] = []
+    total_h_min = 0.0
+    total_h_max = 0.0
+    for rt in inv.get("roadmap_tasks", []) or []:
+        if not isinstance(rt, dict):
+            continue
+        lo = float(rt.get("estimated_hours_min", 0.0) or 0.0)
+        hi = float(rt.get("estimated_hours_max", 0.0) or 0.0)
+        if hi <= 0:
+            lo, hi = parse_range_to_hours(str(rt.get("effort_estimate", "")))
+        total_h_min += lo
+        total_h_max += hi
+        tasks_out.append(
+            {
+                "task_id": str(rt.get("task_id", "")),
+                "phase": int(rt.get("phase", 0) or 0),
+                "phase_name": str(rt.get("phase_name", "")),
+                "title": str(rt.get("title", "")),
+                "objective": str(rt.get("objective", "")),
+                "track": str(rt.get("track", "")),
+                "effort_estimate": str(rt.get("effort_estimate", "TBD")),
+                "hours_min": round(lo, 1),
+                "hours_max": round(hi, 1),
+                "hours_breakdown": str(rt.get("hours_breakdown", "")),
+                "affected_projects": [str(p) for p in (rt.get("affected_projects", []) or [])],
+                "proposed_actions": [str(a) for a in (rt.get("proposed_actions", []) or [])],
+            }
+        )
+
+    # Component sections (only detected ones)
+    sections_out = [
+        {
+            "component_id": str(s.get("component_id", "")),
+            "dimension": str(s.get("dimension", "")),
+            "display_name": str(s.get("display_name", "")),
+            "summary": str(s.get("summary", "")),
+            "metrics": dict(s.get("metrics", {}) or {}),
+            "tables": list(s.get("tables", []) or []),
+            "observed_facts": [str(x) for x in (s.get("observed_facts", []) or [])],
+            "recommendations": [str(x) for x in (s.get("recommendations", []) or [])],
+            "limitations": [str(x) for x in (s.get("limitations", []) or [])],
+        }
+        for s in (inv.get("component_sections", []) or [])
+        if isinstance(s, dict) and bool(s.get("detected", False))
+    ]
+
+    # Embed Markdown reports generated in this audit directory
+    md_reports: list[dict[str, str]] = []
+    for p in sorted(audit_dir.glob("*.md")):
+        try:
+            md_reports.append({"name": p.name, "content": p.read_text(encoding="utf-8", errors="replace")})
+        except OSError:
+            pass
+    instr_dir = audit_dir / "instructions"
+    if instr_dir.is_dir():
+        for p in sorted(instr_dir.glob("*.md")):
+            try:
+                md_reports.append(
+                    {"name": f"instructions/{p.name}", "content": p.read_text(encoding="utf-8", errors="replace")}
+                )
+            except OSError:
+                pass
+
+    # Collect chronological execution history from parent output directory (for Overview trend chart)
+    current_aid = str(meta.get("audit_id", audit_dir.name))
+    current_proj_name = derive_project_name(root_raw, inv)
+    current_date_lbl = format_audit_timestamp(
+        str(meta.get("completed_at_local", meta.get("started_at_local", ""))),
+        fallback=current_aid,
+    )
+    history_out: list[dict[str, Any]] = []
+    if audit_dir.parent.is_dir():
+        past_runs = list(reversed(list_audit_runs(audit_dir.parent)))  # oldest -> newest
+        seen_ids: set[str] = set()
+        for r in past_runs:
+            seen_ids.add(r.audit_id)
+            history_out.append(
+                {
+                    "audit_id": r.audit_id,
+                    "project_name": r.project_name or current_proj_name,
+                    "root_path": r.root_path,
+                    "date_label": r.date_label,
+                    "findings_total": r.findings_total,
+                    "critical": r.by_severity.get("Critical", 0),
+                    "high": r.by_severity.get("High", 0),
+                    "medium": r.by_severity.get("Medium", 0),
+                    "low": r.by_severity.get("Low", 0),
+                    "informational": r.by_severity.get("Informational", 0),
+                    "hours_friendly": r.hours_friendly,
+                    "is_current": r.audit_id == current_aid,
+                }
+            )
+        if current_aid not in seen_ids:
+            history_out.append(
+                {
+                    "audit_id": current_aid,
+                    "project_name": current_proj_name,
+                    "root_path": root_raw,
+                    "date_label": current_date_lbl,
+                    "findings_total": len(issues_out),
+                    "critical": sev_counts.get("Critical", 0),
+                    "high": sev_counts.get("High", 0),
+                    "medium": sev_counts.get("Medium", 0),
+                    "low": sev_counts.get("Low", 0),
+                    "informational": sev_counts.get("Informational", 0),
+                    "hours_friendly": format_hours_friendly(total_h_min, total_h_max, include_days=False)
+                    if total_h_max > 0
+                    else "0h",
+                    "is_current": True,
+                }
+            )
+    # Compute delta & trend status for each chronological point
+    for idx_h, pt in enumerate(history_out):
+        if idx_h == 0:
+            pt["delta_vs_previous"] = 0
+            pt["trend_status"] = "baseline"
+        else:
+            prev_tot = int(history_out[idx_h - 1]["findings_total"])
+            diff = int(pt["findings_total"]) - prev_tot
+            pt["delta_vs_previous"] = diff
+            pt["trend_status"] = "improved" if diff < 0 else ("regressed" if diff > 0 else "unchanged")
+
+    return {
+        "meta": {
+            "audit_id": current_aid,
+            "project_name": current_proj_name,
+            "date_label": current_date_lbl,
+            "tool_name": str(meta.get("tool_name", "hermitcore")),
+            "tool_version": str(meta.get("tool_version", "0.1.0")),
+            "root_path": root_raw,
+            "completed_at": str(meta.get("completed_at_local", meta.get("started_at_local", ""))),
+            "duration_seconds": float(meta.get("duration_seconds", 0.0) or 0.0),
+            "partial_audit": bool(cov.get("partial_audit", False)),
+            "migration_profile": dict(meta.get("migration_profile", {}) or {}),
+            "detected_stack": summarize_detected_stack(inv),
+            "solutions_count": len(inv.get("solutions", []) or []),
+            "projects_count": len(inv.get("projects", []) or []),
+            "files_analyzed": int(cov.get("files_analyzed", 0) or 0),
+            "findings_total": len(issues_out),
+            "by_severity": sev_counts,
+            "by_component": comp_counts,
+            "projects": sorted(all_projects),
+            "total_hours_min": round(total_h_min, 1),
+            "total_hours_max": round(total_h_max, 1),
+            "total_hours_friendly": format_hours_friendly(total_h_min, total_h_max) if total_h_max > 0 else "0h",
+        },
+        "history": history_out,
+        "issues": issues_out,
+        "files": files_out,
+        "tasks": tasks_out,
+        "sections": sections_out,
+        "markdown_reports": md_reports,
+    }
+
+
+_HTML_TEMPLATE = """<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Audit Code Explorer — __AUDIT_ID__</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --surface: #1e293b;
+    --elevated: #263349;
+    --border: #334155;
+    --text: #f8fafc;
+    --muted: #94a3b8;
+    --accent: #3b82f6;
+    --ok: #10b981;
+    --crit-bg: #7f1d1d; --crit-fg: #fca5a5;
+    --high-bg: #78350f; --high-fg: #fcd34d;
+    --med-bg: #1e3a8a; --med-fg: #93c5fd;
+    --low-bg: #134e4a; --low-fg: #5eead4;
+    --info-bg: #334155; --info-fg: #cbd5e1;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  a { color: #60a5fa; text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 16px 24px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+  }
+  .brand h1 { margin: 0; font-size: 18px; letter-spacing: -0.01em; }
+  .brand .sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .pill-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .pill {
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    background: var(--elevated);
+    border: 1px solid var(--border);
+    color: var(--text);
+  }
+  .pill.ok { background: #064e3b; border-color: var(--ok); color: #6ee7b7; }
+  .kpi-strip {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 12px;
+    padding: 16px 24px 8px 24px;
+  }
+  .kpi {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 14px;
+  }
+  .kpi .lbl { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  .kpi .val { font-size: 24px; font-weight: 700; margin-top: 4px; }
+  .tabs {
+    display: flex;
+    gap: 4px;
+    padding: 8px 24px 0 24px;
+    border-bottom: 1px solid var(--border);
+    overflow-x: auto;
+  }
+  .tab-btn {
+    background: transparent;
+    border: none;
+    border-bottom: 3px solid transparent;
+    color: var(--muted);
+    padding: 10px 16px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .tab-btn.active { color: var(--text); border-bottom-color: var(--accent); }
+  .tab-btn:hover { color: var(--text); }
+  main { padding: 18px 24px 36px 24px; }
+  .panel { display: none; }
+  .panel.active { display: block; }
+  .sev {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .sev-Critical { background: var(--crit-bg); color: var(--crit-fg); }
+  .sev-High { background: var(--high-bg); color: var(--high-fg); }
+  .sev-Medium { background: var(--med-bg); color: var(--med-fg); }
+  .sev-Low { background: var(--low-bg); color: var(--low-fg); }
+  .sev-Informational { background: var(--info-bg); color: var(--info-fg); }
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 14px;
+    align-items: center;
+  }
+  input, select {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 6px;
+    padding: 7px 10px;
+    font-size: 13px;
+  }
+  input[type="search"] { min-width: 260px; flex: 1; }
+  .split {
+    display: grid;
+    grid-template-columns: minmax(320px, 420px) 1fr;
+    gap: 16px;
+    align-items: start;
+  }
+  @media (max-width: 960px) { .split { grid-template-columns: 1fr; } }
+  .list-col {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    max-height: 72vh;
+    overflow-y: auto;
+  }
+  .list-item {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    cursor: pointer;
+    transition: background 0.12s;
+  }
+  .list-item:hover { background: var(--elevated); }
+  .list-item.selected { background: #1d4ed833; border-left: 3px solid var(--accent); }
+  .list-item .title { font-weight: 600; font-size: 13px; margin-top: 4px; }
+  .list-item .meta { font-size: 11px; color: var(--muted); margin-top: 3px; }
+  .detail-col {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px;
+    min-height: 400px;
+    max-height: 72vh;
+    overflow-y: auto;
+  }
+  .btn-link {
+    display: inline-block;
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    background: var(--elevated);
+    border: 1px solid var(--border);
+    color: #93c5fd;
+    cursor: pointer;
+    margin-right: 6px;
+    margin-top: 4px;
+  }
+  .btn-link:hover { background: #1e3a8a; text-decoration: none; }
+  .btn-link.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .ev-card {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin-top: 8px;
+  }
+  .code-snippet {
+    font-family: Consolas, "Cascadia Code", monospace;
+    font-size: 12px;
+    background: #0b1120;
+    padding: 6px 8px;
+    border-radius: 4px;
+    overflow-x: auto;
+    margin-top: 6px;
+    white-space: pre;
+    color: #e2e8f0;
+  }
+  /* SonarQube-style Code Explorer */
+  .code-viewer {
+    font-family: Consolas, "Cascadia Code", monospace;
+    font-size: 12px;
+    background: #0b1120;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow-x: auto;
+  }
+  .code-line {
+    display: flex;
+    border-bottom: 1px solid #1e293b55;
+  }
+  .code-line.has-issue { background: #7f1d1d44; }
+  .code-line.highlight-target { background: #1d4ed855; outline: 1px solid var(--accent); }
+  .ln-num {
+    width: 54px;
+    flex-shrink: 0;
+    text-align: right;
+    padding: 2px 10px;
+    color: var(--muted);
+    background: #0f172a;
+    border-right: 1px solid var(--border);
+    user-select: none;
+  }
+  .ln-code {
+    padding: 2px 12px;
+    white-space: pre;
+    flex: 1;
+    color: #e2e8f0;
+  }
+  .inline-issue {
+    margin: 4px 12px 8px 64px;
+    padding: 8px 12px;
+    border-radius: 6px;
+    background: var(--surface);
+    border-left: 4px solid #f59e0b;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-size: 12px;
+  }
+  .inline-issue.sev-border-Critical { border-left-color: #ef4444; }
+  .inline-issue.sev-border-High { border-left-color: #f59e0b; }
+  .inline-issue.sev-border-Medium { border-left-color: #3b82f6; }
+  .inline-issue.sev-border-Low { border-left-color: #14b8a6; }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px;
+    margin-bottom: 14px;
+  }
+  .card h3 { margin: 0 0 8px 0; font-size: 15px; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+    margin-top: 8px;
+  }
+  th, td {
+    text-align: left;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th { background: var(--elevated); font-weight: 600; }
+  tr.total-row { background: #1e3a8a55; font-weight: 700; }
+  .md-box {
+    background: #0b1120;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 18px;
+    white-space: pre-wrap;
+    font-family: Consolas, "Cascadia Code", monospace;
+    font-size: 12.5px;
+    line-height: 1.55;
+    max-height: 70vh;
+    overflow: auto;
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <h1 id="hdr-title">Auditoria Estática — Code Explorer</h1>
+    <div class="sub" id="hdr-sub"></div>
+  </div>
+  <div class="pill-row" id="hdr-pills"></div>
+</header>
+
+<section class="kpi-strip" id="kpi-strip"></section>
+<section style="padding:0 24px 8px 24px;" id="stack-strip"></section>
+
+<nav class="tabs">
+  <button class="tab-btn active" data-tab="overview">In&iacute;cio &amp; Evolu&ccedil;&atilde;o</button>
+  <button class="tab-btn" data-tab="issues">Issues (<span id="cnt-issues">0</span>)</button>
+  <button class="tab-btn" data-tab="files">Arquivos &amp; C&oacute;digo (<span id="cnt-files">0</span>)</button>
+  <button class="tab-btn" data-tab="tasks">Tarefas &amp; Horas (<span id="cnt-tasks">0</span>)</button>
+  <button class="tab-btn" data-tab="components">Componentes &amp; Matrizes (<span id="cnt-sections">0</span>)</button>
+  <button class="tab-btn" data-tab="markdown">Relat&oacute;rios .md (<span id="cnt-md">0</span>)</button>
+</nav>
+
+<main>
+  <!-- TAB 0: OVERVIEW & EVOLUTION DASHBOARD -->
+  <section class="panel active" id="panel-overview"></section>
+
+  <!-- TAB 1: ISSUES -->
+  <section class="panel" id="panel-issues">
+    <div class="toolbar">
+      <select id="f-sev">
+        <option value="ALL">Severidade: Todas</option>
+        <option value="Critical">Critical</option>
+        <option value="High">High</option>
+        <option value="Medium">Medium</option>
+        <option value="Low">Low</option>
+        <option value="Informational">Informational</option>
+      </select>
+      <select id="f-comp"><option value="ALL">Componente: Todos</option></select>
+      <select id="f-proj"><option value="ALL">Projeto: Todos</option></select>
+      <input type="search" id="f-search" placeholder="Filtrar por regra, arquivo, mensagem ou projeto..." />
+    </div>
+    <div class="split">
+      <div class="list-col" id="issues-list"></div>
+      <div class="detail-col" id="issue-detail">
+        <p style="color:var(--muted)">Selecione um issue à esquerda para ver detalhes, recomendação e hiperlinks para os arquivos afetados.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2: FILES & CODE (SONARQUBE VIEW) -->
+  <section class="panel" id="panel-files">
+    <div class="toolbar">
+      <input type="search" id="file-search" placeholder="Filtrar arquivos pelo caminho ou projeto..." />
+    </div>
+    <div class="split">
+      <div class="list-col" id="files-list"></div>
+      <div class="detail-col" id="file-viewer">
+        <p style="color:var(--muted)">Selecione um arquivo à esquerda (ou clique em qualquer link de linha na aba Issues) para inspecionar o código anotado.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: TASKS & HOURS -->
+  <section class="panel" id="panel-tasks"></section>
+
+  <!-- TAB 4: COMPONENT MATRICES -->
+  <section class="panel" id="panel-components"></section>
+
+  <!-- TAB 5: MARKDOWN REPORTS -->
+  <section class="panel" id="panel-markdown">
+    <div class="toolbar">
+      <label for="md-select" style="color:var(--muted);font-weight:600;">Relatório Markdown:</label>
+      <select id="md-select" style="min-width:320px;"></select>
+    </div>
+    <div class="md-box" id="md-content"></div>
+  </section>
+</main>
+
+<script id="audit-data" type="application/json">__EMBEDDED_JSON__</script>
+<script>
+(function() {
+  const DATA = JSON.parse(document.getElementById("audit-data").textContent);
+  const M = DATA.meta;
+
+  function esc(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  function fmtHours(lo, hi) {
+    if (!hi || hi <= 0) return "A definir";
+    const rLo = Math.round(lo);
+    const rHi = Math.round(hi);
+    const mid = Math.round((lo + hi) / 2);
+    const core = rLo === rHi ? `${rHi}h` : `~${mid}h (${rLo} a ${rHi}h)`;
+    if (mid < 8) return core;
+    if (mid >= 40) {
+      const w = (Math.round((mid / 40) * 10) / 10).toString().replace(".", ",");
+      return `${core} • ~${w} ${w === "1" ? "semana" : "semanas"} (1 dev)`;
+    }
+    const d = (Math.round((mid / 8) * 10) / 10).toString().replace(".", ",");
+    return `${core} • ~${d} ${d === "1" ? "dia útil" : "dias úteis"}`;
+  }
+
+  // Header & KPIs
+  document.getElementById("hdr-title").textContent = `${M.project_name || "Projeto"} — Relatório de Auditoria (${M.date_label || M.audit_id})`;
+  document.getElementById("hdr-sub").textContent = `Projeto: ${M.project_name || "n/a"} | Raiz: ${M.root_path || "n/a"} | Execução: ${M.audit_id} (${M.duration_seconds.toFixed(2)}s)`;
+  const pills = document.getElementById("hdr-pills");
+  const mp = M.migration_profile || {};
+  const migTxt = mp.source_language
+    ? `${mp.source_language} (${mp.source_standard || "auto"}) -> ${mp.target_language || "same"} (${mp.target_standard || "auto"})`
+    : "Auditoria Estática";
+  pills.innerHTML =
+    `<span class="pill ok">100% Offline &amp; Somente Leitura</span>` +
+    `<span class="pill">${esc(migTxt)}</span>` +
+    `<span class="pill">${M.partial_audit ? "PARCIAL" : "COMPLETO"}</span>`;
+
+  const sev = M.by_severity || {};
+  document.getElementById("kpi-strip").innerHTML = [
+    ["Projetos", M.projects_count, "#60a5fa"],
+    ["Arquivos Analisados", M.files_analyzed, "#34d399"],
+    ["Arquivos c/ Issues", DATA.files.length, "#fbbf24"],
+    ["Issues Totais", M.findings_total, M.findings_total ? "#fbbf24" : "#34d399"],
+    ["Critical / High", `${sev.Critical || 0} / ${sev.High || 0}`, (sev.Critical || sev.High) ? "#f87171" : "#34d399"],
+    ["Horas Estimadas", fmtHours(M.total_hours_min, M.total_hours_max), "#60a5fa"]
+  ].map(([l, v, c]) => `<div class="kpi"><div class="lbl">${esc(l)}</div><div class="val" style="color:${c}">${esc(v)}</div></div>`).join("");
+
+  const stackRows = M.detected_stack || [];
+  if (stackRows.length) {
+    document.getElementById("stack-strip").innerHTML = `
+      <div class="card" style="margin:0;padding:12px 16px;">
+        <h3 style="margin:0 0 6px 0;font-size:13px;color:#93c5fd;">Stack e Vers&otilde;es Detectadas no Projeto</h3>
+        <table style="margin-top:0;">
+          <thead><tr><th style="width:22%">Dimens&atilde;o</th><th style="width:36%">Vers&otilde;es / Tecnologias</th><th>Detalhes</th></tr></thead>
+          <tbody>${stackRows.map(r => `<tr><td><strong>${esc(r.category)}</strong></td><td>${esc(r.detected)}</td><td style="color:var(--muted)">${esc(r.details)}</td></tr>`).join("")}</tbody>
+        </table>
+      </div>`;
+  }
+
+  document.getElementById("cnt-issues").textContent = DATA.issues.length;
+  document.getElementById("cnt-files").textContent = DATA.files.length;
+  document.getElementById("cnt-tasks").textContent = DATA.tasks.length;
+  document.getElementById("cnt-sections").textContent = DATA.sections.length;
+  document.getElementById("cnt-md").textContent = DATA.markdown_reports.length;
+
+  // --- TAB 0: OVERVIEW & EVOLUTION CHART (100% OFFLINE SVG) ---
+  function renderOverviewPanel() {
+    const ovEl = document.getElementById("panel-overview");
+    if (!ovEl) return;
+    const hist = DATA.history || [];
+    const curSev = M.by_severity || {};
+    const totalNow = M.findings_total || 0;
+    const latestPt = hist.length ? hist[hist.length - 1] : null;
+
+    let trendBadge = `<span class="pill">Baseline inicial (1&ordf; execu&ccedil;&atilde;o)</span>`;
+    if (hist.length >= 2 && latestPt) {
+      const d = Number(latestPt.delta_vs_previous || 0);
+      if (d < 0) {
+        trendBadge = `<span class="pill ok">&#8595; Melhorou: ${d} issue(s) vs execu&ccedil;&atilde;o anterior</span>`;
+      } else if (d > 0) {
+        trendBadge = `<span class="pill" style="background:var(--crit-bg);border-color:#ef4444;color:var(--crit-fg);">&#8593; Piorou: +${d} issue(s) vs execu&ccedil;&atilde;o anterior</span>`;
+      } else {
+        trendBadge = `<span class="pill">= Est&aacute;vel (0 altera&ccedil;&otilde;es vs execu&ccedil;&atilde;o anterior)</span>`;
+      }
+    }
+
+    const sevSpecs = [
+      ["Critical", curSev.Critical || 0, "#ef4444", "var(--crit-bg)", "var(--crit-fg)"],
+      ["High", curSev.High || 0, "#f59e0b", "var(--high-bg)", "var(--high-fg)"],
+      ["Medium", curSev.Medium || 0, "#3b82f6", "var(--med-bg)", "var(--med-fg)"],
+      ["Low", curSev.Low || 0, "#14b8a6", "var(--low-bg)", "var(--low-fg)"],
+      ["Informational", curSev.Informational || 0, "#94a3b8", "var(--info-bg)", "var(--info-fg)"]
+    ];
+    const sevCards = sevSpecs.map(([name, cnt, barCol, bg, fg]) => {
+      const pct = totalNow > 0 ? Math.round((cnt / totalNow) * 100) : 0;
+      return `
+        <div class="card" data-filter-sev="${esc(name)}" style="margin:0;cursor:pointer;border-top:3px solid ${barCol};">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="font-size:11px;text-transform:uppercase;color:var(--muted);font-weight:700;">${esc(name)}</span>
+            <span style="font-size:11px;padding:1px 6px;border-radius:999px;background:${bg};color:${fg};">${pct}%</span>
+          </div>
+          <div style="font-size:28px;font-weight:800;color:${fg};margin:4px 0;">${cnt}</div>
+          <div style="height:6px;background:var(--bg);border-radius:4px;overflow:hidden;">
+            <div style="width:${pct}%;height:100%;background:${barCol};"></div>
+          </div>
+          <div style="font-size:11px;color:var(--muted);margin-top:6px;">Clique para filtrar na aba Issues</div>
+        </div>`;
+    }).join("");
+
+    // Offline SVG stacked-bar + trend-line chart across executions
+    const chartPts = hist.slice(-12);
+    let svgHtml = `<p style="color:var(--muted);margin:8px 0;">Execute novas auditorias na mesma pasta de sa&iacute;da para acompanhar a curva de evolu&ccedil;&atilde;o.</p>`;
+    if (chartPts.length >= 1) {
+      const W = Math.max(640, chartPts.length * 96 + 90);
+      const H = 260;
+      const padL = 46, padR = 26, padT = 34, padB = 56;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+      const maxVal = Math.max(1, ...chartPts.map(pt => Number(pt.findings_total || 0)));
+      const stepX = plotW / Math.max(1, chartPts.length);
+      const barW = Math.min(48, stepX * 0.56);
+
+      const gridLines = [0, 0.25, 0.5, 0.75, 1.0].map(f => {
+        const y = (padT + plotH * (1 - f)).toFixed(1);
+        const v = Math.round(maxVal * f);
+        return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#334155" stroke-dasharray="3,3" stroke-width="1"/>` +
+               `<text x="${padL - 8}" y="${Number(y) + 4}" text-anchor="end" fill="#94a3b8" font-size="10">${v}</text>`;
+      }).join("");
+
+      const linePts = [];
+      const bars = chartPts.map((pt, i) => {
+        const cx = padL + stepX * i + stepX / 2;
+        const bx = cx - barW / 2;
+        const tot = Number(pt.findings_total || 0);
+        const topY = padT + plotH - (tot / maxVal) * plotH;
+        linePts.push(`${cx.toFixed(1)},${topY.toFixed(1)}`);
+
+        const segs = [
+          [Number(pt.low || 0) + Number(pt.informational || 0), "#14b8a6"],
+          [Number(pt.medium || 0), "#3b82f6"],
+          [Number(pt.high || 0), "#f59e0b"],
+          [Number(pt.critical || 0), "#ef4444"]
+        ];
+        let curBottom = padT + plotH;
+        const rects = segs.map(([val, col]) => {
+          if (!val) return "";
+          const h = (val / maxVal) * plotH;
+          curBottom -= h;
+          return `<rect x="${bx.toFixed(1)}" y="${curBottom.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(1, h).toFixed(1)}" fill="${col}" rx="2"/>`;
+        }).join("");
+
+        const d = Number(pt.delta_vs_previous || 0);
+        const dTxt = i === 0 ? "Base" : (d < 0 ? `↓${d}` : (d > 0 ? `↑+${d}` : "=0"));
+        const dCol = i === 0 ? "#94a3b8" : (d < 0 ? "#34d399" : (d > 0 ? "#f87171" : "#94a3b8"));
+        const lblShort = (pt.date_label || pt.audit_id).slice(0, 16);
+        const curMark = pt.is_current ? ` stroke="#f8fafc" stroke-width="1.5"` : "";
+        return `
+          <g>
+            ${rects}
+            ${pt.is_current ? `<rect x="${(bx - 2).toFixed(1)}" y="${topY.toFixed(1)}" width="${(barW + 4).toFixed(1)}" height="${Math.max(2, padT + plotH - topY).toFixed(1)}" fill="none"${curMark} rx="3"/>` : ""}
+            <text x="${cx.toFixed(1)}" y="${Math.max(14, topY - 14).toFixed(1)}" text-anchor="middle" fill="#f8fafc" font-size="11" font-weight="700">${tot}</text>
+            <text x="${cx.toFixed(1)}" y="${Math.max(24, topY - 3).toFixed(1)}" text-anchor="middle" fill="${dCol}" font-size="10" font-weight="600">${dTxt}</text>
+            <text x="${cx.toFixed(1)}" y="${H - 32}" text-anchor="middle" fill="#cbd5e1" font-size="10">#${i + 1}</text>
+            <text x="${cx.toFixed(1)}" y="${H - 16}" text-anchor="middle" fill="#94a3b8" font-size="9.5">${esc(lblShort)}</text>
+          </g>`;
+      }).join("");
+
+      const poly = chartPts.length >= 2
+        ? `<polyline points="${linePts.join(" ")}" fill="none" stroke="#60a5fa" stroke-width="2" opacity="0.85"/>` +
+          linePts.map(xy => { const [x, y] = xy.split(","); return `<circle cx="${x}" cy="${y}" r="3.5" fill="#60a5fa"/>`; }).join("")
+        : "";
+
+      svgHtml = `
+        <div style="overflow-x:auto;">
+          <svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:${W}px;height:auto;display:block;background:#0b1120;border:1px solid var(--border);border-radius:8px;">
+            ${gridLines}
+            ${bars}
+            ${poly}
+          </svg>
+        </div>
+        <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:8px;font-size:11px;color:var(--muted);">
+          <span><strong style="color:#ef4444;">&#9632;</strong> Critical</span>
+          <span><strong style="color:#f59e0b;">&#9632;</strong> High</span>
+          <span><strong style="color:#3b82f6;">&#9632;</strong> Medium</span>
+          <span><strong style="color:#14b8a6;">&#9632;</strong> Low / Info</span>
+          <span><strong style="color:#60a5fa;">&#9679;&mdash;&#9679;</strong> Linha de tend&ecirc;ncia total</span>
+          <span><strong style="color:#34d399;">&#8595;</strong> Melhorou &nbsp;|&nbsp; <strong style="color:#f87171;">&#8593;</strong> Piorou</span>
+        </div>`;
+    }
+
+    const histRows = hist.slice().reverse().map((pt, idx) => {
+      const runNo = hist.length - idx;
+      const d = Number(pt.delta_vs_previous || 0);
+      const evo = pt.trend_status === "baseline"
+        ? `<span style="color:var(--muted)">Baseline</span>`
+        : (d < 0
+            ? `<span style="color:#34d399;font-weight:700;">&#8595; Melhorou (${d})</span>`
+            : (d > 0
+                ? `<span style="color:#f87171;font-weight:700;">&#8593; Piorou (+${d})</span>`
+                : `<span style="color:var(--muted)">= Est&aacute;vel (0)</span>`));
+      const rowBg = pt.is_current ? ` style="background:#1e3a8a33;"` : "";
+      return `
+        <tr${rowBg}>
+          <td>#${runNo}${pt.is_current ? ' <strong>(Atual)</strong>' : ''}</td>
+          <td><strong>${esc(pt.project_name)}</strong><div style="font-size:10px;color:var(--muted);">${esc(pt.audit_id)}</div></td>
+          <td>${esc(pt.date_label)}</td>
+          <td><strong>${pt.findings_total}</strong></td>
+          <td style="color:#fca5a5;">${pt.critical}</td>
+          <td style="color:#fcd34d;">${pt.high}</td>
+          <td style="color:#93c5fd;">${pt.medium}</td>
+          <td style="color:#5eead4;">${pt.low}</td>
+          <td>${evo}</td>
+          <td>${esc(pt.hours_friendly || "-")}</td>
+        </tr>`;
+    }).join("");
+
+    ovEl.innerHTML = `
+      <div class="card" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+        <div>
+          <h2 style="margin:0;font-size:18px;">${esc(M.project_name || "Projeto Auditado")}</h2>
+          <div style="font-size:12px;color:var(--muted);margin-top:4px;">
+            <strong>Data:</strong> ${esc(M.date_label || M.completed_at)} &nbsp;&bull;&nbsp;
+            <strong>Caminho:</strong> ${esc(M.root_path)} &nbsp;&bull;&nbsp;
+            <strong>Esfor&ccedil;o estimado:</strong> ${esc(M.total_hours_friendly || fmtHours(M.total_hours_min, M.total_hours_max))}
+          </div>
+        </div>
+        <div>${trendBadge}</div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:14px;">
+        ${sevCards}
+      </div>
+
+      <div class="card">
+        <h3>Evolu&ccedil;&atilde;o de Issues a Cada Execu&ccedil;&atilde;o (${hist.length} execu&ccedil;&atilde;o(&otilde;es) registrada(s))</h3>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">
+          Acompanhe se a quantidade de apontamentos <strong>Critical / High / Medium / Low</strong> melhorou ou piorou a cada nova an&aacute;lise do projeto.
+        </div>
+        ${svgHtml}
+      </div>
+
+      <div class="card">
+        <h3>Hist&oacute;rico Detalhado de Execu&ccedil;&otilde;es</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>#</th><th>Projeto / Execu&ccedil;&atilde;o</th><th>Data &amp; Hora</th><th>Total</th>
+              <th>Critical</th><th>High</th><th>Medium</th><th>Low</th><th>Evolu&ccedil;&atilde;o</th><th>Esfor&ccedil;o</th>
+            </tr>
+          </thead>
+          <tbody>${histRows}</tbody>
+        </table>
+      </div>
+    `;
+
+    ovEl.querySelectorAll("[data-filter-sev]").forEach(card => {
+      card.addEventListener("click", () => {
+        document.getElementById("f-sev").value = card.dataset.filterSev;
+        switchTab("issues");
+        renderIssuesList();
+      });
+    });
+  }
+  renderOverviewPanel();
+
+  // Tab switching
+  function switchTab(tabId) {
+    document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tabId));
+    document.querySelectorAll(".panel").forEach(p => p.classList.toggle("active", p.id === "panel-" + tabId));
+  }
+  document.querySelectorAll(".tab-btn").forEach(b => b.addEventListener("click", () => switchTab(b.dataset.tab)));
+
+  // Populate filter dropdowns
+  const compSel = document.getElementById("f-comp");
+  Object.keys(M.by_component || {}).sort().forEach(c => {
+    const o = document.createElement("option"); o.value = c; o.textContent = c; compSel.appendChild(o);
+  });
+  const projSel = document.getElementById("f-proj");
+  (M.projects || []).forEach(p => {
+    const o = document.createElement("option"); o.value = p; o.textContent = p; projSel.appendChild(o);
+  });
+
+  // Jump to SonarQube file viewer at exact line
+  window.openFileInExplorer = function(filePath, targetLine) {
+    switchTab("files");
+    const idx = DATA.files.findIndex(f => f.path === filePath);
+    if (idx >= 0) renderFileCode(DATA.files[idx], targetLine);
+  };
+
+  // --- ISSUES TAB ---
+  let selectedIssueId = null;
+  function renderIssuesList() {
+    const sevF = document.getElementById("f-sev").value;
+    const compF = compSel.value;
+    const projF = projSel.value;
+    const q = document.getElementById("f-search").value.trim().toLowerCase();
+    const listEl = document.getElementById("issues-list");
+    const filtered = DATA.issues.filter(it => {
+      if (sevF !== "ALL" && it.severity !== sevF) return false;
+      if (compF !== "ALL" && it.origin_component !== compF) return false;
+      if (projF !== "ALL" && !(it.affected_projects || []).includes(projF)) return false;
+      if (q) {
+        const hay = `${it.rule_id} ${it.title} ${it.description} ${it.origin_component} ${(it.affected_projects||[]).join(" ")} ${(it.evidence||[]).map(e=>e.rel_path).join(" ")}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    if (!filtered.length) {
+      listEl.innerHTML = `<div style="padding:16px;color:var(--muted)">Nenhum issue corresponde aos filtros.</div>`;
+      return;
+    }
+    listEl.innerHTML = filtered.map(it => `
+      <div class="list-item ${it.finding_id === selectedIssueId ? "selected" : ""}" data-fid="${esc(it.finding_id)}">
+        <div><span class="sev sev-${esc(it.severity)}">${esc(it.severity)}</span> <strong>${esc(it.rule_id)}</strong></div>
+        <div class="title">${esc(it.title)}</div>
+        <div class="meta">${esc(it.origin_component)} | Projetos: ${esc((it.affected_projects||[]).join(", ") || "global")} | ${it.evidence.length} ocorr. | Est.: ${esc(it.hours_label)}</div>
+      </div>
+    `).join("");
+    listEl.querySelectorAll(".list-item").forEach(el => {
+      el.addEventListener("click", () => {
+        const fid = el.dataset.fid;
+        const found = DATA.issues.find(x => x.finding_id === fid);
+        if (found) renderIssueDetail(found);
+      });
+    });
+  }
+
+  function renderIssueDetail(it) {
+    selectedIssueId = it.finding_id;
+    renderIssuesList();
+    const det = document.getElementById("issue-detail");
+    const evHtml = (it.evidence || []).map((ev, i) => {
+      const loc = ev.line_start ? `${ev.rel_path}:${ev.line_start}` : ev.rel_path;
+      return `
+        <div class="ev-card">
+          <div>
+            <strong>${esc(loc)}</strong>
+          </div>
+          <div>
+            <button class="btn-link primary" data-open-idx="${i}">Inspecionar código na linha</button>
+            ${ev.vscode_uri ? `<a class="btn-link" href="${esc(ev.vscode_uri)}">Abrir no VS Code</a>` : ""}
+            ${ev.file_uri ? `<a class="btn-link" href="${esc(ev.file_uri)}" target="_blank">Abrir arquivo (file://)</a>` : ""}
+          </div>
+          ${ev.snippet ? `<div class="code-snippet">${esc(ev.snippet)}</div>` : ""}
+        </div>`;
+    }).join("");
+
+    det.innerHTML = `
+      <div><span class="sev sev-${esc(it.severity)}">${esc(it.severity)}</span> <strong>${esc(it.rule_id)}</strong> <span style="color:var(--muted)">(${esc(it.finding_id)})</span></div>
+      <h2 style="margin:8px 0 4px 0;font-size:17px;">${esc(it.title)}</h2>
+      <div style="color:var(--muted);font-size:12px;margin-bottom:12px;">
+        Origem: <strong>${esc(it.origin_component)}</strong> | Confiança: ${esc(it.confidence)} | Status: ${esc(it.status)} | Estimativa: <strong style="color:#60a5fa">${esc(it.hours_label)}</strong>
+      </div>
+      <div class="card"><h3>Descrição &amp; Impacto</h3><p style="margin:0 0 8px 0">${esc(it.description)}</p><p style="margin:0;color:var(--muted)">${esc(it.impact)}</p></div>
+      <div class="card"><h3>Como Corrigir (Recomendação)</h3><p style="margin:0;color:#6ee7b7">${esc(it.recommendation || "Revisão humana recomendada.")}</p></div>
+      <h3 style="margin:12px 0 4px 0;font-size:14px;">Arquivos &amp; Evidências (${it.evidence.length})</h3>
+      ${evHtml || '<p style="color:var(--muted)">Sem evidência de arquivo associada.</p>'}
+    `;
+    det.querySelectorAll("[data-open-idx]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const ev = it.evidence[Number(btn.dataset.openIdx)];
+        if (ev) window.openFileInExplorer(ev.path, ev.line_start || 1);
+      });
+    });
+  }
+
+  ["f-sev", "f-comp", "f-proj"].forEach(id => document.getElementById(id).addEventListener("change", renderIssuesList));
+  document.getElementById("f-search").addEventListener("input", renderIssuesList);
+  renderIssuesList();
+  if (DATA.issues.length) renderIssueDetail(DATA.issues[0]);
+
+  // --- FILES & CODE EXPLORER TAB (SONARQUBE VIEW) ---
+  let selectedFilePath = null;
+  let focusedOnlyMode = false;
+
+  function renderFilesList() {
+    const q = document.getElementById("file-search").value.trim().toLowerCase();
+    const listEl = document.getElementById("files-list");
+    const indexed = DATA.files.map((f, idx) => ({ f, idx })).filter(
+      ({ f }) => !q || f.rel_path.toLowerCase().includes(q) || (f.projects || []).join(" ").toLowerCase().includes(q)
+    );
+    if (!indexed.length) {
+      listEl.innerHTML = `<div style="padding:16px;color:var(--muted)">Nenhum arquivo encontrado.</div>`;
+      return;
+    }
+    listEl.innerHTML = indexed.map(({ f, idx }) => {
+      const badges = ["Critical", "High", "Medium", "Low"].filter(s => f.severities[s] > 0)
+        .map(s => `<span class="sev sev-${s}">${s[0]}:${f.severities[s]}</span>`).join(" ");
+      return `
+        <div class="list-item ${f.path === selectedFilePath ? "selected" : ""}" data-fidx="${idx}">
+          <div class="title" style="word-break:break-all;">${esc(f.rel_path)}</div>
+          <div class="meta">${badges} &nbsp; ${f.issue_count} issue(s) | ${esc((f.projects || []).join(", ") || "global")}</div>
+        </div>`;
+    }).join("");
+    listEl.querySelectorAll(".list-item").forEach(el => {
+      el.addEventListener("click", () => {
+        const f = DATA.files[Number(el.dataset.fidx)];
+        if (f) {
+          const firstLn = (f.annotations && f.annotations.length) ? f.annotations[0].line : null;
+          renderFileCode(f, firstLn);
+        }
+      });
+    });
+  }
+
+  function renderFileCode(f, targetLine) {
+    selectedFilePath = f.path;
+    renderFilesList();
+    const viewer = document.getElementById("file-viewer");
+    const annsAll = f.annotations || [];
+    const byLine = {};
+    const issueLines = [];
+    annsAll.forEach(a => {
+      const ln = Number(a.line) || 1;
+      if (!byLine[ln]) { byLine[ln] = []; issueLines.push(ln); }
+      byLine[ln].push(a);
+    });
+    issueLines.sort((a, b) => a - b);
+
+    const effectiveTarget = targetLine || (issueLines.length ? issueLines[0] : null);
+    let currentIssueIdx = effectiveTarget ? Math.max(0, issueLines.indexOf(effectiveTarget)) : 0;
+
+    // Build ordered list of [lineNum, text] pairs to render (supports both full `lines` and large-file `line_chunks`)
+    let pairs = [];
+    if (Array.isArray(f.lines) && f.lines.length) {
+      if (focusedOnlyMode && issueLines.length) {
+        const keep = new Set();
+        issueLines.forEach(ln => {
+          for (let k = Math.max(1, ln - 6); k <= Math.min(f.lines.length, ln + 6); k++) keep.add(k);
+        });
+        Array.from(keep).sort((a, b) => a - b).forEach(ln => pairs.push([ln, f.lines[ln - 1]]));
+      } else {
+        for (let i = 0; i < f.lines.length; i++) pairs.push([i + 1, f.lines[i]]);
+      }
+    } else if (Array.isArray(f.line_chunks) && f.line_chunks.length) {
+      pairs = f.line_chunks;
+    }
+
+    // Sticky Issues Strip at top of file so EVERY issue is always visible and clickable
+    const issueChipsHtml = annsAll.length ? `
+      <div class="card" style="padding:10px 12px;margin-bottom:10px;background:var(--elevated);">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px;">
+          <strong style="font-size:12px;">Apontamentos neste arquivo (${annsAll.length}) — sempre visíveis no código abaixo:</strong>
+          <div>
+            ${issueLines.length > 1 ? `<button class="btn-link" id="btn-prev-issue">&#9664; Anterior</button><button class="btn-link" id="btn-next-issue">Pr&oacute;ximo &#9654;</button>` : ""}
+            ${Array.isArray(f.lines) && f.lines.length ? `<button class="btn-link" id="btn-toggle-focus">${focusedOnlyMode ? "Mostrar arquivo completo" : "Focar apenas nos issues"}</button>` : ""}
+          </div>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;max-height:92px;overflow-y:auto;">
+          ${annsAll.map(a => `
+            <button class="btn-link" style="margin:0;padding:3px 8px;font-size:11px;" data-jump-ln="${a.line}">
+              <span class="sev sev-${esc(a.severity)}">${esc(a.severity[0])}</span> L${a.line}: ${esc(a.rule_id)}
+            </button>`).join("")}
+        </div>
+      </div>` : "";
+
+    let codeHtml = "";
+    if (pairs.length) {
+      const parts = [];
+      let prevLn = 0;
+      const renderedAnns = new Set();
+      for (const [ln, lineText] of pairs) {
+        if (prevLn && ln > prevLn + 1) {
+          parts.push(`<div class="code-line" style="background:var(--elevated);color:var(--muted);padding:3px 12px;font-size:11px;">&#8943; (${ln - prevLn - 1} linhas sem apontamentos omitidas) &#8943;</div>`);
+        }
+        prevLn = ln;
+        const anns = byLine[ln] || [];
+        const cls = ["code-line", anns.length ? "has-issue" : "", effectiveTarget === ln ? "highlight-target" : ""].join(" ");
+        parts.push(`<div class="${cls}" id="code-ln-${ln}"><div class="ln-num">${ln}</div><div class="ln-code">${esc(lineText)}</div></div>`);
+        for (const a of anns) {
+          renderedAnns.add(ln);
+          const whyHtml = `
+            <details style="margin-top:6px;">
+              <summary style="cursor:pointer;display:inline-block;padding:2px 8px;border:1px solid var(--border);border-radius:4px;font-size:11px;color:#60a5fa;user-select:none;">+ Por que isso &eacute; um problema?</summary>
+              <div style="margin-top:6px;padding:8px 10px;background:var(--bg);border:1px solid var(--border);border-radius:6px;font-size:12px;">
+                <div>${esc(a.why_problem || a.message)}</div>
+                ${a.standard_ref ? `<div style="margin-top:4px;font-size:11px;color:#60a5fa;"><strong>Refer&ecirc;ncia:</strong> ${esc(a.standard_ref)}</div>` : ""}
+                ${(a.before_example || a.after_example) ? `
+                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px;">
+                    ${a.before_example ? `<div style="border:1px solid #ef4444;border-radius:4px;padding:6px;background:var(--surface);"><div style="font-size:10px;color:#f87171;font-weight:700;margin-bottom:3px;">Antes (problem&aacute;tico)</div><pre style="margin:0;white-space:pre-wrap;font-size:11px;">${esc(a.before_example)}</pre></div>` : ""}
+                    ${a.after_example ? `<div style="border:1px solid #10b981;border-radius:4px;padding:6px;background:var(--surface);"><div style="font-size:10px;color:#34d399;font-weight:700;margin-bottom:3px;">Depois (recomendado)</div><pre style="margin:0;white-space:pre-wrap;font-size:11px;">${esc(a.after_example)}</pre></div>` : ""}
+                  </div>` : ""}
+              </div>
+            </details>`;
+          parts.push(`
+            <div class="inline-issue sev-border-${esc(a.severity)}">
+              <div><span class="sev sev-${esc(a.severity)}">${esc(a.severity)}</span> <strong>${esc(a.rule_id)}</strong> — ${esc(a.title)} <span style="color:#60a5fa;float:right;">Est.: ${esc(a.hours)}</span></div>
+              <div style="color:var(--muted);margin-top:4px;">${esc(a.recommendation || a.message)}</div>
+              ${whyHtml}
+            </div>`);
+        }
+      }
+      // Guarantee any annotation whose line exceeded file length is still rendered visibly
+      for (const a of annsAll) {
+        if (!renderedAnns.has(Number(a.line) || 1)) {
+          parts.push(`
+            <div class="inline-issue sev-border-${esc(a.severity)}" style="margin-left:12px;">
+              <div><span class="sev sev-${esc(a.severity)}">${esc(a.severity)}</span> <strong>Linha ${a.line} — ${esc(a.rule_id)}</strong>: ${esc(a.title)}</div>
+              <div style="color:var(--muted);margin-top:4px;">${esc(a.recommendation || a.message)}</div>
+            </div>`);
+        }
+      }
+      codeHtml = (f.source_note ? `<p style="color:#93c5fd;font-size:12px;margin:0 0 8px 0;">${esc(f.source_note)}</p>` : "") +
+        `<div class="code-viewer">${parts.join("")}</div>`;
+    } else {
+      const fallbackList = annsAll.map(a => `
+        <div class="inline-issue sev-border-${esc(a.severity)}" style="margin-left:0;">
+          <div><span class="sev sev-${esc(a.severity)}">${esc(a.severity)}</span> <strong>Linha ${a.line} — ${esc(a.rule_id)}</strong>: ${esc(a.title)}</div>
+          <div style="color:var(--muted);margin-top:4px;">${esc(a.recommendation || a.message)}</div>
+        </div>`).join("");
+      codeHtml = `<p style="color:#fcd34d">${esc(f.source_note || "Código-fonte não disponível inline.")}</p>${fallbackList}`;
+    }
+
+    viewer.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+        <div>
+          <h2 style="margin:0;font-size:16px;word-break:break-all;">${esc(f.rel_path)}</h2>
+          <div style="font-size:12px;color:var(--muted);margin-top:2px;">${esc(f.path)} | ${f.issue_count} issue(s)</div>
+        </div>
+        <div>
+          <a class="btn-link primary" href="${esc(_vscodeAt(f, effectiveTarget))}">Abrir no VS Code</a>
+          <a class="btn-link" href="${esc(f.file_uri)}" target="_blank">Abrir arquivo (file://)</a>
+        </div>
+      </div>
+      ${issueChipsHtml}
+      ${codeHtml}
+    `;
+
+    function scrollToLine(ln) {
+      viewer.querySelectorAll(".highlight-target").forEach(x => x.classList.remove("highlight-target"));
+      const el = document.getElementById("code-ln-" + ln);
+      if (el) {
+        el.classList.add("highlight-target");
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    }
+
+    viewer.querySelectorAll("[data-jump-ln]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const ln = Number(btn.dataset.jumpLn);
+        currentIssueIdx = Math.max(0, issueLines.indexOf(ln));
+        scrollToLine(ln);
+      });
+    });
+    const prevBtn = document.getElementById("btn-prev-issue");
+    const nextBtn = document.getElementById("btn-next-issue");
+    if (prevBtn) prevBtn.addEventListener("click", () => {
+      currentIssueIdx = (currentIssueIdx - 1 + issueLines.length) % issueLines.length;
+      scrollToLine(issueLines[currentIssueIdx]);
+    });
+    if (nextBtn) nextBtn.addEventListener("click", () => {
+      currentIssueIdx = (currentIssueIdx + 1) % issueLines.length;
+      scrollToLine(issueLines[currentIssueIdx]);
+    });
+    const focusBtn = document.getElementById("btn-toggle-focus");
+    if (focusBtn) focusBtn.addEventListener("click", () => {
+      focusedOnlyMode = !focusedOnlyMode;
+      renderFileCode(f, effectiveTarget);
+    });
+
+    if (effectiveTarget) {
+      setTimeout(() => scrollToLine(effectiveTarget), 20);
+    }
+  }
+
+  function _vscodeAt(f, ln) {
+    return ln ? `${f.vscode_uri}:${ln}` : f.vscode_uri;
+  }
+
+  document.getElementById("file-search").addEventListener("input", renderFilesList);
+  renderFilesList();
+  if (DATA.files.length) renderFileCode(DATA.files[0], null);
+
+  // --- TASKS & HOURS TAB ---
+  const tasksEl = document.getElementById("panel-tasks");
+  const taskRows = DATA.tasks.map(t => `
+    <tr>
+      <td><strong>${esc(t.task_id)}</strong></td>
+      <td>${esc(t.phase_name)}</td>
+      <td>${esc(t.track)}</td>
+      <td><strong>${esc(t.title)}</strong><div style="color:var(--muted);margin-top:3px;">${esc(t.objective)}</div></td>
+      <td style="white-space:nowrap;color:#60a5fa;font-weight:700;">${esc(fmtHours(t.hours_min, t.hours_max))}</td>
+      <td>${esc(t.hours_breakdown || t.effort_estimate)}</td>
+    </tr>`).join("");
+  const totalRow = DATA.tasks.length ? `
+    <tr class="total-row">
+      <td>TOTAL</td><td>${DATA.tasks.length} tarefas</td><td>Todas</td>
+      <td>Estimativa consolidada indicativa (somatório das fases)</td>
+      <td style="white-space:nowrap;color:#93c5fd;">${esc(fmtHours(M.total_hours_min, M.total_hours_max))}</td>
+      <td>Estimativa indicativa não-contratual</td>
+    </tr>` : "";
+  const taskCards = DATA.tasks.map(t => `
+    <div class="card">
+      <h3>${esc(t.task_id)} — ${esc(t.title)} <span class="pill" style="float:right;color:#93c5fd;">${esc(fmtHours(t.hours_min, t.hours_max))}</span></h3>
+      <div style="color:var(--muted);font-size:12px;margin-bottom:8px;">${esc(t.phase_name)} | Trilha: ${esc(t.track)} | ${esc(t.hours_breakdown)}</div>
+      <ul style="margin:0;padding-left:18px;">${(t.proposed_actions||[]).map(a => `<li>${esc(a)}</li>`).join("")}</ul>
+    </div>`).join("");
+  tasksEl.innerHTML = `
+    <div class="card">
+      <h3>Cronograma Indicativo e Estimativa de Horas por Tarefa</h3>
+      <table><thead><tr><th>ID</th><th>Fase</th><th>Trilha</th><th>Tarefa</th><th>Horas</th><th>Detalhamento</th></tr></thead>
+      <tbody>${taskRows}${totalRow}</tbody></table>
+    </div>
+    ${taskCards}`;
+
+  // --- COMPONENTS & MATRICES TAB ---
+  const compEl = document.getElementById("panel-components");
+  compEl.innerHTML = DATA.sections.map(s => {
+    const tbls = (s.tables || []).map(t => `
+      <h4 style="margin:12px 0 4px 0;color:#60a5fa;">${esc(t.title || "Tabela")}</h4>
+      <table>
+        <thead><tr>${(t.headers||[]).map(h => `<th>${esc(h)}</th>`).join("")}</tr></thead>
+        <tbody>${(t.rows||[]).map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody>
+      </table>`).join("");
+    const recs = (s.recommendations || []).length
+      ? `<h4 style="margin:12px 0 4px 0;color:#34d399;">Recomendações</h4><ul style="margin:0;padding-left:18px;">${s.recommendations.map(r => `<li>${esc(r)}</li>`).join("")}</ul>`
+      : "";
+    return `
+      <div class="card">
+        <h3>${esc(s.display_name)} <span class="pill">${esc(s.component_id)}</span></h3>
+        <p style="margin:4px 0 8px 0;color:var(--muted)">${esc(s.summary)}</p>
+        ${tbls}${recs}
+      </div>`;
+  }).join("") || '<div class="card">Nenhum componente especializado detectado.</div>';
+
+  // --- MARKDOWN REPORTS TAB ---
+  const mdSel = document.getElementById("md-select");
+  const mdContent = document.getElementById("md-content");
+  DATA.markdown_reports.forEach((r, i) => {
+    const o = document.createElement("option"); o.value = String(i); o.textContent = r.name; mdSel.appendChild(o);
+  });
+  function showMd() {
+    const r = DATA.markdown_reports[Number(mdSel.value) || 0];
+    mdContent.textContent = r ? r.content : "Nenhum relatório Markdown disponível.";
+  }
+  mdSel.addEventListener("change", showMd);
+  showMd();
+})();
+</script>
+</body>
+</html>
+"""
+
+
+def render_html_report_for_audit_dir(audit_dir: Path) -> str:
+    """Build the complete self-contained HTML string for an existing `audit_*` directory."""
+    payload = _collect_html_payload(audit_dir)
+    embedded = _safe_json_for_html_script(payload)
+    audit_id = payload["meta"]["audit_id"]
+    return (
+        _HTML_TEMPLATE.replace("__AUDIT_ID__", audit_id)
+        .replace("__EMBEDDED_JSON__", embedded)
+    )
+
+
+def export_html_for_audit_dir(
+    audit_dir: Path,
+    audited_roots: list[Path] | None = None,
+) -> Path:
+    """Write `<audit_dir>/html/audit_report.html` safely outside audited roots and return its path."""
+    adir = audit_dir.resolve(strict=False)
+    if not adir.is_dir():
+        raise FileNotFoundError(f"Audit directory not found: {adir}")
+    html_text = render_html_report_for_audit_dir(adir)
+    out_path = adir / "html" / "audit_report.html"
+    if audited_roots:
+        return atomic_write_text(adir, "html/audit_report.html", html_text, audited_roots)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(html_text, encoding="utf-8")
+    return out_path

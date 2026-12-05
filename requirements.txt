@@ -1,0 +1,4 @@
+# No external runtime dependencies required!
+# hermitcore uses 100% Python 3.11+ standard library for offline reliability.
+# Optional offline packaging tool (development/distribution machine only, never required at runtime):
+# pyinstaller==6.11.1

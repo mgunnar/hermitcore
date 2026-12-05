@@ -1,0 +1,234 @@
+{
+  "plugin_id": "qt",
+  "knowledge_version": "1.0.0",
+  "description": "Offline version-agnostic Qt (4/5/6) module catalog, C++ Standard Library replacement map, and Qt 4/5->6 breaking API catalog.",
+  "qt_modules": {
+    "QtCore": {
+      "category": "core_utilities_and_moc",
+      "removal_tier": 1,
+      "header_prefixes": ["qtcore/", "qstring", "qbytearray", "qvector", "qlist", "qmap", "qhash", "qset", "qpair", "qstack", "qqueue", "qfile", "qdir", "qfileinfo", "qtextstream", "qthread", "qmutex", "qwaitcondition", "qsemaphore", "qatomic", "qdatetime", "qdate", "qtime", "qelapsedtimer", "qregularexpression", "qregexp", "qsharedpointer", "qscopedpointer", "qweakpointer", "qvariant", "qjson", "qobject", "qcoreapplication", "qtimer", "qeventloop", "qsettings", "qdebug", "qglobal", "qlibrary", "qprocess", "qstringlist", "qstringview", "qstringref", "qlinkedlist", "qtextcodec", "qurl", "quuid", "qcryptographichash"],
+      "lib_stems": ["qtcore4", "qt5core", "qt6core", "qtcore"],
+      "cmake_components": ["Core"],
+      "qmake_tokens": ["core"],
+      "notes": "Contains both std::-replaceable utilities (strings, containers, files, threads) and Meta-Object/Event-Loop primitives (QObject, signals/slots, QTimer)."
+    },
+    "QtConcurrent": {
+      "category": "concurrency",
+      "removal_tier": 1,
+      "header_prefixes": ["qtconcurrent/", "qtconcurrent"],
+      "lib_stems": ["qt5concurrent", "qt6concurrent", "qtconcurrent"],
+      "cmake_components": ["Concurrent"],
+      "qmake_tokens": ["concurrent"],
+      "notes": "High-level parallelism (QtConcurrent::run/map); candidate for std::async, std::thread pool, or C++17 parallel algorithms."
+    },
+    "QtTest": {
+      "category": "testing",
+      "removal_tier": 1,
+      "header_prefixes": ["qttest/", "qtest"],
+      "lib_stems": ["qttest4", "qt5test", "qt6test", "qttest"],
+      "cmake_components": ["Test"],
+      "qmake_tokens": ["testlib"],
+      "notes": "Unit test harness; can be replaced by Catch2, GoogleTest, or Doctest."
+    },
+    "QtWidgets": {
+      "category": "ui_desktop",
+      "removal_tier": 3,
+      "header_prefixes": ["qtwidgets/", "qwidget", "qmainwindow", "qdialog", "qapplication", "qpushbutton", "qlabel", "qlineedit", "qtextedit", "qtableview", "qtablewidget", "qtreeview", "qtreewidget", "qlayout", "qvboxlayout", "qhboxlayout", "qgridlayout", "qmenubar", "qtoolbar", "qstatusbar", "qmessagebox", "qfiledialog", "qcombobox", "qcheckbox", "qspinbox", "qtabwidget", "qsplitter", "qgraphicsview", "qdesktopwidget"],
+      "lib_stems": ["qt5widgets", "qt6widgets", "qtwidgets"],
+      "cmake_components": ["Widgets"],
+      "qmake_tokens": ["widgets"],
+      "notes": "Desktop GUI widgets; no C++ standard library equivalent. Isolate behind UI boundaries or select an alternative UI toolkit."
+    },
+    "QtGui": {
+      "category": "ui_graphics",
+      "removal_tier": 3,
+      "header_prefixes": ["qtgui/", "qpainter", "qpixmap", "qimage", "qicon", "qfont", "qcolor", "qbrush", "qpen", "qwindow", "qguiapplication", "qscreen", "qaction", "qmatrix", "qtransform"],
+      "lib_stems": ["qtgui4", "qt5gui", "qt6gui", "qtgui"],
+      "cmake_components": ["Gui"],
+      "qmake_tokens": ["gui"],
+      "notes": "2D painting, windowing, and image primitives (in Qt 4 also hosted widgets); no C++ standard library equivalent."
+    },
+    "QtQuick_Qml": {
+      "category": "ui_declarative",
+      "removal_tier": 3,
+      "header_prefixes": ["qtquick/", "qtqml/", "qqmlengine", "qqmlapplicationengine", "qquickview", "qquickitem", "qquickwidget"],
+      "lib_stems": ["qt5quick", "qt6quick", "qt5qml", "qt6qml", "qtdeclarative4"],
+      "cmake_components": ["Quick", "Qml", "QuickWidgets", "QuickControls2"],
+      "qmake_tokens": ["quick", "qml", "declarative"],
+      "notes": "Declarative QML/QtQuick UI runtime; tightly coupled to Qt Meta-Object System and JS engine."
+    },
+    "QtNetwork": {
+      "category": "networking",
+      "removal_tier": 3,
+      "header_prefixes": ["qtnetwork/", "qnetworkaccessmanager", "qnetworkrequest", "qnetworkreply", "qtcpsocket", "qtcpserver", "qudpsocket", "qssl", "qhostaddress"],
+      "lib_stems": ["qtnetwork4", "qt5network", "qt6network", "qtnetwork"],
+      "cmake_components": ["Network"],
+      "qmake_tokens": ["network"],
+      "notes": "Sockets, TLS, and HTTP client; no C++23 standard networking library (consider Asio, libcurl, WinHTTP, or OS sockets)."
+    },
+    "QtSql": {
+      "category": "database",
+      "removal_tier": 3,
+      "header_prefixes": ["qtsql/", "qsqldatabase", "qsqlquery", "qsqlerror", "qsqlrecord", "qsqlmodel"],
+      "lib_stems": ["qtsql4", "qt5sql", "qt6sql", "qtsql"],
+      "cmake_components": ["Sql"],
+      "qmake_tokens": ["sql"],
+      "notes": "SQL database drivers and models; no C++ standard equivalent (consider SQLite C API, SOCI, ODBC, or libpq)."
+    },
+    "QtXml": {
+      "category": "serialization",
+      "removal_tier": 3,
+      "header_prefixes": ["qtxml/", "qdomdocument", "qxmlstreamreader", "qxmlstreamwriter", "qtxmlpatterns/"],
+      "lib_stems": ["qtxml4", "qt5xml", "qt6xml", "qtxml", "qtxmlpatterns4", "qt5xmlpatterns"],
+      "cmake_components": ["Xml", "XmlPatterns"],
+      "qmake_tokens": ["xml", "xmlpatterns"],
+      "notes": "XML parsing/DOM; no C++ standard equivalent (consider pugixml, tinyxml2, or expat)."
+    },
+    "QtWebEngine_WebKit": {
+      "category": "embedded_browser",
+      "removal_tier": 3,
+      "header_prefixes": ["qtwebengine", "qwebengine", "qtwebkit", "qwebview", "qwebpage"],
+      "lib_stems": ["qtwebkit4", "qt5webkit", "qt5webengine", "qt6webengine", "qt5webenginewidgets", "qt6webenginewidgets"],
+      "cmake_components": ["WebKit", "WebKitWidgets", "WebEngine", "WebEngineWidgets", "WebEngineCore"],
+      "qmake_tokens": ["webkit", "webkitwidgets", "webengine", "webenginewidgets"],
+      "notes": "Embedded web engine (QtWebKit was removed in Qt 5.6+/Qt 6); consider WebView2/CEF or decoupling browser layer."
+    },
+    "QtOpenGL_Multimedia_Svg": {
+      "category": "graphics_media",
+      "removal_tier": 3,
+      "header_prefixes": ["qtopengl", "qopengl", "qglwidget", "qtmultimedia", "qmediaplayer", "qtsvg", "qsvg", "qtprintsupport", "qprinter"],
+      "lib_stems": ["qtopengl4", "qt5opengl", "qt6opengl", "qt5multimedia", "qt6multimedia", "qt5svg", "qt6svg", "qt5printsupport", "qt6printsupport"],
+      "cmake_components": ["OpenGL", "OpenGLWidgets", "Multimedia", "MultimediaWidgets", "Svg", "SvgWidgets", "PrintSupport"],
+      "qmake_tokens": ["opengl", "multimedia", "svg", "printsupport"],
+      "notes": "Specialized graphics, media, SVG, or printing subsystems; require dedicated non-Qt libraries if removing Qt."
+    },
+    "Qt5Compat_Script": {
+      "category": "legacy_compat",
+      "removal_tier": 3,
+      "header_prefixes": ["qtcore5compat/", "qtscript/", "qscriptengine"],
+      "lib_stems": ["qt6core5compat", "qtscript4", "qt5script"],
+      "cmake_components": ["Core5Compat", "Script"],
+      "qmake_tokens": ["core5compat", "script"],
+      "notes": "Compatibility/scripting shims (QtScript removed in Qt 6; Core5Compat carries legacy Qt 5 APIs like QTextCodec/QRegExp)."
+    }
+  },
+  "std_migration_map": {
+    "QString": {
+      "symbols": ["QString", "QStringList", "QStringView", "QStringRef"],
+      "headers": ["qstring", "qstringlist", "qstringview", "qstringref"],
+      "std_equivalent": "std::string (UTF-8) / std::u16string / std::string_view / std::vector<std::string>",
+      "min_cpp_std": "C++17",
+      "caveats": "QString uses UTF-16 with implicit sharing (copy-on-write) and locale-aware helpers (arg, split, toLower); verify encoding boundaries (UTF-8 vs UTF-16/Win32 wchar_t) and copy cost."
+    },
+    "QByteArray": {
+      "symbols": ["QByteArray", "QByteArrayView"],
+      "headers": ["qbytearray", "qbytearrayview"],
+      "std_equivalent": "std::vector<std::byte> / std::vector<uint8_t> / std::string / std::span<const std::byte>",
+      "min_cpp_std": "C++17/C++20",
+      "caveats": "QByteArray is implicitly shared and includes convenience encoding helpers (toBase64, toHex) that need tiny utility functions."
+    },
+    "QtSequentialContainers": {
+      "symbols": ["QVector", "QList", "QLinkedList", "QStack", "QQueue", "QVarLengthArray"],
+      "headers": ["qvector", "qlist", "qlinkedlist", "qstack", "qqueue", "qvarlengtharray"],
+      "std_equivalent": "std::vector / std::deque / std::list / std::stack / std::queue",
+      "min_cpp_std": "C++11",
+      "caveats": "Qt containers use copy-on-write (CoW); pass std::vector by const& or move semantics to avoid accidental copies. Note iterator invalidation differences with Qt 5 QList."
+    },
+    "QtAssociativeContainers": {
+      "symbols": ["QMap", "QMultiMap", "QHash", "QMultiHash", "QSet", "QPair"],
+      "headers": ["qmap", "qmultimap", "qhash", "qmultihash", "qset", "qpair"],
+      "std_equivalent": "std::map / std::multimap / std::unordered_map / std::unordered_set / std::pair",
+      "min_cpp_std": "C++11",
+      "caveats": "QHash requires qHash(T) whereas std::unordered_map requires std::hash<T>. QMap::value(k, default) differs from std::map::operator[] (which inserts!)."
+    },
+    "QtSmartPointers": {
+      "symbols": ["QSharedPointer", "QWeakPointer", "QScopedPointer", "QScopedArrayPointer", "QEnableSharedFromThis"],
+      "headers": ["qsharedpointer", "qweakpointer", "qscopedpointer"],
+      "std_equivalent": "std::shared_ptr / std::weak_ptr / std::unique_ptr / std::enable_shared_from_this",
+      "min_cpp_std": "C++11",
+      "caveats": "Near 1:1 replacement; note QPointer<QObject> (guarded weak pointer tied to QObject destruction) is NOT directly equivalent to std::weak_ptr."
+    },
+    "QtFilesystemIO": {
+      "symbols": ["QFile", "QDir", "QFileInfo", "QSaveFile", "QTemporaryFile", "QTemporaryDir", "QTextStream", "QDataStream"],
+      "headers": ["qfile", "qdir", "qfileinfo", "qsavefile", "qtemporaryfile", "qtemporarydir", "qtextstream", "qdatastream"],
+      "std_equivalent": "std::filesystem::path / directory_iterator + std::ifstream / std::ofstream",
+      "min_cpp_std": "C++17",
+      "caveats": "Check whether QFile reads Qt embedded resources (':/...') from .qrc files and verify QDataStream binary wire format compatibility before replacing."
+    },
+    "QtConcurrency": {
+      "symbols": ["QThread", "QMutex", "QMutexLocker", "QReadWriteLock", "QReadLocker", "QWriteLocker", "QWaitCondition", "QSemaphore", "QAtomicInt", "QAtomicPointer"],
+      "headers": ["qthread", "qmutex", "qreadwritelock", "qwaitcondition", "qsemaphore", "qatomic"],
+      "std_equivalent": "std::thread / std::jthread, std::mutex, std::scoped_lock, std::shared_mutex, std::condition_variable, std::counting_semaphore, std::atomic",
+      "min_cpp_std": "C++11/C++20",
+      "caveats": "CRITICAL: If QThread runs exec() (an event loop for queued signals/slots), decouple signals/slots before moving to std::thread."
+    },
+    "QtRegex": {
+      "symbols": ["QRegularExpression", "QRegularExpressionMatch", "QRegExp"],
+      "headers": ["qregularexpression", "qregexp"],
+      "std_equivalent": "std::regex (or RE2/PCRE2 if performance/Unicode PCRE syntax is critical)",
+      "min_cpp_std": "C++11",
+      "caveats": "QRegularExpression uses PCRE2 dialect; std::regex uses ECMAScript by default and can be slower — benchmark hot paths."
+    },
+    "QtDateTime": {
+      "symbols": ["QDateTime", "QDate", "QTime", "QElapsedTimer", "QTimeZone"],
+      "headers": ["qdatetime", "qelapsedtimer", "qtimezone"],
+      "std_equivalent": "std::chrono::system_clock / steady_clock / year_month_day / zoned_time",
+      "min_cpp_std": "C++11/C++20",
+      "caveats": "Calendar and timezone formatting (toString/fromString) requires C++20 <chrono> (std::format/parse) or a dedicated date library."
+    },
+    "QtVariantOptional": {
+      "symbols": ["QVariant"],
+      "headers": ["qvariant"],
+      "std_equivalent": "std::variant<...> (closed type set) or std::any (open type set) / std::optional<T>",
+      "min_cpp_std": "C++17",
+      "caveats": "QVariant relies on Qt meta-type registrations (Q_DECLARE_METATYPE) and implicit conversions; std::variant is type-safe and faster once the allowed types are enumerated."
+    }
+  },
+  "upgrade_breaking_apis": {
+    "QRegExp": {
+      "removed_in": "Qt 6 (moved to Qt5Compat)",
+      "replacement": "QRegularExpression",
+      "severity": "High"
+    },
+    "QTextCodec": {
+      "removed_in": "Qt 6 (moved to Qt5Compat)",
+      "replacement": "QStringConverter / QStringEncoder / QStringDecoder (UTF-8 default)",
+      "severity": "High"
+    },
+    "QDesktopWidget": {
+      "removed_in": "Qt 6",
+      "replacement": "QScreen / QGuiApplication::screens()",
+      "severity": "High"
+    },
+    "QLinkedList": {
+      "removed_in": "Qt 6",
+      "replacement": "std::list",
+      "severity": "Medium"
+    },
+    "QStringRef": {
+      "removed_in": "Qt 6 (moved to Qt5Compat)",
+      "replacement": "QStringView",
+      "severity": "Medium"
+    },
+    "QMatrix": {
+      "removed_in": "Qt 6",
+      "replacement": "QTransform",
+      "severity": "Medium"
+    },
+    "QWebView": {
+      "removed_in": "Qt 5.6+ / Qt 6 (QtWebKit removed)",
+      "replacement": "QWebEngineView (QtWebEngine)",
+      "severity": "Critical"
+    },
+    "QScriptEngine": {
+      "removed_in": "Qt 6 (QtScript removed)",
+      "replacement": "QJSEngine (QtQml)",
+      "severity": "High"
+    },
+    "Q_FOREACH": {
+      "removed_in": "Deprecated in Qt 5.7+ / Qt 6",
+      "replacement": "C++11 range-based for loop (with std::as_const for Qt CoW containers)",
+      "severity": "Low"
+    }
+  }
+}

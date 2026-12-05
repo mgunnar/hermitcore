@@ -1,0 +1,2 @@
+# Standalone dependencies for the Flet GUI frontend (kept strictly outside core audit engine)
+flet>=1.0.0

@@ -3,15 +3,27 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
-# Ensure repository root and `src/` are importable even without `pip install -e .`
-REPO_ROOT = Path(__file__).resolve().parents[2]
-SRC_DIR = REPO_ROOT / "src"
-for _p in (str(REPO_ROOT), str(SRC_DIR)):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
+if getattr(sys, "frozen", False):
+    # Portable standalone bundle: store preferences/exports alongside the executable if writable
+    _exe_dir = Path(sys.executable).resolve().parent
+    if "HERMITCORE_HOME" not in os.environ:
+        _portable_cfg = _exe_dir / "config"
+        try:
+            _portable_cfg.mkdir(parents=True, exist_ok=True)
+            os.environ["HERMITCORE_HOME"] = str(_portable_cfg)
+        except OSError:
+            pass
+else:
+    # Ensure repository root and `src/` are importable even without `pip install -e .`
+    REPO_ROOT = Path(__file__).resolve().parents[2]
+    SRC_DIR = REPO_ROOT / "src"
+    for _p in (str(REPO_ROOT), str(SRC_DIR)):
+        if _p not in sys.path:
+            sys.path.insert(0, _p)
 
 
 def main() -> int:

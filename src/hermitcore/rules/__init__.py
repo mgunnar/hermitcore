@@ -26,6 +26,8 @@ RULE_CATALOG_FILES: tuple[str, ...] = (
     "core/preprocessor_risk.json",
     "core/compiler_compatibility.json",
     "core/x64_portability.json",
+    "core/ast_declarations.json",
+    "core/abi_dependencies.json",
     # Language domains
     "languages/cpp_legacy_98_14.json",
     "languages/cpp_modern_17_23.json",

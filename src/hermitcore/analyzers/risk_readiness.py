@@ -51,6 +51,11 @@ _COMPILE_BLOCKING_PREFIXES: tuple[str, ...] = (
     "COMP-",
     "BUILD-",
     "BIN-X86-IN-X64",
+    "AST-HEADER-NON-INLINE-DEF",
+    "ABI-DLLEXPORT-STL-MEMBER",
+    "ABI-EXTERN-C-CPP-SIGNATURE",
+    "ABI-PRAGMA-PACK-UNBALANCED",
+    "ABI-CROSS-PROJECT-CRT-DRIFT",
 )
 
 
@@ -342,7 +347,14 @@ def compute_compile_risk_and_readiness(context: AnalysisContext) -> RiskReadines
         (
             "x64_portability",
             "Portabilidade x64 (64 bits)",
-            ("BIN-X86-IN-X64", "BUILD-WIN32-ONLY", "CPP-INLINE-ASM", "X64-PTR-TO-32BIT-CAST", "X64-INT-TO-PTR-CAST"),
+            (
+                "BIN-X86-IN-X64",
+                "BUILD-WIN32-ONLY",
+                "CPP-INLINE-ASM",
+                "X64-PTR-TO-32BIT-CAST",
+                "X64-INT-TO-PTR-CAST",
+                "ABI-PACKED-EXPORTED-LAYOUT-DRIFT",
+            ),
             ("X64-",),
         ),
         (
@@ -355,8 +367,27 @@ def compute_compile_risk_and_readiness(context: AnalysisContext) -> RiskReadines
                 "COMP-GCC-SPECIFIC-EXTENSIONS",
                 "COMP-LEGACY-BUILD-FLAGS",
                 "COMP-STRICT-CONFORMANCE-RISK",
+                "AST-HEADER-NON-INLINE-DEF",
             ),
             ("CPP-MSVC-VERSION-LOCK", "C-MSVC-VERSION-LOCK", "INC-SELF-CONTAINMENT-RISK", "WIN32-", "MFC-"),
+        ),
+        (
+            "abi_stability",
+            "Estabilidade ABI & Declarações",
+            (
+                "ABI-DLLEXPORT-STL-MEMBER",
+                "ABI-EXTERN-C-CPP-SIGNATURE",
+                "ABI-PRAGMA-PACK-UNBALANCED",
+                "ABI-CROSS-PROJECT-CRT-DRIFT",
+                "AST-HEADER-NON-INLINE-DEF",
+            ),
+            (
+                "ABI-PACKED-EXPORTED-LAYOUT-DRIFT",
+                "AST-VIRTUAL-DTOR-MISSING",
+                "AST-RULE-OF-THREE-FIVE",
+                "AST-MISSING-OVERRIDE",
+                "AST-IMPLICIT-SINGLE-ARG-CTOR",
+            ),
         ),
         (
             "build_hygiene",
@@ -365,6 +396,8 @@ def compute_compile_risk_and_readiness(context: AnalysisContext) -> RiskReadines
                 "BUILD-TU-CONFIG-DIVERGENCE",
                 "BUILD-RUNTIME-MISMATCH",
                 "BUILD-SHARED-PROJECT-CONFLICT",
+                "ABI-CROSS-PROJECT-CRT-DRIFT",
+                "ABI-PRAGMA-PACK-UNBALANCED",
                 "INC-MISSING-GUARD",
                 "PP-MACRO-POLLUTION",
                 "PP-MACRO-REDEFINITION",
@@ -535,7 +568,7 @@ def compute_compile_risk_and_readiness(context: AnalysisContext) -> RiskReadines
         headline=v_headline,
         rationale=v_rationale,
         static_disclaimer=(
-            "Veredito baseado em análise estática offline (regras lexicais, build e grafo). "
+            "Veredito baseado em análise estática offline (regras lexicais, AST, ABI, build e grafo). "
             "Ausência de bloqueador estático não substitui compilação e testes no toolchain alvo."
         ),
         top_blockers=top_blockers_out,

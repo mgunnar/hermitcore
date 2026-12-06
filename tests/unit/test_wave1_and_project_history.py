@@ -240,7 +240,7 @@ def test_wave1_translation_unit_include_preprocessor_compiler_and_risk_readiness
     rr = sec_by_id["core.compile_risk_readiness"].raw_data
     assert rr["overall_compile_risk_score"] > 0
     assert 0 <= rr["overall_readiness_score"] <= 100
-    assert len(rr["readiness_matrix"]) == 5
+    assert len(rr["readiness_matrix"]) == 6  # cpp17, cpp20_23, x64_portability, cross_compiler, abi_stability, build_hygiene
     assert len(rr["top_risk_files"]) >= 1
 
     # Verify inventory.json contains the new Wave 1 sections cleanly

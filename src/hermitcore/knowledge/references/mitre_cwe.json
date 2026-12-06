@@ -200,6 +200,94 @@
       "edition": "MITRE CWE 4.16",
       "published_date": "2024-11-19",
       "official_locator": "cwe.mitre.org/data/definitions/1121.html"
+    },
+    {
+      "ref_id": "CWE-20",
+      "source_id": "mitre_cwe",
+      "layer": "weakness_taxonomy",
+      "code": "CWE-20",
+      "title": "Improper Input Validation",
+      "summary": "Failure to validate external input lengths, ranges, or syntax before passing to parsers, protocols, or OS APIs.",
+      "edition": "MITRE CWE 4.16",
+      "published_date": "2024-11-19",
+      "official_locator": "cwe.mitre.org/data/definitions/20.html"
+    },
+    {
+      "ref_id": "CWE-125",
+      "source_id": "mitre_cwe",
+      "layer": "weakness_taxonomy",
+      "code": "CWE-125",
+      "title": "Out-of-bounds Read",
+      "summary": "Reading past the end or before the beginning of an intended buffer, leading to crashes or memory disclosure.",
+      "edition": "MITRE CWE 4.16",
+      "published_date": "2024-11-19",
+      "official_locator": "cwe.mitre.org/data/definitions/125.html"
+    },
+    {
+      "ref_id": "CWE-362",
+      "source_id": "mitre_cwe",
+      "layer": "weakness_taxonomy",
+      "code": "CWE-362",
+      "title": "Concurrent Execution using Shared Resource with Improper Synchronization (Race Condition)",
+      "summary": "Unsynchronized concurrent access to shared state across threads can corrupt memory or bypass security invariants.",
+      "edition": "MITRE CWE 4.16",
+      "published_date": "2024-11-19",
+      "official_locator": "cwe.mitre.org/data/definitions/362.html"
+    },
+    {
+      "ref_id": "CWE-400",
+      "source_id": "mitre_cwe",
+      "layer": "weakness_taxonomy",
+      "code": "CWE-400",
+      "title": "Uncontrolled Resource Consumption",
+      "summary": "Unbounded memory, handle, or CPU allocation driven by untrusted input leads to denial of service.",
+      "edition": "MITRE CWE 4.16",
+      "published_date": "2024-11-19",
+      "official_locator": "cwe.mitre.org/data/definitions/400.html"
+    },
+    {
+      "ref_id": "CWE-476",
+      "source_id": "mitre_cwe",
+      "layer": "weakness_taxonomy",
+      "code": "CWE-476",
+      "title": "NULL Pointer Dereference",
+      "summary": "Dereferencing a null pointer triggers undefined behavior or immediate process crash.",
+      "edition": "MITRE CWE 4.16",
+      "published_date": "2024-11-19",
+      "official_locator": "cwe.mitre.org/data/definitions/476.html"
+    },
+    {
+      "ref_id": "CWE-665",
+      "source_id": "mitre_cwe",
+      "layer": "weakness_taxonomy",
+      "code": "CWE-665",
+      "title": "Improper Initialization",
+      "summary": "Leaving variables, buffers, or struct padding uninitialized causes non-deterministic behavior and information leaks.",
+      "edition": "MITRE CWE 4.16",
+      "published_date": "2024-11-19",
+      "official_locator": "cwe.mitre.org/data/definitions/665.html"
+    },
+    {
+      "ref_id": "CWE-787",
+      "source_id": "mitre_cwe",
+      "layer": "weakness_taxonomy",
+      "code": "CWE-787",
+      "title": "Out-of-bounds Write",
+      "summary": "Writing outside allocated buffer bounds corrupts heap/stack control structures and enables arbitrary code execution.",
+      "edition": "MITRE CWE 4.16",
+      "published_date": "2024-11-19",
+      "official_locator": "cwe.mitre.org/data/definitions/787.html"
+    },
+    {
+      "ref_id": "CWE-835",
+      "source_id": "mitre_cwe",
+      "layer": "weakness_taxonomy",
+      "code": "CWE-835",
+      "title": "Loop with Unreachable Exit Condition (Infinite Loop)",
+      "summary": "Malformed input triggering non-terminating parsing or cryptographic loops causes denial of service.",
+      "edition": "MITRE CWE 4.16",
+      "published_date": "2024-11-19",
+      "official_locator": "cwe.mitre.org/data/definitions/835.html"
     }
   ]
 }

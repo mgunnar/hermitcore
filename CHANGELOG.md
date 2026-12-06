@@ -5,6 +5,15 @@ Todas as mudanças relevantes deste projeto seguem [Semantic Versioning](https:/
 ## [Unreleased] — `develop`
 - Próximos itens: validação prática do build portátil PyInstaller (`hermitcore.spec`) e Fase 3 opcional de Reference Intelligence (NIST NVD / CPE).
 
+## [0.8.0] — 2026-12-06 (`tag: v0.8.0`)
+- **Onda 1 — Ícones em Todas as Abas & Separação Visual Migração vs. Qualidade (`feat/ui-domain-badges-and-all-tab-icons`):**
+  - **Ícones SVG em todas as 9 abas** do relatório HTML offline (`html_report.py`), alinhados visualmente com as abas da GUI Flet.
+  - **Distinção Clara por Natureza (Migração vs. Qualidade vs. Segurança CWE vs. ABI / Build):** badges coloridos com ícones em cada anotação inline do código (**Arquivos & Código**), na lista/detalhe de **Issues**, no novo card clicável por natureza em **Início & Evolução** e na GUI Flet (`results_view.py`), acompanhados de filtros interativos por natureza tanto em **Issues** quanto direto no visualizador de **Arquivos & Código**.
+- **Onda 2 — Expansão de Bibliotecas C/C++, Preset OSV & Catálogo de Referências `v1.1.0` (`feat/expand-cpp-libraries-and-intel-catalog`):**
+  - **35+ Bibliotecas C/C++ com Extração Estrita de Versão (`analyzers/component_versions.py`):** expandido de 8 para 35+ bibliotecas (`libtorrent`, `LibreSSL`, `mbedTLS`, `wolfSSL`, `libjpeg-turbo`, `libtiff`, `bzip2`, `zstd`, `lz4`, `xz`, `Expat`, `Protobuf`, `nlohmann/json`, `RapidJSON`, `fmt`, `spdlog`, `PCRE2`, `ICU`, `c-ares`, `nghttp2`, `OpenCV`, `SDL2/SDL3`, `wxWidgets`, `POCO`, `Eigen`, `FFmpeg`, `Codejock`), além de suporte a `pkg-config` (`*.pc`) e `CMake FetchContent_Declare(... GIT_TAG ...)`.
+  - **Preset `--preset cpp-core` no `tools/ref_sync/`:** 32 pacotes C/C++ curados (`OSS-Fuzz`) sincronizáveis com um comando (`py -3.11 -m tools.ref_sync build -o ~/.hermitcore/vuln_intel --preset cpp-core --fetch-kev`) + aliases canônicos ampliados em `vuln_intel.py` e `tools/ref_sync/builder.py`.
+  - **Catálogo Offline Reference Intelligence `v1.1.0`:** expandido de 54 para **72 referências curadas** verificadas por SHA-256 canônico (46 normas/guidelines ISO/Core Guidelines/SEI CERT + 26 MITRE CWE 4.16, `162 passed`).
+
 ## [0.7.0] — 2026-12-06 (`tag: v0.7.0`)
 - **Reference Intelligence — Fase 2 (`feat/reference-intelligence-phase2`):**
   - **Sincronizador/Construtor Externo (`tools/ref_sync/` — fora de `src/hermitcore/`):** gera e valida o pacote offline `vuln_intel.sqlite` + `manifest.json` (SHA-256) a partir de **OSV**, **CISA KEV** e cálculo **FIRST CVSS v3.1** em Python puro (`py -3.11 -m tools.ref_sync build|verify`).

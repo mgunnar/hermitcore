@@ -768,15 +768,15 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
 <section style="padding:0 24px 8px 24px;" id="stack-strip"></section>
 
 <nav class="tabs">
-  <button class="tab-btn active" data-tab="overview">In&iacute;cio &amp; Evolu&ccedil;&atilde;o</button>
-  <button class="tab-btn" data-tab="issues">Issues (<span id="cnt-issues">0</span>)</button>
-  <button class="tab-btn" data-tab="files">Arquivos &amp; C&oacute;digo (<span id="cnt-files">0</span>)</button>
-  <button class="tab-btn" data-tab="tasks">Tarefas &amp; Horas (<span id="cnt-tasks">0</span>)</button>
-  <button class="tab-btn" data-tab="quality"><svg width="14" height="14" viewBox="0 0 24 24" style="vertical-align:-2px;margin-right:4px;"><path d="M12 4a9 9 0 0 0-9 9c0 2.7 1.2 5.1 3.1 6.7l1.4-1.4A7 7 0 1 1 19 13c0 1.9-.8 3.6-2 4.9l1.4 1.4A8.96 8.96 0 0 0 21 13a9 9 0 0 0-9-9zm0 4v5l3.5 3.5 1.4-1.4-2.9-2.9V8h-2z" fill="#38bdf8"/></svg>Qualidade &amp; Complexidade (<span id="cnt-quality">0</span>)</button>
-  <button class="tab-btn" data-tab="security"><svg width="14" height="14" viewBox="0 0 24 24" style="vertical-align:-2px;margin-right:4px;"><path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm0 11h-2V7h2v6zm0 4h-2v-2h2v2z" fill="#f87171"/></svg>Seguran&ccedil;a CWE (<span id="cnt-security">0</span>)</button>
-  <button class="tab-btn" data-tab="components">Componentes &amp; Matrizes (<span id="cnt-sections">0</span>)</button>
-  <button class="tab-btn" data-tab="patches">Patches .diff (<span id="cnt-patches">0</span>)</button>
-  <button class="tab-btn" data-tab="markdown">Relat&oacute;rios .md (<span id="cnt-md">0</span>)</button>
+  <button class="tab-btn active" data-tab="overview"><svg width="14" height="14" viewBox="0 0 24 24" style="vertical-align:-2px;margin-right:5px;"><path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z" fill="#60a5fa"/></svg>In&iacute;cio &amp; Evolu&ccedil;&atilde;o</button>
+  <button class="tab-btn" data-tab="issues"><svg width="14" height="14" viewBox="0 0 24 24" style="vertical-align:-2px;margin-right:5px;"><path d="M4 6h16v2H4V6zm0 5h16v2H4v-2zm0 5h10v2H4v-2zm13 0l3 3-3 3v-6z" fill="#fbbf24"/></svg>Issues (<span id="cnt-issues">0</span>)</button>
+  <button class="tab-btn" data-tab="files"><svg width="14" height="14" viewBox="0 0 24 24" style="vertical-align:-2px;margin-right:5px;"><path d="M9.4 16.6L4.8 12l4.6-4.6L8 6l-6 6 6 6 1.4-1.4zm5.2 0l4.6-4.6-4.6-4.6L16 6l6 6-6 6-1.4-1.4z" fill="#a78bfa"/></svg>Arquivos &amp; C&oacute;digo (<span id="cnt-files">0</span>)</button>
+  <button class="tab-btn" data-tab="tasks"><svg width="14" height="14" viewBox="0 0 24 24" style="vertical-align:-2px;margin-right:5px;"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm1 11h-5v-2h3V6h2v7z" fill="#34d399"/></svg>Tarefas &amp; Horas (<span id="cnt-tasks">0</span>)</button>
+  <button class="tab-btn" data-tab="quality"><svg width="14" height="14" viewBox="0 0 24 24" style="vertical-align:-2px;margin-right:5px;"><path d="M12 4a9 9 0 0 0-9 9c0 2.7 1.2 5.1 3.1 6.7l1.4-1.4A7 7 0 1 1 19 13c0 1.9-.8 3.6-2 4.9l1.4 1.4A8.96 8.96 0 0 0 21 13a9 9 0 0 0-9-9zm0 4v5l3.5 3.5 1.4-1.4-2.9-2.9V8h-2z" fill="#38bdf8"/></svg>Qualidade &amp; Complexidade (<span id="cnt-quality">0</span>)</button>
+  <button class="tab-btn" data-tab="security"><svg width="14" height="14" viewBox="0 0 24 24" style="vertical-align:-2px;margin-right:5px;"><path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm0 11h-2V7h2v6zm0 4h-2v-2h2v2z" fill="#f87171"/></svg>Seguran&ccedil;a CWE (<span id="cnt-security">0</span>)</button>
+  <button class="tab-btn" data-tab="components"><svg width="14" height="14" viewBox="0 0 24 24" style="vertical-align:-2px;margin-right:5px;"><path d="M12 2L2 7l10 5 10-5-10-5zm0 7.2L4.2 13 12 16.8 19.8 13 12 9.2zm0 5.8l-7.8 3.8L12 22.6l7.8-3.8L12 15z" fill="#c084fc"/></svg>Componentes &amp; Matrizes (<span id="cnt-sections">0</span>)</button>
+  <button class="tab-btn" data-tab="patches"><svg width="14" height="14" viewBox="0 0 24 24" style="vertical-align:-2px;margin-right:5px;"><path d="M18 20H4V6h9V4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-9h-2v9zm-7.79-3.17l-1.96-2.36L5.5 18h11l-3.54-4.71zM20 4V1h-2v3h-3v2h3v2.99h2V6h3V4h-3z" fill="#2dd4bf"/></svg>Patches .diff (<span id="cnt-patches">0</span>)</button>
+  <button class="tab-btn" data-tab="markdown"><svg width="14" height="14" viewBox="0 0 24 24" style="vertical-align:-2px;margin-right:5px;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z" fill="#94a3b8"/></svg>Relat&oacute;rios .md (<span id="cnt-md">0</span>)</button>
 </nav>
 
 <main>
@@ -786,6 +786,13 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
   <!-- TAB 1: ISSUES -->
   <section class="panel" id="panel-issues">
     <div class="toolbar">
+      <select id="f-domain">
+        <option value="ALL">Natureza: Todas</option>
+        <option value="migration">Migra&ccedil;&atilde;o / Upgrade</option>
+        <option value="quality">Qualidade &amp; AST</option>
+        <option value="security">Seguran&ccedil;a CWE</option>
+        <option value="abi">ABI / Build / Includes</option>
+      </select>
       <select id="f-sev">
         <option value="ALL">Severidade: Todas</option>
         <option value="Critical">Critical</option>
@@ -895,6 +902,52 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
       return `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" style="vertical-align:middle;flex-shrink:0;" aria-label="God Class"><polygon points="12,2 21,7 21,17 12,22 3,17 3,7" fill="#a855f7"/><path d="M12 22V12M21 7l-9 5-9-5" stroke="#ffffff" stroke-width="1.6" fill="none"/></svg>`;
     }
     return `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" style="vertical-align:middle;flex-shrink:0;"><circle cx="12" cy="12" r="9" fill="#64748b"/></svg>`;
+  }
+
+  function classifyIssueDomain(ruleId, originComponent) {
+    const rid = String(ruleId || "").toUpperCase();
+    const oc = String(originComponent || "").toLowerCase();
+    if (rid.startsWith("SEC-") || rid.includes("CWE") || rid.startsWith("MISRA-") || rid.startsWith("CERT-") || oc === "core.security_cwe") {
+      return "security";
+    }
+    if (rid.startsWith("QUAL-") || rid.startsWith("AST-") || oc === "core.code_quality" || oc === "core.ast_declarations") {
+      return "quality";
+    }
+    if (rid.startsWith("ABI-") || rid.startsWith("INC-") || rid.startsWith("PP-") || rid.startsWith("BUILD-") || rid.startsWith("TU-") || oc === "core.abi_dependencies" || oc === "core.include_preprocessor") {
+      return "abi";
+    }
+    return "migration";
+  }
+
+  function domainTagHtml(ruleId, originComponent) {
+    const kind = classifyIssueDomain(ruleId, originComponent);
+    const meta = {
+      migration: [
+        "Migra\u00e7\u00e3o",
+        "#a78bfa",
+        "#4c1d9555",
+        `<svg width="11" height="11" viewBox="0 0 24 24" style="vertical-align:-1px;"><path d="M12 2l6 7h-4v8h-4V9H6l6-7zm-7 17h14v2H5v-2z" fill="#c4b5fd"/></svg>`
+      ],
+      quality: [
+        "Qualidade",
+        "#38bdf8",
+        "#0c4a6e66",
+        `<svg width="11" height="11" viewBox="0 0 24 24" style="vertical-align:-1px;"><path d="M12 4a9 9 0 0 0-9 9c0 2.7 1.2 5.1 3.1 6.7l1.4-1.4A7 7 0 1 1 19 13c0 1.9-.8 3.6-2 4.9l1.4 1.4A8.96 8.96 0 0 0 21 13a9 9 0 0 0-9-9zm0 4v5l3.5 3.5 1.4-1.4-2.9-2.9V8h-2z" fill="#7dd3fc"/></svg>`
+      ],
+      security: [
+        "Seguran\u00e7a CWE",
+        "#f87171",
+        "#7f1d1d66",
+        `<svg width="11" height="11" viewBox="0 0 24 24" style="vertical-align:-1px;"><path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3z" fill="#fca5a5"/></svg>`
+      ],
+      abi: [
+        "ABI / Build",
+        "#2dd4bf",
+        "#134e4a66",
+        `<svg width="11" height="11" viewBox="0 0 24 24" style="vertical-align:-1px;"><path d="M12 2L2 7l10 5 10-5-10-5zm0 7.2L4.2 13 12 16.8 19.8 13 12 9.2z" fill="#5eead4"/></svg>`
+      ]
+    }[kind];
+    return `<span style="display:inline-flex;align-items:center;gap:4px;padding:1px 7px;border-radius:999px;font-size:10.5px;font-weight:700;background:${meta[2]};border:1px solid ${meta[1]};color:${meta[1]};vertical-align:middle;margin-right:4px;">${meta[3]}<span>${esc(meta[0])}</span></span>`;
   }
 
   function refPillsHtml(refs) {
@@ -1216,6 +1269,38 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         </div>`;
     }
 
+    const domCounts = { migration: 0, quality: 0, security: 0, abi: 0 };
+    DATA.issues.forEach(it => { domCounts[classifyIssueDomain(it.rule_id, it.origin_component)]++; });
+    const domStripHtml = `
+      <div class="card" style="padding:12px 16px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+          <h3 style="margin:0;">Separa&ccedil;&atilde;o por Natureza: Migra&ccedil;&atilde;o vs. Qualidade vs. Seguran&ccedil;a vs. ABI/Build</h3>
+          <span style="font-size:11px;color:var(--muted);">Clique em qualquer categoria para filtrar os apontamentos</span>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;">
+          <div class="kpi" data-filter-domain="migration" style="cursor:pointer;border-color:#7c3aed88;">
+            <div class="lbl" style="color:#c4b5fd;">Migra&ccedil;&atilde;o / Upgrade</div>
+            <div class="val" style="color:#a78bfa;">${domCounts.migration}</div>
+            <div style="font-size:10.5px;color:var(--muted);margin-top:2px;">ISO C/C++/Ada, Qt, Boost, Codejock, x64, Compilador</div>
+          </div>
+          <div class="kpi" data-filter-domain="quality" style="cursor:pointer;border-color:#0284c788;">
+            <div class="lbl" style="color:#7dd3fc;">Qualidade &amp; AST</div>
+            <div class="val" style="color:#38bdf8;">${domCounts.quality}</div>
+            <div style="font-size:10.5px;color:var(--muted);margin-top:2px;">Complexidade, God Class, Regra dos 3/5, Design</div>
+          </div>
+          <div class="kpi" data-filter-domain="security" style="cursor:pointer;border-color:#dc262688;">
+            <div class="lbl" style="color:#fca5a5;">Seguran&ccedil;a CWE</div>
+            <div class="val" style="color:#f87171;">${domCounts.security}</div>
+            <div style="font-size:10.5px;color:var(--muted);margin-top:2px;">Fraquezas CWE, MISRA/CERT e vulnerabilidades</div>
+          </div>
+          <div class="kpi" data-filter-domain="abi" style="cursor:pointer;border-color:#0d948888;">
+            <div class="lbl" style="color:#5eead4;">ABI / Build / Includes</div>
+            <div class="val" style="color:#2dd4bf;">${domCounts.abi}</div>
+            <div style="font-size:10.5px;color:var(--muted);margin-top:2px;">Fronteiras DLL, #pragma pack, CRT, Includes/Macros</div>
+          </div>
+        </div>
+      </div>`;
+
     ovEl.innerHTML = `
       <div class="card" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
         <div>
@@ -1231,6 +1316,8 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
       </div>
 
       ${verdictCardHtml}
+
+      ${domStripHtml}
 
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:14px;">
         ${sevCards}
@@ -1268,8 +1355,18 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     });
     ovEl.querySelectorAll("[data-filter-rule]").forEach(row => {
       row.addEventListener("click", () => {
+        document.getElementById("f-domain").value = "ALL";
         document.getElementById("f-sev").value = "ALL";
         document.getElementById("f-search").value = row.dataset.filterRule;
+        switchTab("issues");
+        renderIssuesList();
+      });
+    });
+    ovEl.querySelectorAll("[data-filter-domain]").forEach(card => {
+      card.addEventListener("click", () => {
+        document.getElementById("f-domain").value = card.dataset.filterDomain;
+        document.getElementById("f-sev").value = "ALL";
+        document.getElementById("f-search").value = "";
         switchTab("issues");
         renderIssuesList();
       });
@@ -1309,12 +1406,14 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
   // --- ISSUES TAB ---
   let selectedIssueId = null;
   function renderIssuesList() {
+    const domF = document.getElementById("f-domain").value;
     const sevF = document.getElementById("f-sev").value;
     const compF = compSel.value;
     const projF = projSel.value;
     const q = document.getElementById("f-search").value.trim().toLowerCase();
     const listEl = document.getElementById("issues-list");
     const filtered = DATA.issues.filter(it => {
+      if (domF !== "ALL" && classifyIssueDomain(it.rule_id, it.origin_component) !== domF) return false;
       if (sevF !== "ALL" && it.severity !== sevF) return false;
       if (compF !== "ALL" && it.origin_component !== compF) return false;
       if (projF !== "ALL" && !(it.affected_projects || []).includes(projF)) return false;
@@ -1330,7 +1429,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     }
     listEl.innerHTML = filtered.map(it => `
       <div class="list-item ${it.finding_id === selectedIssueId ? "selected" : ""}" data-fid="${esc(it.finding_id)}">
-        <div><span class="sev sev-${esc(it.severity)}">${esc(it.severity)}</span> <strong>${esc(it.rule_id)}</strong></div>
+        <div><span class="sev sev-${esc(it.severity)}">${esc(it.severity)}</span> ${domainTagHtml(it.rule_id, it.origin_component)}<strong>${esc(it.rule_id)}</strong></div>
         <div class="title">${esc(it.title)}</div>
         <div class="meta">${esc(it.origin_component)} | Projetos: ${esc((it.affected_projects||[]).join(", ") || "global")} | ${it.evidence.length} ocorr. | Est.: ${esc(it.hours_label)}</div>
       </div>
@@ -1365,7 +1464,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     }).join("");
 
     det.innerHTML = `
-      <div><span class="sev sev-${esc(it.severity)}">${esc(it.severity)}</span> <strong>${esc(it.rule_id)}</strong> <span style="color:var(--muted)">(${esc(it.finding_id)})</span></div>
+      <div><span class="sev sev-${esc(it.severity)}">${esc(it.severity)}</span> ${domainTagHtml(it.rule_id, it.origin_component)}<strong>${esc(it.rule_id)}</strong> <span style="color:var(--muted)">(${esc(it.finding_id)})</span></div>
       <h2 style="margin:8px 0 4px 0;font-size:17px;">${esc(it.title)}</h2>
       <div style="color:var(--muted);font-size:12px;margin-bottom:12px;">
         Origem: <strong>${esc(it.origin_component)}</strong> | Confiança: ${esc(it.confidence)} | Status: ${esc(it.status)} | Estimativa: <strong style="color:#60a5fa">${esc(it.hours_label)}</strong>
@@ -1383,7 +1482,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     });
   }
 
-  ["f-sev", "f-comp", "f-proj"].forEach(id => document.getElementById(id).addEventListener("change", renderIssuesList));
+  ["f-domain", "f-sev", "f-comp", "f-proj"].forEach(id => document.getElementById(id).addEventListener("change", renderIssuesList));
   document.getElementById("f-search").addEventListener("input", renderIssuesList);
   renderIssuesList();
   if (DATA.issues.length) renderIssueDetail(DATA.issues[0]);
@@ -1422,11 +1521,17 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     });
   }
 
+  let fileDomainFilter = "ALL";
   function renderFileCode(f, targetLine) {
     selectedFilePath = f.path;
     renderFilesList();
     const viewer = document.getElementById("file-viewer");
-    const annsAll = f.annotations || [];
+    const annsRaw = f.annotations || [];
+    const fileDomCounts = { migration: 0, quality: 0, security: 0, abi: 0 };
+    annsRaw.forEach(a => { fileDomCounts[classifyIssueDomain(a.rule_id, a.origin_component)]++; });
+    const annsAll = fileDomainFilter === "ALL"
+      ? annsRaw
+      : annsRaw.filter(a => classifyIssueDomain(a.rule_id, a.origin_component) === fileDomainFilter);
     const byLine = {};
     const issueLines = [];
     annsAll.forEach(a => {
@@ -1455,12 +1560,24 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
       pairs = f.line_chunks;
     }
 
+    const domFilterChips = [
+      ["ALL", `Todos (${annsRaw.length})`, "#94a3b8"],
+      ["migration", `Migra\u00e7\u00e3o (${fileDomCounts.migration})`, "#a78bfa"],
+      ["quality", `Qualidade (${fileDomCounts.quality})`, "#38bdf8"],
+      ["security", `Seguran\u00e7a (${fileDomCounts.security})`, "#f87171"],
+      ["abi", `ABI/Build (${fileDomCounts.abi})`, "#2dd4bf"]
+    ].map(([k, lbl, col]) => {
+      const active = fileDomainFilter === k;
+      return `<button class="btn-link" data-file-dom="${k}" style="margin:0;padding:2px 8px;font-size:11px;border-color:${active ? col : "var(--border)"};color:${active ? col : "var(--muted)"};font-weight:${active ? "700" : "400"};">${esc(lbl)}</button>`;
+    }).join("");
+
     // Sticky Issues Strip at top of file so EVERY issue is always visible and clickable
-    const issueChipsHtml = annsAll.length ? `
+    const issueChipsHtml = annsRaw.length ? `
       <div class="card" style="padding:10px 12px;margin-bottom:10px;background:var(--elevated);">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px;">
-          <strong style="font-size:12px;">Apontamentos neste arquivo (${annsAll.length}) — sempre visíveis no código abaixo:</strong>
-          <div>
+          <strong style="font-size:12px;">Apontamentos neste arquivo (${annsAll.length}/${annsRaw.length}):</strong>
+          <div style="display:flex;flex-wrap:wrap;gap:4px;align-items:center;">
+            ${domFilterChips}
             ${issueLines.length > 1 ? `<button class="btn-link" id="btn-prev-issue">&#9664; Anterior</button><button class="btn-link" id="btn-next-issue">Pr&oacute;ximo &#9654;</button>` : ""}
             ${Array.isArray(f.lines) && f.lines.length ? `<button class="btn-link" id="btn-toggle-focus">${focusedOnlyMode ? "Mostrar arquivo completo" : "Focar apenas nos issues"}</button>` : ""}
           </div>
@@ -1468,7 +1585,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         <div style="display:flex;flex-wrap:wrap;gap:6px;max-height:92px;overflow-y:auto;">
           ${annsAll.map(a => `
             <button class="btn-link" style="margin:0;padding:3px 8px;font-size:11px;" data-jump-ln="${a.line}">
-              <span class="sev sev-${esc(a.severity)}">${esc(a.severity[0])}</span> L${a.line}: ${esc(a.rule_id)}
+              <span class="sev sev-${esc(a.severity)}">${esc(a.severity[0])}</span> ${domainTagHtml(a.rule_id, a.origin_component)}L${a.line}: ${esc(a.rule_id)}
             </button>`).join("")}
         </div>
       </div>` : "";
@@ -1503,7 +1620,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
             </details>`;
           parts.push(`
             <div class="inline-issue sev-border-${esc(a.severity)}">
-              <div><span class="sev sev-${esc(a.severity)}">${esc(a.severity)}</span> <strong>${esc(a.rule_id)}</strong> — ${esc(a.title)} <span style="color:#60a5fa;float:right;">Est.: ${esc(a.hours)}</span></div>
+              <div><span class="sev sev-${esc(a.severity)}">${esc(a.severity)}</span> ${domainTagHtml(a.rule_id, a.origin_component)}<strong>${esc(a.rule_id)}</strong> — ${esc(a.title)} <span style="color:#60a5fa;float:right;">Est.: ${esc(a.hours)}</span></div>
               <div style="color:var(--muted);margin-top:4px;">${esc(a.recommendation || a.message)}</div>
               ${whyHtml}
             </div>`);
@@ -1554,6 +1671,12 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
       }
     }
 
+    viewer.querySelectorAll("[data-file-dom]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        fileDomainFilter = btn.dataset.fileDom || "ALL";
+        renderFileCode(f, null);
+      });
+    });
     viewer.querySelectorAll("[data-jump-ln]").forEach(btn => {
       btn.addEventListener("click", () => {
         const ln = Number(btn.dataset.jumpLn);

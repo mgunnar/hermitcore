@@ -248,3 +248,67 @@ def test_phase2_pipeline_end_to_end_and_offline_html_node_check(tmp_path: Path) 
     )
     assert cli_proc.returncode == 0, cli_proc.stderr
     assert "SHA-256 verificado" in cli_proc.stdout
+
+
+def test_expanded_cpp_library_extractors_pc_fetchcontent_and_preset(tmp_path: Path) -> None:
+    """Verify Wave 2 expanded C/C++ library extractors (35+ libraries), pkg-config, FetchContent, and preset."""
+    from hermitcore.knowledge.references import get_reference_catalog_status
+    from tools.ref_sync.builder import CPP_CORE_OSV_PRESET
+
+    ref_st = get_reference_catalog_status()
+    assert ref_st["integrity_ok"] is True
+    assert ref_st["catalog_version"] == "1.1.0"
+    assert ref_st["references_total"] >= 70
+    assert len(CPP_CORE_OSV_PRESET) >= 30
+
+    ws = tmp_path / "rich_cpp_repo"
+    (ws / "third_party" / "libtorrent").mkdir(parents=True)
+    (ws / "third_party" / "mbedtls").mkdir(parents=True)
+    (ws / "third_party" / "zstd").mkdir(parents=True)
+    (ws / "third_party" / "nlohmann").mkdir(parents=True)
+    (ws / "third_party" / "fmt").mkdir(parents=True)
+    (ws / "third_party" / "protobuf").mkdir(parents=True)
+    (ws / "third_party" / "poco").mkdir(parents=True)
+    (ws / "third_party" / "codejock").mkdir(parents=True)
+    (ws / "pkgconfig").mkdir(parents=True)
+
+    (ws / "third_party" / "libtorrent" / "version.hpp").write_text(
+        '#define LIBTORRENT_VERSION "2.0.10.0"\n', encoding="utf-8"
+    )
+    (ws / "third_party" / "mbedtls" / "build_info.h").write_text(
+        '#define MBEDTLS_VERSION_STRING "3.6.0"\n', encoding="utf-8"
+    )
+    (ws / "third_party" / "zstd" / "zstd.h").write_text(
+        "#define ZSTD_VERSION_MAJOR 1\n#define ZSTD_VERSION_MINOR 5\n#define ZSTD_VERSION_RELEASE 6\n",
+        encoding="utf-8",
+    )
+    (ws / "third_party" / "nlohmann" / "json.hpp").write_text(
+        "#define NLOHMANN_JSON_VERSION_MAJOR 3\n#define NLOHMANN_JSON_VERSION_MINOR 11\n#define NLOHMANN_JSON_VERSION_PATCH 3\n",
+        encoding="utf-8",
+    )
+    (ws / "third_party" / "fmt" / "core.h").write_text("#define FMT_VERSION 100201\n", encoding="utf-8")
+    (ws / "third_party" / "protobuf" / "common.h").write_text("#define GOOGLE_PROTOBUF_VERSION 3021012\n", encoding="utf-8")
+    (ws / "third_party" / "poco" / "Version.h").write_text("#define POCO_VERSION 0x010D0300\n", encoding="utf-8")
+    (ws / "third_party" / "codejock" / "XTPVersion.h").write_text(
+        "#define _XTPLIB_VERSION_MAJOR 11\n#define _XTPLIB_VERSION_MINOR 1\n#define _XTPLIB_VERSION_REVISION 3\n",
+        encoding="utf-8",
+    )
+    (ws / "pkgconfig" / "nghttp2.pc").write_text("Name: libnghttp2\nVersion: 1.61.0\n", encoding="utf-8")
+    (ws / "CMakeLists.txt").write_text(
+        "FetchContent_Declare(spdlog GIT_REPOSITORY https://example.invalid/spdlog GIT_TAG v1.14.1)\n",
+        encoding="utf-8",
+    )
+
+    comps = extract_component_versions_from_workspace(ws, discovered_paths=list(ws.rglob("*")))
+    by_norm = {c.component_norm: c for c in comps}
+    assert by_norm["libtorrent"].version == "2.0.10.0" and by_norm["libtorrent"].evidence_status == "confirmed"
+    assert by_norm["mbedtls"].version == "3.6.0" and by_norm["mbedtls"].evidence_status == "confirmed"
+    assert by_norm["zstd"].version == "1.5.6" and by_norm["zstd"].evidence_status == "confirmed"
+    assert by_norm["nlohmann_json"].version == "3.11.3" and by_norm["nlohmann_json"].evidence_status == "confirmed"
+    assert by_norm["fmt"].version == "10.2.1" and by_norm["fmt"].evidence_status == "confirmed"
+    assert by_norm["protobuf"].version == "3.21.12" and by_norm["protobuf"].evidence_status == "confirmed"
+    assert by_norm["poco"].version == "1.13.3" and by_norm["poco"].evidence_status == "confirmed"
+    assert by_norm["codejock"].version == "11.1.3" and by_norm["codejock"].evidence_status == "confirmed"
+    assert by_norm["nghttp2"].version == "1.61.0" and by_norm["nghttp2"].source_kind == "pkg_config"
+    assert by_norm["spdlog"].version == "1.14.1" and by_norm["spdlog"].source_kind == "cmake_fetchcontent"
+

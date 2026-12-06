@@ -167,6 +167,61 @@
       "edition": "SEI CERT C (2016/2024)",
       "published_date": "2024-01-01",
       "official_locator": "wiki.sei.cmu.edu/confluence/display/c/PRE00-C"
+    },
+    {
+      "ref_id": "CERT-C:EXP34-C",
+      "source_id": "sei_cert",
+      "layer": "standard_guideline",
+      "code": "EXP34-C",
+      "title": "Do not dereference null pointers",
+      "summary": "Always validate pointers returned from allocators, lookup APIs, or dynamic_cast before dereferencing.",
+      "edition": "SEI CERT C (2016/2024)",
+      "published_date": "2024-01-01",
+      "official_locator": "wiki.sei.cmu.edu/confluence/display/c/EXP34-C"
+    },
+    {
+      "ref_id": "CERT-CPP:EXP53-CPP",
+      "source_id": "sei_cert",
+      "layer": "standard_guideline",
+      "code": "EXP53-CPP",
+      "title": "Do not read uninitialized memory",
+      "summary": "Initialize all member variables and stack objects explicitly to prevent undefined behavior and data leaks.",
+      "edition": "SEI CERT C++ (2016/2024)",
+      "published_date": "2024-01-01",
+      "official_locator": "wiki.sei.cmu.edu/confluence/display/cplusplus/EXP53-CPP"
+    },
+    {
+      "ref_id": "CERT-CPP:CON50-CPP",
+      "source_id": "sei_cert",
+      "layer": "standard_guideline",
+      "code": "CON50-CPP",
+      "title": "Do not destroy a mutex while it is locked",
+      "summary": "Destroying a locked mutex results in undefined behavior; coordinate thread shutdown before object teardown.",
+      "edition": "SEI CERT C++ (2016/2024)",
+      "published_date": "2024-01-01",
+      "official_locator": "wiki.sei.cmu.edu/confluence/display/cplusplus/CON50-CPP"
+    },
+    {
+      "ref_id": "CERT-CPP:DCL50-CPP",
+      "source_id": "sei_cert",
+      "layer": "standard_guideline",
+      "code": "DCL50-CPP",
+      "title": "Do not define a C-style variadic function",
+      "summary": "C-style ellipsis (...) bypasses C++ type safety; replace with variadic templates or std::format/fmt.",
+      "edition": "SEI CERT C++ (2016/2024)",
+      "published_date": "2024-01-01",
+      "official_locator": "wiki.sei.cmu.edu/confluence/display/cplusplus/DCL50-CPP"
+    },
+    {
+      "ref_id": "CERT-CPP:FIO50-CPP",
+      "source_id": "sei_cert",
+      "layer": "standard_guideline",
+      "code": "FIO50-CPP",
+      "title": "Do not alternately input and output from a file stream without an intervening positioning call",
+      "summary": "Interleaving reads and writes on std::fstream/FILE* without seek/flush causes undefined behavior.",
+      "edition": "SEI CERT C++ (2016/2024)",
+      "published_date": "2024-01-01",
+      "official_locator": "wiki.sei.cmu.edu/confluence/display/cplusplus/FIO50-CPP"
     }
   ]
 }

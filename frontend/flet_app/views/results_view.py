@@ -1450,6 +1450,21 @@ def build_results_view(
                             on_click=lambda _e, _fp=ev.path, _ln=(ev.line_start or 1): _jump_to_code(_fp, _ln),
                         )
                     )
+                ref_chips: list[ft.Control] = []
+                for ref in (f_item.references or [])[:6]:
+                    is_weak = ref.get("layer") == "weakness_taxonomy"
+                    r_col = "#F97316" if is_weak else p.accent_primary
+                    r_lbl = f"{ref.get('code', ref.get('ref_id', ''))} · {ref.get('edition', '')}".strip(" ·")
+                    ref_chips.append(
+                        ft.Container(
+                            bgcolor=p.bg_elevated,
+                            border=ft.Border.all(1, r_col),
+                            border_radius=999,
+                            padding=ft.Padding.symmetric(horizontal=8, vertical=2),
+                            tooltip=f"{ref.get('title', '')} ({ref.get('source_name', '')}, {ref.get('published_date', '')})",
+                            content=ft.Text(r_lbl, size=10, weight=ft.FontWeight.W_600, color=r_col),
+                        )
+                    )
                 cards.append(
                     surface_card(
                         f"{f_item.rule_id} — {f_item.title}",
@@ -1467,6 +1482,7 @@ def build_results_view(
                             controls=[
                                 ft.Text(f_item.description, size=12, color=p.text_muted),
                                 ft.Text(f"Recomendação: {f_item.recommendation}", size=12, color=p.accent_success),
+                                *([ft.Row(wrap=True, spacing=6, controls=ref_chips)] if ref_chips else []),
                                 *(
                                     [ft.Row(wrap=True, spacing=8, controls=ev_buttons)]
                                     if ev_buttons

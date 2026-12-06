@@ -8,6 +8,7 @@ from pathlib import Path
 
 from hermitcore.analyzers.effort import resolve_effort_profile
 from hermitcore.knowledge import (
+    ALL_KNOWLEDGE_MANIFEST_FILES,
     KNOWLEDGE_MANIFEST,
     list_knowledge_domains,
     load_combined_knowledge_base,
@@ -41,9 +42,9 @@ def test_all_json_files_are_centralized_and_declared_in_static_manifests() -> No
     )
 
     disk_kb_files = sorted(p.relative_to(kb_dir).as_posix() for p in kb_dir.rglob("*.json"))
-    assert set(disk_kb_files) == set(KNOWLEDGE_MANIFEST.values()), (
-        f"Mismatch between disk KBs and KNOWLEDGE_MANIFEST: "
-        f"unlisted={set(disk_kb_files) - set(KNOWLEDGE_MANIFEST.values())}"
+    assert set(disk_kb_files) == set(ALL_KNOWLEDGE_MANIFEST_FILES), (
+        f"Mismatch between disk KBs and ALL_KNOWLEDGE_MANIFEST_FILES: "
+        f"unlisted={set(disk_kb_files) - set(ALL_KNOWLEDGE_MANIFEST_FILES)}"
     )
 
     # Zero stray JSONs left in languages/, plugins/, platform/, or analyzers/

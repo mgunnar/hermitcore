@@ -23,9 +23,11 @@ from hermitcore.history import (
     format_audit_timestamp,
     list_audit_runs,
 )
+from hermitcore.knowledge.references import get_reference_catalog_status
 from hermitcore.models.finding import VALID_SEVERITIES
 from hermitcore.reporting.report_model import build_canonical_report_model_from_inventory
 from hermitcore.reporting.stack_summary import summarize_detected_stack
+from hermitcore.rules import get_rule_references
 from hermitcore.rules.explanations import get_rule_explanation
 from hermitcore.util.encoding import read_text_safely
 from hermitcore.util.safe_paths import atomic_write_text
@@ -205,6 +207,7 @@ def _collect_html_payload(audit_dir: Path) -> dict[str, Any]:
                 "hours_min": round(h_min, 1),
                 "hours_max": round(h_max, 1),
                 "hours_label": eff_label,
+                "references": get_rule_references(str(rf.get("rule_id", ""))),
                 "evidence": evidences_out,
             }
         )
@@ -461,6 +464,7 @@ def _collect_html_payload(audit_dir: Path) -> dict[str, Any]:
             "partial_audit": bool(cov.get("partial_audit", False)),
             "migration_profile": dict(meta.get("migration_profile", {}) or {}),
             "detected_stack": canonical.detected_stack,
+            "reference_catalog": get_reference_catalog_status(),
             "solutions_count": len(inv.get("solutions", []) or []),
             "projects_count": len(inv.get("projects", []) or []),
             "files_analyzed": int(cov.get("files_analyzed", 0) or 0),
@@ -891,6 +895,18 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
       return `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" style="vertical-align:middle;flex-shrink:0;" aria-label="God Class"><polygon points="12,2 21,7 21,17 12,22 3,17 3,7" fill="#a855f7"/><path d="M12 22V12M21 7l-9 5-9-5" stroke="#ffffff" stroke-width="1.6" fill="none"/></svg>`;
     }
     return `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" style="vertical-align:middle;flex-shrink:0;"><circle cx="12" cy="12" r="9" fill="#64748b"/></svg>`;
+  }
+
+  function refPillsHtml(refs) {
+    if (!Array.isArray(refs) || !refs.length) return "";
+    return `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;">` + refs.map(r => {
+      const isWeak = r.layer === "weakness_taxonomy";
+      const bg = isWeak ? "#7c2d1244" : "#1e3a8a44";
+      const bd = isWeak ? "#f97316" : "#3b82f6";
+      const fg = isWeak ? "#fdba74" : "#93c5fd";
+      const tag = isWeak ? "Fraqueza" : "Norma/Guideline";
+      return `<span title="${esc(r.title + " — " + r.summary + " (" + r.edition + ", " + r.published_date + ")")}" style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:11px;background:${bg};border:1px solid ${bd};color:${fg};"><strong>${esc(r.code)}</strong> <span style="opacity:0.85;">(${esc(tag)} &middot; ${esc(r.edition)})</span></span>`;
+    }).join("") + `</div>`;
   }
 
   function statusIconSvg(code, size) {
@@ -1354,7 +1370,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
       <div style="color:var(--muted);font-size:12px;margin-bottom:12px;">
         Origem: <strong>${esc(it.origin_component)}</strong> | Confiança: ${esc(it.confidence)} | Status: ${esc(it.status)} | Estimativa: <strong style="color:#60a5fa">${esc(it.hours_label)}</strong>
       </div>
-      <div class="card"><h3>Descrição &amp; Impacto</h3><p style="margin:0 0 8px 0">${esc(it.description)}</p><p style="margin:0;color:var(--muted)">${esc(it.impact)}</p></div>
+      <div class="card"><h3>Descrição &amp; Impacto</h3><p style="margin:0 0 8px 0">${esc(it.description)}</p><p style="margin:0;color:var(--muted)">${esc(it.impact)}</p>${refPillsHtml(it.references)}</div>
       <div class="card"><h3>Como Corrigir (Recomendação)</h3><p style="margin:0;color:#6ee7b7">${esc(it.recommendation || "Revisão humana recomendada.")}</p></div>
       <h3 style="margin:12px 0 4px 0;font-size:14px;">Arquivos &amp; Evidências (${it.evidence.length})</h3>
       ${evHtml || '<p style="color:var(--muted)">Sem evidência de arquivo associada.</p>'}
@@ -1658,8 +1674,9 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
                 <span class="pill" style="margin-left:auto;color:#93c5fd;">${it.evidence.length} ocorr. &bull; ${esc(it.hours_label)}</span>
               </div>
               <p style="margin:8px 0 6px 0;color:var(--muted);font-size:12.5px;">${esc(it.description)}</p>
-              <p style="margin:0 0 8px 0;color:#6ee7b7;font-size:12.5px;"><strong>Recomenda&ccedil;&atilde;o:</strong> ${esc(it.recommendation)}</p>
-              ${evBtns ? `<div style="margin-top:6px;">${evBtns}</div>` : ""}
+              <p style="margin:0 0 6px 0;color:#6ee7b7;font-size:12.5px;"><strong>Recomenda&ccedil;&atilde;o:</strong> ${esc(it.recommendation)}</p>
+              ${refPillsHtml(it.references)}
+              ${evBtns ? `<div style="margin-top:8px;">${evBtns}</div>` : ""}
             </div>`;
         }).join("")
       : `<div class="card" style="border-color:#10b981;color:#6ee7b7;display:flex;align-items:center;gap:10px;">${statusIconSvg("ready", 22)}<span>${esc(emptyMsg)}</span></div>`;

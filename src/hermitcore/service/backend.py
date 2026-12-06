@@ -50,7 +50,7 @@ from hermitcore.reporting.pdf_report import (
     export_pdfs_for_audit_dir,
     is_pdf_backend_available,
 )
-from hermitcore.rules import load_catalog
+from hermitcore.rules import get_rule_references, load_catalog
 from hermitcore.rules.explanations import get_rule_explanation
 from hermitcore.service.contracts import (
     AffectedFileSummaryDTO,
@@ -460,6 +460,7 @@ class AuditBackendService:
                     estimated_hours_max=round(h_max, 1),
                     hours_friendly=format_hours_friendly(h_min, h_max, include_days=False),
                     effort_summary=eff_summary,
+                    references=get_rule_references(str(rf.get("rule_id", ""))),
                 )
             )
 

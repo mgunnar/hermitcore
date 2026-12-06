@@ -109,6 +109,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Anonymize root/external path prefixes in human-readable Markdown and PDF reports.",
     )
     scan_p.add_argument(
+        "--baseline",
+        type=Path,
+        default=None,
+        help="Optional baseline_snapshot.json file to suppress previously accepted findings transparently.",
+    )
+    scan_p.add_argument(
         "--pdf",
         action="store_true",
         default=False,
@@ -473,6 +479,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 cfg.inspect_binaries = False
             if args.anonymize_paths:
                 cfg.anonymize_paths = True
+            if args.baseline is not None:
+                cfg.baseline_path = str(args.baseline.resolve(strict=False))
             if args.pdf:
                 cfg.generate_pdf = True
             if args.pdf_mode is not None:

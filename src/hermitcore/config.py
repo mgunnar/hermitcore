@@ -147,6 +147,7 @@ class AuditConfig:
     hash_binaries: bool = False
     inspect_binaries: bool = True
     anonymize_paths: bool = False
+    baseline_path: str = ""
     generate_pdf: bool = False
     pdf_mode: str = "all"
     pdf_view: str = "full"

@@ -115,6 +115,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Optional baseline_snapshot.json file to suppress previously accepted findings transparently.",
     )
     scan_p.add_argument(
+        "--vuln-db-dir",
+        type=Path,
+        default=None,
+        help="Optional directory containing offline SHA-256 verified `vuln_intel.sqlite` + `manifest.json`.",
+    )
+    scan_p.add_argument(
         "--pdf",
         action="store_true",
         default=False,
@@ -481,6 +487,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 cfg.anonymize_paths = True
             if args.baseline is not None:
                 cfg.baseline_path = str(args.baseline.resolve(strict=False))
+            if getattr(args, "vuln_db_dir", None) is not None:
+                cfg.vuln_db_dir = str(args.vuln_db_dir.resolve(strict=False))
             if args.pdf:
                 cfg.generate_pdf = True
             if args.pdf_mode is not None:

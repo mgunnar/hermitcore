@@ -814,6 +814,60 @@ def _render_risk_assessment(result: AuditResult, root: Path, anon: bool) -> str:
             )
     else:
         lines.append("Nenhum finding registrado nesta auditoria.")
+
+    vuln_sec = next((s for s in result.component_sections if s.component_id == "core.vuln_intel" and s.detected), None)
+    if vuln_sec is not None:
+        vm = vuln_sec.metrics or {}
+        vmatches = vm.get("matched_vulnerabilities") or []
+        vunconf = vm.get("unconfirmed_components") or []
+        lines.extend(
+            [
+                "",
+                "## 4. Inteligência de Vulnerabilidades Publicadas (OSV / CISA KEV / CVSS)",
+                "",
+                f"> **Separação Ontológica (`published_vulnerability`):** separada de normas ISO/CERT e categorias MITRE CWE. {vuln_sec.summary}",
+                "",
+            ]
+        )
+        for fact in vuln_sec.observed_facts:
+            lines.append(f"- {fact}")
+        if vmatches:
+            lines.extend(
+                [
+                    "",
+                    "| CVE / OSV | Componente | Versão Confirmada | CVSS | CISA KEV | Faixa / Correção | Evidência |",
+                    "|---|---|---|---|---|---|---|",
+                ]
+            )
+            for m_item in vmatches[:40]:
+                cid = m_item.get("cve_id") or m_item.get("vuln_id") or "-"
+                cvss = (
+                    f"{m_item.get('cvss_score')} ({m_item.get('severity', '')})"
+                    if m_item.get("cvss_score") is not None
+                    else str(m_item.get("severity") or "-")
+                )
+                kev = f"SIM ({m_item.get('kev_date_added', '')})" if m_item.get("in_cisa_kev") else "Não"
+                fix = m_item.get("fixed_version") or m_item.get("affected_range_label") or "-"
+                ev_loc = f"`{m_item.get('evidence_file', '')}:{m_item.get('evidence_line', 0)}`"
+                lines.append(
+                    f"| `{cid}` | {m_item.get('component', '')} | `{m_item.get('detected_version', '')}` | {cvss} | {kev} | `{fix}` | {ev_loc} |"
+                )
+            lines.extend(
+                [
+                    "",
+                    "> **Ressalva:** Correspondência baseada na versão declarada no código/manifesto; confirmar se há backport ou patch de segurança aplicado pelo vendor/distribuição.",
+                ]
+            )
+        if vunconf:
+            lines.extend(
+                [
+                    "",
+                    "### Evidence Gate — Componentes sem Versão Exata Confirmada (Nenhuma CVE Declarada)",
+                    "",
+                ]
+            )
+            for u in vunconf[:20]:
+                lines.append(f"- `{u.get('component', '')}` (`{u.get('evidence_status', '')}`): {u.get('reason', '')}")
     return "\n".join(lines) + "\n"
 
 

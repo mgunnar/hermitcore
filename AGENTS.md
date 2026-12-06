@@ -9,7 +9,7 @@
 ---
 
 ## 1. Identidade e Ambiente
-- **Projeto:** `hermitcore` (v0.7.0), workspace atual em `C:\dev\hermitcore\hermitcore`.
+- **Projeto:** `hermitcore` (v0.8.0), workspace atual em `C:\dev\hermitcore\hermitcore`.
 - **Interpretador:** Python `3.11+` (`py -3.11` no Windows).
 - **Núcleo (`src/hermitcore/`):** **zero** dependências externas obrigatórias (`dependencies = []`, 100% stdlib).
 - **Opcionais:** `fpdf2==2.8.2` (PDF offline em `wheelhouse/pdf/`), `flet==1.1.4` (GUI isolada em `frontend/flet_app/`), `pytest>=8.0`.

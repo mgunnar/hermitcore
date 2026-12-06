@@ -1495,6 +1495,73 @@ def build_results_view(
         else:
             cards.append(info_banner(empty_txt, "success"))
 
+        if sec_id == "core.security_cwe":
+            vsec = sec_by_cid.get("core.vuln_intel")
+            if vsec and isinstance(vsec.metrics, dict):
+                vm = vsec.metrics
+                vdb = vm.get("db_status") or {}
+                vmatches = vm.get("matched_vulnerabilities") or []
+                vconf = vm.get("confirmed_components") or []
+                vunconf = vm.get("unconfirmed_components") or []
+                db_label = (
+                    f"vuln_intel.sqlite v{vdb.get('bundle_version', '1.0')} · Snapshot {vdb.get('fetched_at', 'n/d')} · SHA-256 OK"
+                    if vdb.get("available") and vdb.get("integrity_ok")
+                    else (
+                        "vuln_intel.sqlite REJEITADO (SHA-256 inválido)"
+                        if vdb.get("available")
+                        else "Base offline vuln_intel.sqlite não provisionada (gere via tools.ref_sync)"
+                    )
+                )
+                v_body: list[ft.Control] = [
+                    ft.Text(
+                        f"Ontologia: published_vulnerability (separada de categorias CWE)  •  "
+                        f"Confirmados: {len(vconf)}  •  Sob Evidence Gate: {len(vunconf)}  •  {db_label}",
+                        size=11,
+                        color=p.text_muted,
+                    )
+                ]
+                if vmatches:
+                    v_rows = [
+                        [
+                            str(m_item.get("cve_id") or m_item.get("vuln_id") or "-"),
+                            f"{m_item.get('component', '')} {m_item.get('detected_version', '')}",
+                            f"{m_item.get('cvss_score', '-')} ({m_item.get('severity', '')})",
+                            f"SIM ({m_item.get('kev_date_added', '')})" if m_item.get("in_cisa_kev") else "Não",
+                            str(m_item.get("fixed_version") or m_item.get("affected_range_label") or "-"),
+                        ]
+                        for m_item in vmatches[:30]
+                    ]
+                    v_body.append(
+                        styled_data_table(
+                            ["CVE / OSV", "Componente", "CVSS", "CISA KEV", "Correção / Faixa"],
+                            v_rows,
+                        )
+                    )
+                elif vdb.get("available") and vdb.get("integrity_ok"):
+                    v_body.append(
+                        ft.Text(
+                            "Nenhuma vulnerabilidade publicada correspondente aos componentes com versão exata confirmada.",
+                            size=12,
+                            color=p.accent_success,
+                        )
+                    )
+                if vunconf:
+                    v_body.append(
+                        ft.Text(
+                            "Evidence Gate (sem versão exata confirmada — CVE não declarada): "
+                            + ", ".join(f"{u.get('component', '')} [{u.get('evidence_status', '')}]" for u in vunconf[:10]),
+                            size=11,
+                            color=p.text_muted,
+                        )
+                    )
+                cards.append(
+                    surface_card(
+                        "Vulnerabilidades Publicadas em Componentes (OSV / CISA KEV / CVSS)",
+                        subtitle=vsec.summary,
+                        content=ft.Column(spacing=8, controls=v_body),
+                    )
+                )
+
         return ft.Column(scroll=ft.ScrollMode.ALWAYS, expand=True, spacing=12, controls=cards)
 
     quality_findings = [

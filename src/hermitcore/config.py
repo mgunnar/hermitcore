@@ -148,6 +148,7 @@ class AuditConfig:
     inspect_binaries: bool = True
     anonymize_paths: bool = False
     baseline_path: str = ""
+    vuln_db_dir: str = ""
     generate_pdf: bool = False
     pdf_mode: str = "all"
     pdf_view: str = "full"
@@ -441,6 +442,8 @@ def load_config(config_path: Path | None = None) -> AuditConfig:
 
     if "excluded_dirs" in data:
         cfg.excluded_dirs = [str(x) for x in data["excluded_dirs"]]
+    if "vuln_db_dir" in data:
+        cfg.vuln_db_dir = str(data["vuln_db_dir"] or "").strip()
     if "excluded_globs" in data:
         cfg.excluded_globs = [str(x) for x in data["excluded_globs"]]
     if "include_roots" in data:

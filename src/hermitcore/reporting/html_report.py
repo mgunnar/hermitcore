@@ -972,7 +972,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
 
   const qualityIssues = DATA.issues.filter(it => String(it.rule_id || "").startsWith("QUAL-") || it.origin_component === "core.code_quality");
   const securityIssues = DATA.issues.filter(it => String(it.rule_id || "").startsWith("SEC-") || it.origin_component === "core.security_cwe");
-  const otherSections = DATA.sections.filter(s => s.component_id !== "core.code_quality" && s.component_id !== "core.security_cwe");
+  const otherSections = DATA.sections.filter(s => s.component_id !== "core.code_quality" && s.component_id !== "core.security_cwe" && s.component_id !== "core.vuln_intel");
 
   document.getElementById("cnt-issues").textContent = DATA.issues.length;
   document.getElementById("cnt-files").textContent = DATA.files.length;
@@ -1681,6 +1681,59 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         }).join("")
       : `<div class="card" style="border-color:#10b981;color:#6ee7b7;display:flex;align-items:center;gap:10px;">${statusIconSvg("ready", 22)}<span>${esc(emptyMsg)}</span></div>`;
 
+    let vulnIntelHtml = "";
+    if (secId === "core.security_cwe") {
+      const vsec = DATA.sections.find(s => s.component_id === "core.vuln_intel") || null;
+      if (vsec && vsec.metrics) {
+        const vm = vsec.metrics;
+        const db = vm.db_status || {};
+        const matches = vm.matched_vulnerabilities || [];
+        const conf = vm.confirmed_components || [];
+        const unconf = vm.unconfirmed_components || [];
+        const dbBadge = db.available
+          ? (db.integrity_ok
+              ? `<span class="pill" style="border-color:#10b981;color:#34d399;">vuln_intel.sqlite v${esc(db.bundle_version || "1.0")} &bull; Snapshot ${esc(db.fetched_at || "n/d")} &bull; SHA-256 OK</span>`
+              : `<span class="pill" style="border-color:#ef4444;color:#fca5a5;">vuln_intel.sqlite REJEITADO (SHA-256 inv\u00e1lido)</span>`)
+          : `<span class="pill" style="border-color:#64748b;color:#cbd5e1;">Base offline vuln_intel.sqlite n\u00e3o provisionada</span>`;
+
+        const matchRows = matches.map(v => {
+          const kevTag = v.in_cisa_kev
+            ? `<span class="pill" style="border-color:#ef4444;background:#7f1d1d66;color:#fca5a5;font-weight:700;">CISA KEV (${esc(v.kev_date_added || "ativo")})</span>`
+            : `<span class="pill" style="color:var(--muted);">Fora do KEV</span>`;
+          const cvssTxt = (v.cvss_score !== null && v.cvss_score !== undefined)
+            ? `CVSS ${esc(v.cvss_version || "3.1")}: <strong>${esc(v.cvss_score)}</strong>`
+            : esc(v.severity || "Medium");
+          return `<tr>
+            <td><strong>${esc(v.cve_id || v.vuln_id)}</strong><div style="font-size:11px;color:var(--muted);">${esc(v.vuln_id)} (${esc(v.source || "OSV")})</div></td>
+            <td><strong>${esc(v.component)}</strong> <code>${esc(v.detected_version)}</code><div style="font-size:11px;color:var(--muted);">${esc(v.evidence_file)}${v.evidence_line ? ":" + v.evidence_line : ""}</div></td>
+            <td>${cvssTxt}<div style="font-size:10px;color:var(--muted);">${esc(v.cvss_vector || "")}</div></td>
+            <td>${kevTag}</td>
+            <td>${esc(v.affected_range_label || "-")}${v.fixed_version ? `<div style="color:#6ee7b7;font-size:11px;">Corrigido em: ${esc(v.fixed_version)}</div>` : ""}</td>
+            <td>${esc(v.summary || "-")}<div style="font-size:10.5px;color:#fbbf24;margin-top:3px;">${esc(v.caveat || "")}</div></td>
+          </tr>`;
+        }).join("");
+
+        const unconfHtml = unconf.length
+          ? `<div style="margin-top:10px;font-size:12px;color:var(--muted);"><strong>Evidence Gate (${unconf.length} componente(s) sem vers\u00e3o exata confirmada &mdash; nenhuma CVE declarada):</strong> ${unconf.slice(0, 12).map(u => `<code>${esc(u.component)}</code> (${esc(u.evidence_status)})`).join(", ")}</div>`
+          : "";
+
+        vulnIntelHtml = `
+          <div class="card" style="border-color:${matches.length ? "#ef4444" : "var(--border)"};margin-top:14px;">
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:space-between;">
+              <div>
+                <h3 style="margin:0;">Vulnerabilidades Publicadas em Componentes (OSV / CISA KEV / CVSS)</h3>
+                <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">Ontologia <code>published_vulnerability</code> (separada de categorias MITRE CWE). Apenas componentes com vers\u00e3o exata confirmada (${conf.length}) s\u00e3o consultados.</div>
+              </div>
+              ${dbBadge}
+            </div>
+            ${matches.length
+              ? `<table><thead><tr><th>CVE / OSV</th><th>Componente &amp; Evid\u00eancia</th><th>FIRST CVSS</th><th>CISA KEV</th><th>Faixa Afetada</th><th>Resumo &amp; Ressalva</th></tr></thead><tbody>${matchRows}</tbody></table>`
+              : `<div style="margin-top:10px;font-size:12.5px;color:${db.available && db.integrity_ok ? "#6ee7b7" : "var(--muted)"};">${db.available && db.integrity_ok ? "Nenhuma vulnerabilidade publicada correspondente aos componentes com vers\u00e3o confirmada." : "Para habilitar consulta offline de CVEs/KEV: gere o pacote via <code>py -3.11 -m tools.ref_sync build -o ~/.hermitcore/vuln_intel</code>."}</div>`}
+            ${unconfHtml}
+          </div>`;
+      }
+    }
+
     el.innerHTML = `
       <div class="card">
         <h2 style="margin:0 0 4px 0;font-size:17px;">${esc(headerTitle)}</h2>
@@ -1690,6 +1743,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
       ${tblsHtml}
       <h3 style="margin:8px 0 10px 0;font-size:14px;">Apontamentos Detectados (${domainIssues.length})</h3>
       ${issueCardsHtml}
+      ${vulnIntelHtml}
     `;
 
     el.querySelectorAll("[data-jump-file]").forEach(btn => {

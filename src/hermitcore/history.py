@@ -659,6 +659,7 @@ def run_environment_diagnostics() -> dict[str, str]:
     """Passive, offline diagnostics for the tool environment (no network, no process execution)."""
     from hermitcore.ast_engine import is_tree_sitter_available
     from hermitcore.knowledge.references import get_reference_catalog_status
+    from hermitcore.knowledge.vuln_intel import inspect_vuln_db_status
     from hermitcore.reporting.pdf_report import is_pdf_backend_available
     from hermitcore.util.environment import detect_local_toolchains_passively
 
@@ -669,6 +670,16 @@ def run_environment_diagnostics() -> dict[str, str]:
         f"{ref_st['weakness_taxonomy_count']} CWE) · "
         f"{'SHA-256 OK' if ref_st['integrity_ok'] else 'SHA-256 ERRO'}"
     )
+    vdb_st = inspect_vuln_db_status()
+    if vdb_st.available and vdb_st.integrity_ok:
+        vdb_summary = (
+            f"v{vdb_st.bundle_version} ({vdb_st.fetched_at or 'n/d'}) · "
+            f"{vdb_st.vulnerabilities_count} OSV ({vdb_st.kev_enriched_count} CISA KEV) · SHA-256 OK"
+        )
+    elif vdb_st.available:
+        vdb_summary = f"ERRO DE INTEGRIDADE SHA-256 ({vdb_st.bundle_dir})"
+    else:
+        vdb_summary = "não configurado (gere com: py -3.11 -m tools.ref_sync build -o ~/.hermitcore/vuln_intel)"
     diag: dict[str, str] = {
         "tool_version": __version__,
         "python_version": sys.version.split()[0],
@@ -677,6 +688,7 @@ def run_environment_diagnostics() -> dict[str, str]:
         "pdf_backend_fpdf2": "available" if is_pdf_backend_available() else "missing (install from wheelhouse/pdf)",
         "ast_engine_tree_sitter": "available" if is_tree_sitter_available() else "missing (stdlib fallback active)",
         "reference_intel_catalog": ref_summary,
+        "vuln_intel_db": vdb_summary,
         "preferences_file": str(preferences_path()),
     }
     for k, v in detect_local_toolchains_passively().items():

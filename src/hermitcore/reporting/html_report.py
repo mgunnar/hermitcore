@@ -829,6 +829,11 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
       .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
 
+  function sevBadge(s) {
+    const label = esc(s || "Informational");
+    return `<span class="sev sev-${label}">${label}</span>`;
+  }
+
   function fmtHours(lo, hi) {
     if (!hi || hi <= 0) return "A definir";
     const rLo = Math.round(lo);
@@ -1173,7 +1178,12 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
       });
     });
   }
-  renderOverviewPanel();
+  try {
+    renderOverviewPanel();
+  } catch (err) {
+    const ov = document.getElementById("panel-overview");
+    if (ov) ov.innerHTML = `<div class="card" style="border-color:#ef4444;color:#fca5a5;"><strong>Erro ao renderizar resumo:</strong> ${esc(err && err.message ? err.message : String(err))}</div>`;
+  }
 
   // Tab switching
   function switchTab(tabId) {

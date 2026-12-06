@@ -3,6 +3,9 @@
 Todas as mudanças relevantes deste projeto seguem [Semantic Versioning](https://semver.org/) com tags anotadas no Git (`vX.Y.Z`) sobre a branch `main` para rastreabilidade e rollback imediato.
 
 ## [Unreleased] — `develop`
+- Em andamento: Onda 4 (Companion Sandbox Verifier externo em `tools/verifier/` com cópia isolada descartável, aplicação de `.diff`, compilação/sanitizers ASan/UBSan e verificação A/B antes vs depois).
+
+## [0.3.0] — 2026-12-06 (`tag: v0.3.0`)
 - **Onda 3 (Qualidade de Código AST + Segurança CWE + Supressões Inline/Baseline + Patches `.diff` Read-Only):**
   - **Code Quality via AST** (`analyzers/code_quality.py` + `rules/core/code_quality.json`): complexidade ciclomática McCabe (`QUAL-HIGH-CYCLOMATIC-COMPLEXITY`), profundidade de aninhamento (`QUAL-DEEP-NESTING-DEPTH`), funções longas (`QUAL-OVERSIZED-FUNCTION`) e classes monolíticas (`QUAL-GOD-CLASS-SURFACE`), com métricas extraídas em ambos os backends (`tree-sitter` e `stdlib_fallback`).
   - **Segurança Estática Offline (CWE)** (`analyzers/security_cwe.py` + `rules/core/security_cwe.json`): `SEC-CWE120-UNBOUNDED-COPY`, `SEC-CWE134-FORMAT-STRING`, `SEC-CWE78-COMMAND-INJECTION`, `SEC-CWE416-USE-AFTER-FREE-PATTERN` (análise intra-função de use-after-free/double-free), `SEC-CWE190-ALLOC-INTEGER-OVERFLOW` e `SEC-CWE327-WEAK-CRYPTO-OR-PRNG`.

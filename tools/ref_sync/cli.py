@@ -7,7 +7,7 @@ import json
 import sys
 from pathlib import Path
 
-from tools.ref_sync.builder import build_vuln_intel_bundle, verify_vuln_intel_bundle
+from tools.ref_sync.builder import CPP_CORE_OSV_PRESET, build_vuln_intel_bundle, verify_vuln_intel_bundle
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -34,6 +34,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=[],
         help="Consulta OSV API para pacote `ecossistema:pacote` ou `pacote` (ex.: OSS-Fuzz:openssl, repetível).",
     )
+    bp.add_argument(
+        "--preset",
+        choices=("cpp-core",),
+        default=None,
+        help="Adiciona lista curada de 32 pacotes C/C++ (zlib, openssl, libtorrent, qt, boost, curl, sqlite3, etc.) ao --fetch-osv.",
+    )
     bp.add_argument("--bundle-version", default="1.0.0", help="Versão SemVer do pacote gerado.")
     bp.add_argument("--fetched-at", default=None, help="Data ISO YYYY-MM-DD de referência do snapshot.")
     bp.add_argument("--json", dest="as_json", action="store_true", default=False)
@@ -51,6 +57,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "build":
         osv_pkgs: list[tuple[str, str]] = []
+        if args.preset == "cpp-core":
+            osv_pkgs.extend(CPP_CORE_OSV_PRESET)
         for raw in args.fetch_osv or []:
             if ":" in raw:
                 eco, pkg = raw.split(":", 1)

@@ -233,6 +233,61 @@
       "edition": "C++ Core Guidelines (2025)",
       "published_date": "2025-01-01",
       "official_locator": "isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#r1-manage-resources-automatically-using-resource-handles-and-raii-resource-acquisition-is-initialization"
+    },
+    {
+      "ref_id": "CPP-CG:CP.20",
+      "source_id": "cpp_core_guidelines",
+      "layer": "standard_guideline",
+      "code": "CP.20 / CP.44",
+      "title": "Use RAII locks (std::scoped_lock / std::unique_lock), never plain lock()/unlock()",
+      "summary": "Prevents deadlocks on exception paths and ensures deterministic mutex release across modern C++ threads.",
+      "edition": "C++ Core Guidelines (2025)",
+      "published_date": "2025-01-01",
+      "official_locator": "isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#cp20-use-raii-never-plain-lockunlock"
+    },
+    {
+      "ref_id": "CPP-CG:I.2",
+      "source_id": "cpp_core_guidelines",
+      "layer": "standard_guideline",
+      "code": "I.2 / I.11",
+      "title": "Avoid non-const global variables and never transfer ownership by a raw pointer (T*)",
+      "summary": "Eliminates static initialization order fiasco across DLL/TU boundaries and clarifies object lifetime.",
+      "edition": "C++ Core Guidelines (2025)",
+      "published_date": "2025-01-01",
+      "official_locator": "isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#i2-avoid-non-const-global-variables"
+    },
+    {
+      "ref_id": "CPP-CG:SL.str.1",
+      "source_id": "cpp_core_guidelines",
+      "layer": "standard_guideline",
+      "code": "SL.str.1 / SL.str.2",
+      "title": "Use std::string to own character sequences and std::string_view for non-owning views",
+      "summary": "Replaces fragile C-style char* buffers and framework-locked string types across modern C++17/C++20 APIs.",
+      "edition": "C++ Core Guidelines (2025)",
+      "published_date": "2025-01-01",
+      "official_locator": "isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#slstr1-use-stdstring-to-own-character-sequences"
+    },
+    {
+      "ref_id": "CPP-CG:F.16",
+      "source_id": "cpp_core_guidelines",
+      "layer": "standard_guideline",
+      "code": "F.16 / F.20",
+      "title": "Pass cheap types by value, others by const&, and prefer return values over out-parameters",
+      "summary": "Improves clarity, move semantics, and ABI ergonomics when refactoring legacy C++98/MFC/Qt signatures.",
+      "edition": "C++ Core Guidelines (2025)",
+      "published_date": "2025-01-01",
+      "official_locator": "isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#f16-for-in-parameters-pass-cheaply-copied-types-by-value-and-others-by-reference-to-const"
+    },
+    {
+      "ref_id": "CPP-CG:T.1",
+      "source_id": "cpp_core_guidelines",
+      "layer": "standard_guideline",
+      "code": "T.1 / T.10",
+      "title": "Use templates to raise abstraction level and specify C++20 concepts for template arguments",
+      "summary": "Replaces legacy SFINAE/Boost type-trait macros with clearer C++20 concepts and constrained interfaces.",
+      "edition": "C++ Core Guidelines (2025)",
+      "published_date": "2025-01-01",
+      "official_locator": "isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#t10-specify-concepts-for-all-template-arguments"
     }
   ]
 }

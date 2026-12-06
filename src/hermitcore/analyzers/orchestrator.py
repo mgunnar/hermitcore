@@ -10,6 +10,7 @@ from hermitcore.analyzers.abi_dependencies import run_abi_and_dependencies_analy
 from hermitcore.analyzers.ast_declarations import run_ast_declarations_analysis
 from hermitcore.analyzers.code_quality import run_code_quality_analysis
 from hermitcore.analyzers.compiler_compat import run_compiler_compatibility_analysis
+from hermitcore.analyzers.component_versions import run_component_version_and_vuln_intel_analysis
 from hermitcore.analyzers.include_preprocessor import run_include_and_preprocessor_analysis
 from hermitcore.analyzers.risk_readiness import compute_compile_risk_and_readiness
 from hermitcore.analyzers.security_cwe import run_security_cwe_analysis
@@ -193,6 +194,10 @@ def run_analyzers_stage(
         LEGACY_MSVC_RUNTIMES
     )
     catalog_other_third_party_deps(context, STANDARD_WINDOWS_SDK_LIBS, legacy_rtimes)
+
+    # 6b. Phase 2 Reference Intelligence: Strict component version extraction + offline SHA-256 SQLite vuln matching
+    _prog("vuln_intel", "Extraindo versões confirmadas e consultando base offline de vulnerabilidades...", 0.80)
+    run_component_version_and_vuln_intel_analysis(context, consolidator)
 
     # 7. Final deterministic ordering and stable ID assignment
     _prog("consolidate", "Consolidando findings, supressões e estimativas...", 0.82)

@@ -14,7 +14,7 @@ from hermitcore.analyzers.risk_readiness import extract_upgrade_verdict_from_res
 from hermitcore.config import AuditConfig
 from hermitcore.pipeline import run_audit_pipeline
 from hermitcore.util.safe_paths import anonymize_path_str, validate_output_outside_roots
-from tools.verifier.compiler_runner import run_compiler_phase, run_sandbox_command
+from tools.verifier.compiler_runner import run_clang_tidy_phase, run_compiler_phase, run_sandbox_command
 from tools.verifier.models import StaticReauditDelta, VerificationConfig, VerificationReport
 from tools.verifier.patch_applier import apply_unified_diff_to_directory
 from tools.verifier.sandbox import create_isolated_sandbox_copy, snapshot_tree_hashes, verify_root_untouched
@@ -93,6 +93,22 @@ def _render_markdown_report(report: VerificationReport) -> str:
             )
         lines.append("")
 
+    if report.clang_tidy_before or report.clang_tidy_after:
+        lines.extend(["## 3b. Análise Semântica `clang-tidy` (Sandbox)", ""])
+        for label, ct in (("Antes do Patch", report.clang_tidy_before), ("Depois do Patch", report.clang_tidy_after)):
+            if ct is None:
+                continue
+            lines.append(
+                f"- **{label}:** status=`{ct.status}`, arquivos={ct.files_checked}, "
+                f"diagnósticos={ct.diagnostics_count} (erros={ct.errors_count}, warnings={ct.warnings_count}), "
+                f"checks=`{ct.checks}`"
+            )
+            for diag in ct.diagnostics_sample[:10]:
+                lines.append(
+                    f"  - `{diag.file}:{diag.line}:{diag.column}` [{diag.severity}] `{diag.check_name or 'clang-tidy'}` — {diag.message}"
+                )
+        lines.append("")
+
     if report.test_before or report.test_after:
         lines.extend(["## 4. Comando de Teste / Validação Customizado", ""])
         for label, tr in (("Antes do Patch", report.test_before), ("Depois do Patch", report.test_after)):
@@ -153,6 +169,8 @@ def verify_recommendations_in_sandbox(config: VerificationConfig) -> tuple[Verif
     patch_report = None
     comp_before = None
     comp_after = None
+    ct_before = None
+    ct_after = None
     test_before = None
     test_after = None
     static_delta = StaticReauditDelta()
@@ -183,6 +201,24 @@ def verify_recommendations_in_sandbox(config: VerificationConfig) -> tuple[Verif
         )
         if comp_before.status == "compiler_unavailable":
             limitations.extend(comp_before.notes)
+
+        if config.run_clang_tidy:
+            ct_before = run_clang_tidy_phase(
+                sandbox_ws,
+                phase="before",
+                enabled=True,
+                checks=config.clang_tidy_checks,
+                target_standard=config.target_standard,
+                extra_flags=config.extra_compiler_flags,
+                timeout_seconds=config.timeout_seconds,
+            )
+            if ct_before.status == "tool_unavailable":
+                limitations.extend(ct_before.notes)
+            elif ct_before.status in ("passed", "findings"):
+                observed_facts.append(
+                    f"clang-tidy baseline: {ct_before.diagnostics_count} diagnóstico(s) "
+                    f"(erros={ct_before.errors_count}, warnings={ct_before.warnings_count}) em {ct_before.files_checked} arquivo(s)."
+                )
 
         if config.test_command:
             test_before = run_sandbox_command(
@@ -236,6 +272,22 @@ def verify_recommendations_in_sandbox(config: VerificationConfig) -> tuple[Verif
                     f"erros {comp_before.total_errors if comp_before else 0} -> {comp_after.total_errors}, "
                     f"passaram {comp_after.files_passed}/{comp_after.files_checked} arquivo(s)."
                 )
+
+            if config.run_clang_tidy:
+                ct_after = run_clang_tidy_phase(
+                    sandbox_ws,
+                    phase="after",
+                    enabled=True,
+                    checks=config.clang_tidy_checks,
+                    target_standard=config.target_standard,
+                    extra_flags=config.extra_compiler_flags,
+                    timeout_seconds=config.timeout_seconds,
+                )
+                if ct_after.status in ("passed", "findings"):
+                    observed_facts.append(
+                        f"clang-tidy pós-patch: diagnósticos {ct_before.diagnostics_count if ct_before else 0} -> "
+                        f"{ct_after.diagnostics_count} (erros={ct_after.errors_count}, warnings={ct_after.warnings_count})."
+                    )
 
             if config.test_command:
                 test_after = run_sandbox_command(
@@ -309,6 +361,8 @@ def verify_recommendations_in_sandbox(config: VerificationConfig) -> tuple[Verif
         patch_report=patch_report,
         compiler_before=comp_before,
         compiler_after=comp_after,
+        clang_tidy_before=ct_before,
+        clang_tidy_after=ct_after,
         test_before=test_before,
         test_after=test_after,
         static_delta=static_delta,

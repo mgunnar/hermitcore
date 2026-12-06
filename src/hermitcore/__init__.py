@@ -1,4 +1,4 @@
 """hermitcore: Offline, read-only static auditor for legacy C++ ecosystems."""
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"
 __tool_name__ = "hermitcore"

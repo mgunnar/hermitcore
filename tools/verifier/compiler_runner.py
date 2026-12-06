@@ -9,21 +9,130 @@ import subprocess
 import time
 from pathlib import Path
 
-from tools.verifier.models import CommandRunResult, CompilerPhaseReport
+from tools.verifier.models import ClangTidyDiagnostic, ClangTidyPhaseReport, CommandRunResult, CompilerPhaseReport
 
 _ERROR_LINE_RE = re.compile(r"(?:^|\s)(?:fatal\s+)?error(?:\s+[A-Z]\d+|\s*:)", re.IGNORECASE)
 _WARNING_LINE_RE = re.compile(r"(?:^|\s)warning(?:\s+[A-Z]\d+|\s*:)", re.IGNORECASE)
+_CLANG_TIDY_DIAG_RE = re.compile(
+    r"^(?P<file>.+?):(?P<line>\d+):(?P<col>\d+):\s+(?P<sev>error|warning|note):\s+(?P<msg>.+?)(?:\s+\[(?P<check>[A-Za-z0-9_.,*-]+)\])?\s*$"
+)
 
 
 def detect_available_compilers() -> dict[str, str]:
-    """Detect available C/C++ compilers and build tools on the current machine PATH."""
-    candidates = ("clang++", "g++", "cl", "clang", "gcc", "cmake", "msbuild")
+    """Detect available C/C++ compilers, `clang-tidy`, and build tools on the current machine PATH."""
+    candidates = ("clang++", "clang-tidy", "g++", "cl", "clang", "gcc", "cmake", "msbuild")
     found: dict[str, str] = {}
     for name in candidates:
         resolved = shutil.which(name)
         if resolved:
             found[name] = resolved
     return found
+
+
+def parse_clang_tidy_output(output_text: str, workspace: Path | None = None) -> list[ClangTidyDiagnostic]:
+    """Parse structured `clang-tidy` diagnostic lines into `ClangTidyDiagnostic` items."""
+    diags: list[ClangTidyDiagnostic] = []
+    ws_str = workspace.as_posix().rstrip("/") if workspace else ""
+    for raw_ln in (output_text or "").splitlines():
+        m = _CLANG_TIDY_DIAG_RE.match(raw_ln.strip())
+        if not m:
+            continue
+        sev = m.group("sev").lower()
+        if sev == "note":
+            continue
+        fpath = m.group("file").replace("\\", "/")
+        if ws_str and fpath.lower().startswith(ws_str.lower() + "/"):
+            fpath = fpath[len(ws_str) + 1 :]
+        diags.append(
+            ClangTidyDiagnostic(
+                file=fpath,
+                line=int(m.group("line")),
+                column=int(m.group("col")),
+                severity=sev,
+                message=m.group("msg").strip(),
+                check_name=(m.group("check") or "").strip(),
+            )
+        )
+    return diags
+
+
+def run_clang_tidy_phase(
+    workspace: Path,
+    *,
+    phase: str,
+    enabled: bool = True,
+    checks: str = "bugprone-*,modernize-*,clang-analyzer-*,cert-*",
+    target_standard: str = "c++20",
+    extra_flags: list[str] | None = None,
+    timeout_seconds: float = 45.0,
+    clang_tidy_executable: str = "",
+) -> ClangTidyPhaseReport:
+    """Execute `clang-tidy` inside the isolated sandbox copy with `shell=False` and strict timeout."""
+    if not enabled:
+        return ClangTidyPhaseReport(
+            phase=phase,
+            status="skipped",
+            checks=checks,
+            notes=["Análise `clang-tidy` desativada pela configuração."],
+        )
+
+    exe = clang_tidy_executable or shutil.which("clang-tidy") or ""
+    if not exe:
+        return ClangTidyPhaseReport(
+            phase=phase,
+            status="tool_unavailable",
+            checks=checks,
+            notes=[
+                "`clang-tidy` não encontrado no PATH desta máquina. "
+                "Instale LLVM/Clang (`winget install LLVM.LLVM` ou pacote LLVM) e adicione ao PATH para habilitar."
+            ],
+        )
+
+    sources = _discover_compilable_sources(workspace)
+    if not sources:
+        return ClangTidyPhaseReport(
+            phase=phase,
+            status="skipped",
+            tool_path=exe,
+            checks=checks,
+            notes=["Nenhum arquivo .c/.cpp encontrado na sandbox para `clang-tidy`."],
+        )
+
+    has_compile_db = (workspace / "compile_commands.json").is_file()
+    std_clean = (target_standard or "c++20").strip().lower()
+    gnu_std = std_clean if std_clean.startswith(("c++", "c1", "c2", "gnu")) else "c++20"
+
+    report = ClangTidyPhaseReport(
+        phase=phase,
+        status="passed",
+        tool_path=exe,
+        checks=checks,
+        used_compile_commands=has_compile_db,
+    )
+
+    all_diags: list[ClangTidyDiagnostic] = []
+    for src in sources[:40]:
+        rel = src.relative_to(workspace).as_posix()
+        cmd = [exe, f"-checks={checks}"]
+        if has_compile_db:
+            cmd.extend(["-p", str(workspace), str(src)])
+        else:
+            cmd.extend([str(src), "--", f"-std={gnu_std}", f"-I{workspace}", *(extra_flags or [])])
+
+        run_res = run_sandbox_command(cmd, cwd=workspace, label=f"{phase}:clang-tidy:{rel}", timeout_seconds=timeout_seconds)
+        report.runs.append(run_res)
+        report.files_checked += 1
+        combined = f"{run_res.stdout_excerpt}\n{run_res.stderr_excerpt}"
+        parsed = parse_clang_tidy_output(combined, workspace=workspace)
+        all_diags.extend(parsed)
+        report.errors_count += sum(1 for d in parsed if d.severity == "error")
+        report.warnings_count += sum(1 for d in parsed if d.severity == "warning")
+
+    report.diagnostics_count = len(all_diags)
+    report.diagnostics_sample = all_diags[:60]
+    if report.errors_count > 0 or report.warnings_count > 0:
+        report.status = "findings"
+    return report
 
 
 def resolve_compiler_selection(requested: str = "auto") -> tuple[str, str]:

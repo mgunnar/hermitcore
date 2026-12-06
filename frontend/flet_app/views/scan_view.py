@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import queue
 import threading
 import time
 from typing import Callable
@@ -472,8 +474,9 @@ def build_scan_view(
         status_box.controls = [*(info_banner(w, "warning") for w in validation.warnings)]
         run_btn.disabled = True
 
-        # Prominent live loading modal dialog with percentage, spinner, bar, and full-width stage log
+        # Prominent live loading modal dialog with percentage, elapsed timer, spinner, bar, and full-width stage log
         modal_pct_text = ft.Text("5%", size=22, weight=ft.FontWeight.BOLD, color=ACCENT_PRIMARY)
+        modal_elapsed_text = ft.Text("0.0s", size=11, color=TEXT_MUTED)
         modal_stage_text = ft.Text(
             "Iniciando auditoria estática...",
             size=13,
@@ -499,9 +502,16 @@ def build_scan_view(
             bgcolor=BG_SURFACE,
             title=ft.Row(
                 spacing=12,
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                 controls=[
-                    ft.ProgressRing(width=24, height=24, stroke_width=3, color=ACCENT_PRIMARY),
-                    ft.Text("Executando Auditoria Estática...", size=17, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+                    ft.Row(
+                        spacing=12,
+                        controls=[
+                            ft.ProgressRing(width=24, height=24, stroke_width=3, color=ACCENT_PRIMARY),
+                            ft.Text("Executando Auditoria Estática...", size=17, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+                        ],
+                    ),
+                    modal_elapsed_text,
                 ],
             ),
             content=ft.Container(
@@ -540,25 +550,27 @@ def build_scan_view(
         page.show_dialog(loading_dialog)
         page.update()
 
-        progress_state = {"pct": 5}
+        progress_queue: queue.Queue[ScanProgressEvent] = queue.Queue()
+        progress_state = {"pct": 5, "last_msg": ""}
+        started_t = time.perf_counter()
 
-        def _on_progress(ev: ScanProgressEvent) -> None:
+        def _enqueue_progress(ev: ScanProgressEvent) -> None:
+            # Never touch Flet controls directly from a worker thread; push into thread-safe queue
+            progress_queue.put(ev)
+
+        def _apply_progress_on_ui_loop(ev: ScanProgressEvent) -> None:
             pct = max(progress_state["pct"], max(0, min(100, int(round(ev.percent * 100)))))
             progress_state["pct"] = pct
             modal_pct_text.value = f"{pct}%"
             modal_stage_text.value = ev.message
             modal_bar.value = pct / 100.0
-            stage_log_col.controls.append(
-                ft.Text(f"• [{pct:3d}%] {ev.message}", size=11, color=TEXT_PRIMARY)
-            )
-            page.update()
-            # Yield briefly so Flet's event loop flushes each progress frame on fast/small projects
-            time.sleep(0.015)
+            if ev.message != progress_state["last_msg"]:
+                progress_state["last_msg"] = ev.message
+                stage_log_col.controls.append(
+                    ft.Text(f"• [{pct:3d}%] {ev.message}", size=11, color=TEXT_PRIMARY)
+                )
 
-        def _worker() -> None:
-            # Let Flutter paint the opening modal frame before CPU-bound stages begin
-            time.sleep(0.03)
-            job = state.execute_scan(on_progress=_on_progress)
+        def _finalize_on_ui_loop(job: ScanJobResult) -> None:
             run_btn.disabled = False
             if hasattr(page, "pop_dialog"):
                 page.pop_dialog()
@@ -577,10 +589,60 @@ def build_scan_view(
             page.update()
             _show_completion_popup(job)
 
-        if hasattr(page, "run_thread"):
-            page.run_thread(_worker)
+        async def _run_scan_async() -> None:
+            # Yield once so Flutter paints the opening modal frame before heavy scan starts
+            await asyncio.sleep(0.05)
+            worker_task = asyncio.create_task(
+                asyncio.to_thread(state.execute_scan, on_progress=_enqueue_progress)
+            )
+            last_timer_tick = 0.0
+            while not worker_task.done():
+                drained = False
+                while True:
+                    try:
+                        ev = progress_queue.get_nowait()
+                    except queue.Empty:
+                        break
+                    _apply_progress_on_ui_loop(ev)
+                    drained = True
+
+                now = time.perf_counter()
+                elapsed = now - started_t
+                if drained or (now - last_timer_tick >= 0.25):
+                    modal_elapsed_text.value = f"{elapsed:.1f}s"
+                    last_timer_tick = now
+                    try:
+                        loading_dialog.update()
+                    except Exception:
+                        pass
+                    page.update()
+
+                await asyncio.sleep(0.05)
+
+            # Drain any final events emitted right before worker completion
+            while True:
+                try:
+                    ev = progress_queue.get_nowait()
+                except queue.Empty:
+                    break
+                _apply_progress_on_ui_loop(ev)
+            try:
+                loading_dialog.update()
+            except Exception:
+                pass
+            page.update()
+
+            job = await worker_task
+            _finalize_on_ui_loop(job)
+
+        if hasattr(page, "run_task"):
+            page.run_task(_run_scan_async)
         else:
-            threading.Thread(target=_worker, daemon=True).start()
+            def _fallback_worker() -> None:
+                job = state.execute_scan(on_progress=_apply_progress_on_ui_loop)
+                _finalize_on_ui_loop(job)
+
+            threading.Thread(target=_fallback_worker, daemon=True).start()
 
     run_btn.on_click = _start_scan
 

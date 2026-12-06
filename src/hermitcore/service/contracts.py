@@ -87,6 +87,12 @@ class ScanJobResult:
     total_hours_friendly: str = ""
     html_report_path: str = ""
     pdf_files: list[str] = field(default_factory=list)
+    verdict_status: str = ""  # PRONTO | ATENÇÃO | BLOQUEADO
+    verdict_code: str = ""  # ready | attention | blocked
+    verdict_score: int = 0
+    verdict_blockers: int = 0
+    verdict_headline: str = ""
+    verdict_effort_to_unblock: str = ""
     error_message: str = ""
 
     def to_dict(self) -> dict[str, Any]:
@@ -369,6 +375,7 @@ class AuditDetailView:
     partial_audit: bool
     migration_profile: dict[str, str] = field(default_factory=dict)
     detected_stack: list[dict[str, str]] = field(default_factory=list)
+    upgrade_verdict: dict[str, Any] = field(default_factory=dict)
     solutions_count: int = 0
     projects_count: int = 0
     files_discovered: int = 0

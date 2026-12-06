@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from hermitcore.analyzers.risk_readiness import extract_upgrade_verdict_from_inventory
 from hermitcore.config import AuditConfig
 from hermitcore.history import filter_comparable_runs, list_audit_runs
 from hermitcore.models.audit import AuditResult
@@ -210,8 +211,45 @@ def build_presentation_from_data(
     ch_exec = ReportChapter(
         chapter_id="executive_summary",
         title="Resumo Executivo e Indicadores",
-        subtitle="Panorama quantitativo do ecossistema auditado, distribuição de riscos e prioridades imediatas.",
+        subtitle="Veredito de prontidão para upgrade, panorama quantitativo e prioridades imediatas.",
     )
+    verdict = extract_upgrade_verdict_from_inventory(inventory)
+    if verdict and verdict.get("status"):
+        v_status = str(verdict.get("status", "ATENÇÃO"))
+        v_sev = "Low" if verdict.get("status_code") == "ready" else ("Critical" if verdict.get("status_code") == "blocked" else "High")
+        ch_exec.blocks.append(
+            PresentationBlock(
+                kind="callout",
+                title=f"Veredito de Prontidão para Upgrade: {v_status} ({verdict.get('readiness_score', 0)}%)",
+                text=(
+                    f"{verdict.get('headline', '')}. {verdict.get('rationale', '')} "
+                    f"Bloqueadores: {verdict.get('blockers_count', 0)} | "
+                    f"Esforço para destravar: {verdict.get('effort_to_unblock', '0h')} | "
+                    f"Risco de compilação: {verdict.get('compile_risk_score', 0)}/100."
+                ),
+                severity=v_sev,
+            )
+        )
+        v_targets = verdict.get("targets") or []
+        if v_targets:
+            ch_exec.blocks.append(
+                PresentationBlock(
+                    kind="table",
+                    title="Prontidão de Modernização por Alvo",
+                    headers=["Alvo", "Prontidão", "Status", "Bloqueadores", "Esforço"],
+                    col_weights=[3.2, 1.2, 1.4, 1.3, 1.8],
+                    rows=[
+                        [
+                            str(t.get("target_name", "")),
+                            f"{t.get('readiness_score', 0)}%",
+                            str(t.get("status", "")),
+                            str(t.get("blockers_count", 0)),
+                            str(t.get("estimated_hours_friendly", "0h")),
+                        ]
+                        for t in v_targets
+                    ],
+                )
+            )
     ch_exec.blocks.append(
         PresentationBlock(
             kind="kpi_row",

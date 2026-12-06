@@ -324,6 +324,54 @@ def build_scan_view(
             high = job.by_severity.get("High", 0)
             med = job.by_severity.get("Medium", 0)
             low = job.by_severity.get("Low", 0)
+            verdict_block: list[ft.Control] = []
+            if job.verdict_status:
+                v_color = (
+                    ACCENT_SUCCESS
+                    if job.verdict_code == "ready"
+                    else (ACCENT_DANGER if job.verdict_code == "blocked" else ACCENT_WARNING)
+                )
+                verdict_block.append(
+                    ft.Container(
+                        bgcolor=BG_ELEVATED,
+                        border=ft.Border.all(1.5, v_color),
+                        border_radius=8,
+                        padding=10,
+                        content=ft.Column(
+                            spacing=4,
+                            controls=[
+                                ft.Row(
+                                    spacing=8,
+                                    controls=[
+                                        ft.Container(
+                                            bgcolor=v_color,
+                                            border_radius=999,
+                                            padding=ft.Padding.symmetric(horizontal=10, vertical=3),
+                                            content=ft.Text(
+                                                f"{job.verdict_status} ({job.verdict_score}%)",
+                                                size=11,
+                                                weight=ft.FontWeight.BOLD,
+                                                color="#0B1120",
+                                            ),
+                                        ),
+                                        ft.Text(
+                                            job.verdict_headline or f"Status de Upgrade: {job.verdict_status}",
+                                            size=12,
+                                            weight=ft.FontWeight.BOLD,
+                                            color=v_color,
+                                            expand=True,
+                                        ),
+                                    ],
+                                ),
+                                ft.Text(
+                                    f"Bloqueadores: {job.verdict_blockers}  •  Esforço p/ destravar: {job.verdict_effort_to_unblock or '0h'}",
+                                    size=11,
+                                    color=TEXT_MUTED,
+                                ),
+                            ],
+                        ),
+                    )
+                )
             dlg = ft.AlertDialog(
                 modal=True,
                 bgcolor=BG_SURFACE,
@@ -335,6 +383,7 @@ def build_scan_view(
                         tight=True,
                         spacing=10,
                         controls=[
+                            *verdict_block,
                             ft.Text(
                                 f"A auditoria estática foi finalizada em {job.duration_seconds:.2f}s "
                                 f"sem alterar nenhum arquivo da raiz analisada.",

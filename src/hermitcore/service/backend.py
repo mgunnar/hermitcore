@@ -35,6 +35,10 @@ from hermitcore.analyzers.effort import (
     format_hours_range,
     parse_range_to_hours,
 )
+from hermitcore.analyzers.risk_readiness import (
+    extract_upgrade_verdict_from_inventory,
+    extract_upgrade_verdict_from_result,
+)
 from hermitcore.pipeline import run_audit_pipeline
 from hermitcore.plugins.misra_iso.plugin import VALID_MISRA_PROFILES
 from hermitcore.plugins.qt.plugin import VALID_QT_STRATEGIES
@@ -309,6 +313,7 @@ class AuditBackendService:
 
             self.save_workspace_preferences(str(root), str(out))
 
+            verdict = extract_upgrade_verdict_from_result(result)
             _emit("done", f"Análise concluída: {len(result.findings)} finding(s) | {len(result.roadmap_tasks)} tarefa(s).", 1.0)
             return ScanJobResult(
                 success=True,
@@ -328,6 +333,12 @@ class AuditBackendService:
                 total_hours_friendly=format_hours_friendly(total_h_min, total_h_max),
                 html_report_path=html_str,
                 pdf_files=pdfs,
+                verdict_status=str(verdict.get("status", "")),
+                verdict_code=str(verdict.get("status_code", "")),
+                verdict_score=int(verdict.get("readiness_score", 0) or 0),
+                verdict_blockers=int(verdict.get("blockers_count", 0) or 0),
+                verdict_headline=str(verdict.get("headline", "")),
+                verdict_effort_to_unblock=str(verdict.get("effort_to_unblock", "")),
             )
         except Exception as exc:
             _emit("error", f"Falha na auditoria: {exc}", 1.0)
@@ -528,6 +539,7 @@ class AuditBackendService:
             partial_audit=bool(cov.get("partial_audit", False)),
             migration_profile=dict(meta.get("migration_profile", {}) or {}),
             detected_stack=summarize_detected_stack(inv),
+            upgrade_verdict=extract_upgrade_verdict_from_inventory(inv),
             solutions_count=len(inv.get("solutions", []) or []),
             projects_count=len(inv.get("projects", []) or []),
             files_discovered=int(cov.get("total_files_discovered", 0) or 0),

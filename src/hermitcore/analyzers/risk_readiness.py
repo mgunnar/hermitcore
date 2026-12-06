@@ -119,6 +119,32 @@ class ReadinessTargetRow:
 
 
 @dataclass
+class UpgradeReadinessVerdict:
+    """Clear executive verdict answering whether the codebase is ready to upgrade or blocked."""
+
+    status: str  # PRONTO | ATENÇÃO | BLOQUEADO
+    status_code: str  # ready | attention | blocked
+    primary_target_id: str
+    primary_target_name: str
+    migration_label: str
+    readiness_score: int
+    compile_risk_score: int
+    compile_risk_tier: str
+    blockers_count: int
+    critical_blockers_count: int
+    warnings_count: int
+    effort_to_unblock: str
+    headline: str
+    rationale: str
+    static_disclaimer: str
+    top_blockers: list[dict[str, Any]] = field(default_factory=list)
+    targets: list[dict[str, Any]] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
 class RiskReadinessReport:
     """Aggregated Compile Risk Prediction and Modernization Readiness output."""
 
@@ -127,6 +153,7 @@ class RiskReadinessReport:
     overall_readiness_score: int = 100
     top_risk_files: list[FileCompileRisk] = field(default_factory=list)
     readiness_matrix: list[ReadinessTargetRow] = field(default_factory=list)
+    upgrade_verdict: UpgradeReadinessVerdict | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -135,7 +162,34 @@ class RiskReadinessReport:
             "overall_readiness_score": self.overall_readiness_score,
             "top_risk_files": [f.to_dict() for f in self.top_risk_files],
             "readiness_matrix": [r.to_dict() for r in self.readiness_matrix],
+            "upgrade_verdict": self.upgrade_verdict.to_dict() if self.upgrade_verdict else {},
         }
+
+
+def extract_upgrade_verdict_from_inventory(inventory: dict[str, Any]) -> dict[str, Any]:
+    """Extract persisted `upgrade_verdict` from an audit `inventory.json` dict (empty dict for legacy runs)."""
+    for sec in inventory.get("component_sections", []) or []:
+        if not isinstance(sec, dict):
+            continue
+        if sec.get("component_id") == "core.compile_risk_readiness":
+            raw = sec.get("raw_data")
+            if isinstance(raw, dict):
+                verdict = raw.get("upgrade_verdict")
+                if isinstance(verdict, dict) and verdict:
+                    return dict(verdict)
+    return {}
+
+
+def extract_upgrade_verdict_from_result(result: Any) -> dict[str, Any]:
+    """Extract `upgrade_verdict` directly from an in-memory `AuditResult`."""
+    for sec in getattr(result, "component_sections", []) or []:
+        if getattr(sec, "component_id", "") == "core.compile_risk_readiness":
+            raw = getattr(sec, "raw_data", None)
+            if isinstance(raw, dict):
+                verdict = raw.get("upgrade_verdict")
+                if isinstance(verdict, dict) and verdict:
+                    return dict(verdict)
+    return {}
 
 
 def _matches_any(rule_id: str, prefixes: tuple[str, ...]) -> bool:
@@ -240,6 +294,14 @@ def compute_compile_risk_and_readiness(context: AnalysisContext) -> RiskReadines
         overall_risk = 0
 
     # 2. Modernization Readiness Matrix across concrete targets
+    has_c_sources = any(df.category == "c_source" for df in result.discovered_files)
+    has_cpp_sources = any(df.category == "cpp_source" for df in result.discovered_files)
+    has_c_findings = any(f.rule_id.upper().startswith(("C-", "C11-", "C23-")) for f in result.findings)
+    mig = context.config.migration
+    src_lang = (mig.source_language or "auto").strip().lower()
+    tgt_lang = (mig.target_language or "same").strip().lower()
+    tgt_std = (mig.target_standard or "c++23").strip().lower()
+
     target_specs: list[tuple[str, str, tuple[str, ...], tuple[str, ...]]] = [
         (
             "cpp17",
@@ -312,7 +374,30 @@ def compute_compile_risk_and_readiness(context: AnalysisContext) -> RiskReadines
         ),
     ]
 
+    include_iso_c = has_c_sources or has_c_findings or src_lang == "c" or tgt_lang == "c"
+    if include_iso_c:
+        target_specs.insert(
+            0,
+            (
+                "iso_c",
+                "ISO C (C11 / C17 / C23)",
+                (
+                    "C-REMOVED-GETS",
+                    "C23-NEW-KEYWORDS",
+                    "C23-KR-FUNCTION-DEF",
+                    "C23-REALLOC-ZERO-UB",
+                    "C23-TRIGRAPHS",
+                    "C-LEGACY-BSD-STRINGS",
+                    "PP-REACHABLE-ERROR-DIRECTIVE",
+                    "COMP-STRICT-CONFORMANCE-RISK",
+                ),
+                ("C-SCANF-UNBOUNDED", "C-FORMAT-STRING-NONLITERAL", "C11-VLA-STACK-RISK", "C-ALLOCA-STACK-OVERFLOW", "C-UNSAFE-TEMP-FILE", "C-NONSTANDARD-POSIX"),
+            ),
+        )
+
     readiness_rows: list[ReadinessTargetRow] = []
+    blockers_by_target: dict[str, list[Finding]] = {}
+    warnings_by_target: dict[str, list[Finding]] = {}
     for tid, tname, blocker_prefs, warn_prefs in target_specs:
         matched_blockers: list[Finding] = []
         matched_warnings: list[Finding] = []
@@ -321,6 +406,8 @@ def compute_compile_risk_and_readiness(context: AnalysisContext) -> RiskReadines
                 matched_blockers.append(f)
             elif _matches_any(f.rule_id, warn_prefs):
                 matched_warnings.append(f)
+        blockers_by_target[tid] = matched_blockers
+        warnings_by_target[tid] = matched_warnings
 
         penalty = 0.0
         for f in matched_blockers:
@@ -354,12 +441,114 @@ def compute_compile_risk_and_readiness(context: AnalysisContext) -> RiskReadines
         else 100
     )
 
+    # 3. Synthesize clear executive UpgradeReadinessVerdict for the primary configured target
+    is_pure_c_workspace = include_iso_c and (
+        tgt_lang == "c"
+        or (src_lang == "c" and tgt_lang in ("same", "auto"))
+        or (has_c_sources and not has_cpp_sources and src_lang == "auto")
+    )
+    if is_pure_c_workspace:
+        primary_tid = "iso_c"
+    elif "17" in tgt_std and "c++" in tgt_std:
+        primary_tid = "cpp17"
+    else:
+        primary_tid = "cpp20_23"
+
+    row_by_id = {r.target_id: r for r in readiness_rows}
+    primary_row = row_by_id.get(primary_tid, readiness_rows[0])
+    primary_blockers = list(blockers_by_target.get(primary_row.target_id, []))
+    primary_warnings = list(warnings_by_target.get(primary_row.target_id, []))
+
+    # Also consider Critical global compile blockers (e.g., BIN-X86-IN-X64, CPP-INLINE-ASM) so the headline never misleads
+    extra_critical_blockers = [
+        f
+        for f in result.findings
+        if f.severity == "Critical" and _is_compile_blocking(f.rule_id) and f not in primary_blockers
+    ]
+    all_verdict_blockers = primary_blockers + extra_critical_blockers
+    critical_blockers_cnt = sum(1 for f in all_verdict_blockers if f.severity == "Critical")
+    high_blockers_cnt = sum(1 for f in all_verdict_blockers if f.severity == "High")
+
+    verdict_score = primary_row.readiness_score
+    if extra_critical_blockers:
+        verdict_score = min(verdict_score, max(15, verdict_score - 20 * len(extra_critical_blockers)))
+
+    if len(all_verdict_blockers) == 0 and verdict_score >= 85:
+        v_status = "PRONTO"
+        v_code = "ready"
+        v_headline = f"PRONTO para iniciar o upgrade ({primary_row.target_name})"
+        v_rationale = (
+            f"Nenhum bloqueador estático conhecido foi encontrado para {primary_row.target_name} "
+            f"(prontidão {verdict_score}% · {len(primary_warnings)} aviso(s) não bloqueante(s))."
+        )
+    elif critical_blockers_cnt > 0 or verdict_score < 60 or high_blockers_cnt >= 3:
+        v_status = "BLOQUEADO"
+        v_code = "blocked"
+        v_headline = f"NÃO PRONTO (BLOQUEADO) para {primary_row.target_name}"
+        v_rationale = (
+            f"Foram detectados {len(all_verdict_blockers)} bloqueador(es) de compilação/portabilidade "
+            f"(Critical: {critical_blockers_cnt}, High: {high_blockers_cnt}) que precisam ser resolvidos antes de trocar o padrão/compilador."
+        )
+    else:
+        v_status = "ATENÇÃO"
+        v_code = "attention"
+        v_headline = f"QUASE PRONTO (ATENÇÃO) — ajustes pontuais antes de migrar para {primary_row.target_name}"
+        v_rationale = (
+            f"Foram encontrados {len(all_verdict_blockers)} bloqueador(es) pontuais e {len(primary_warnings)} aviso(s); "
+            "o upgrade é viável após endereçar os itens listados abaixo."
+        )
+
+    unblock_lo, unblock_hi = sum_findings_hours(all_verdict_blockers)
+    effort_to_unblock = format_hours_friendly(unblock_lo, unblock_hi, include_days=False) if unblock_hi > 0 else "0h"
+
+    sev_ord = {"Critical": 0, "High": 1, "Medium": 2, "Low": 3, "Informational": 4}
+    sorted_blockers = sorted(
+        all_verdict_blockers,
+        key=lambda f: (sev_ord.get(f.severity, 9), -len(f.evidence), f.rule_id),
+    )
+    top_blockers_out: list[dict[str, Any]] = []
+    for bf in sorted_blockers[:5]:
+        b_lo, b_hi = sum_findings_hours([bf])
+        top_blockers_out.append(
+            {
+                "rule_id": bf.rule_id,
+                "title": bf.title,
+                "severity": bf.severity,
+                "occurrences": max(1, len(bf.evidence)),
+                "hours_friendly": format_hours_friendly(b_lo, b_hi, include_days=False) if b_hi > 0 else "A definir",
+            }
+        )
+
+    verdict = UpgradeReadinessVerdict(
+        status=v_status,
+        status_code=v_code,
+        primary_target_id=primary_row.target_id,
+        primary_target_name=primary_row.target_name,
+        migration_label=mig.describe(),
+        readiness_score=verdict_score,
+        compile_risk_score=overall_risk,
+        compile_risk_tier=_risk_tier(overall_risk),
+        blockers_count=len(all_verdict_blockers),
+        critical_blockers_count=critical_blockers_cnt,
+        warnings_count=len(primary_warnings),
+        effort_to_unblock=effort_to_unblock,
+        headline=v_headline,
+        rationale=v_rationale,
+        static_disclaimer=(
+            "Veredito baseado em análise estática offline (regras lexicais, build e grafo). "
+            "Ausência de bloqueador estático não substitui compilação e testes no toolchain alvo."
+        ),
+        top_blockers=top_blockers_out,
+        targets=[r.to_dict() for r in readiness_rows],
+    )
+
     report = RiskReadinessReport(
         overall_compile_risk_score=overall_risk,
         overall_compile_risk_tier=_risk_tier(overall_risk),
         overall_readiness_score=overall_readiness,
         top_risk_files=risk_files[:20],
         readiness_matrix=readiness_rows,
+        upgrade_verdict=verdict,
     )
 
     # Emit structured ComponentSection so Markdown, HTML, PDF, and GUI display it automatically

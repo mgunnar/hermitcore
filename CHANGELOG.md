@@ -3,7 +3,19 @@
 Todas as mudanças relevantes deste projeto seguem [Semantic Versioning](https://semver.org/) com tags anotadas no Git (`vX.Y.Z`) sobre a branch `main` para rastreabilidade e rollback imediato.
 
 ## [Unreleased] — `develop`
-- Próximos itens: validação prática do build portátil PyInstaller (`hermitcore.spec`) e evolução contínua de regras/relatórios.
+- Próximos itens: validação prática do build portátil PyInstaller (`hermitcore.spec`) em runtime Windows.
+
+## [0.5.0] — 2026-12-06 (`tag: v0.5.0`)
+- **Bugfixes Críticos (em branches `fix/*` dedicadas):**
+  - `fix/html-report-broken-render`: corrigida ausência de `sevBadge()` no JavaScript inline de `html_report.py` que causava `ReferenceError` e quebrava a renderização abaixo das abas em projetos `BLOQUEADO`/`ATENÇÃO`.
+  - `fix/gui-progress-repaint`: refatorado o modal de progresso em `frontend/flet_app/views/scan_view.py` para `page.run_task` (`asyncio`) + fila thread-safe `queue.Queue` + cronômetro vivo + `loading_dialog.update()`, eliminando o congelamento de repaint que exigia sair/voltar da tela cheia.
+- **Relatórios Unificados, Ícones Semafóricos, Precisão de Fatos & UX (`feat/unified-reports-autodetect-ux-and-gui`):**
+  - **Fonte Única de Verdade (`reporting/report_model.py`):** `CanonicalReportModel` compartilhado por Markdown, HTML, PDF (`presentation.py`) e `AuditBackendService` garantindo 100% de paridade entre veredito, stack, seções ativas e patches `.diff`.
+  - **Indicadores Visuais Intuitivos (🔴 / 🟡 / 🟢):** ícones SVG vetoriais no HTML, badges vetoriais coloridos desenhados em `fpdf2` no PDF, ícones `🔴`/`🟡`/`🟢` no Markdown e `CANCEL`/`WARNING_AMBER`/`CHECK_CIRCLE` na GUI Flet.
+  - **Auto-Detecção Inteligente & Nova Aba "Plugins & Linguagens" em Configurações:** módulos de linguagem sem arquivos no projeto (ex.: Ada/C em projeto C++ puro) são pulados automaticamente sem desperdiçar CPU; tela de Nova Auditoria simplificada para escolha de pasta + alvo, com controle granular de plugins movido para **Configurações → Plugins & Linguagens**.
+  - **Precisão & Rastreabilidade:** parser CMake ampliado (`set_target_properties`/`set_property`/`CXX_STANDARD`/`cxx_std_XX` com origem do arquivo); tabela `Stack e Versões` com contagem exata de arquivos por linguagem, origem do padrão de build e ocorrências por família de API; fim das recomendações genéricas (recomendações C/C++ geradas exclusivamente dos findings reais detectados).
+  - **Acesso Direto & Patches `.diff` na GUI/HTML:** links clicáveis diretos (`Abrir relatório →` no HTML e botão `Abrir` na GUI) para execuções com outros parâmetros; nova aba colorida **Patches `.diff`** e cards de destaque para AST, ABI, Qualidade, CWE e Supressões na GUI Flet e no HTML.
+  - **Documentação:** links legados corrigidos em `README.md` e `docs/ARCHITECTURE_AND_EXTENSION_GUIDE.md`.
 
 ## [0.4.0] — 2026-12-06 (`tag: v0.4.0`)
 - **Onda 4 (Cenário B — Companion Sandbox Verifier externo em `tools/verifier/`):**

@@ -54,8 +54,38 @@ def parse_cmake_file(
     cmake_min_ver = ""
     detected_cpp_stds: list[str] = []
     detected_c_stds: list[str] = []
+    std_sources: list[str] = []
     _STD_FLAG_RE = re.compile(r"(?:[-/]std[:=]|cxx_std_)(?:gnu\+\+|c\+\+)?(98|03|11|14|17|20|23|26|latest)", re.IGNORECASE)
     _C_STD_FLAG_RE = re.compile(r"(?:[-/]std[:=]|c_std_)(?:gnu|iso)?c?(89|90|99|11|17|18|23)", re.IGNORECASE)
+    _PROP_CXX_STD_RE = re.compile(r"\bCXX_STANDARD\s+\"?(98|03|11|14|17|20|23|26)\"?", re.IGNORECASE)
+    _PROP_C_STD_RE = re.compile(r"\bC_STANDARD\s+\"?(89|90|99|11|17|18|23)\"?", re.IGNORECASE)
+    rel_cmake = cmake_path.name
+    try:
+        rel_cmake = cmake_path.resolve(strict=False).relative_to(primary_root.resolve(strict=False)).as_posix()
+    except ValueError:
+        pass
+
+    def _add_cpp_std(tok: str, origin: str) -> None:
+        if tok not in detected_cpp_stds:
+            detected_cpp_stds.append(tok)
+            std_sources.append(f"{tok} ({rel_cmake}: {origin})")
+
+    def _add_c_std(tok: str, origin: str) -> None:
+        if tok not in detected_c_stds:
+            detected_c_stds.append(tok)
+            std_sources.append(f"{tok} ({rel_cmake}: {origin})")
+
+    # Scan full stripped text for `cxx_std_XX`, `c_std_XX`, and `CXX_STANDARD` / `C_STANDARD` properties
+    # (handles nested generator expressions like `$<$<...>:cxx_std_20>` that break simple `([^)]*)` matching)
+    for m_s in _STD_FLAG_RE.finditer(stripped_text):
+        _add_cpp_std(f"c++{m_s.group(1).lower()}", m_s.group(0))
+    for m_c in _C_STD_FLAG_RE.finditer(stripped_text):
+        if "cxx" not in m_c.group(0).lower() and "++" not in m_c.group(0):
+            _add_c_std(f"c{m_c.group(1).lower()}", m_c.group(0))
+    for m_p in _PROP_CXX_STD_RE.finditer(stripped_text):
+        _add_cpp_std(f"c++{m_p.group(1)}", f"CXX_STANDARD {m_p.group(1)}")
+    for m_cp in _PROP_C_STD_RE.finditer(stripped_text):
+        _add_c_std(f"c{m_cp.group(1)}", f"C_STANDARD {m_cp.group(1)}")
 
     for match in _CMAKE_CALL_RE.finditer(stripped_text):
         cmd = match.group(1).lower()
@@ -73,24 +103,16 @@ def parse_cmake_file(
             var = args[0].upper()
             val = args[1]
             if var == "CMAKE_CXX_STANDARD" and val.isdigit():
-                std_tok = f"c++{val}"
-                if std_tok not in detected_cpp_stds:
-                    detected_cpp_stds.append(std_tok)
+                _add_cpp_std(f"c++{val}", f"CMAKE_CXX_STANDARD={val}")
             elif var == "CMAKE_C_STANDARD" and val.isdigit():
-                std_tok = f"c{val}"
-                if std_tok not in detected_c_stds:
-                    detected_c_stds.append(std_tok)
+                _add_c_std(f"c{val}", f"CMAKE_C_STANDARD={val}")
         elif cmd in ("target_compile_features", "target_compile_options", "add_compile_options"):
             joined = " ".join(args)
             for m_s in _STD_FLAG_RE.finditer(joined):
-                std_tok = f"c++{m_s.group(1).lower()}"
-                if std_tok not in detected_cpp_stds:
-                    detected_cpp_stds.append(std_tok)
+                _add_cpp_std(f"c++{m_s.group(1).lower()}", m_s.group(0))
             for m_c in _C_STD_FLAG_RE.finditer(joined):
                 if "cxx" not in m_c.group(0).lower() and "++" not in m_c.group(0):
-                    std_tok = f"c{m_c.group(1).lower()}"
-                    if std_tok not in detected_c_stds:
-                        detected_c_stds.append(std_tok)
+                    _add_c_std(f"c{m_c.group(1).lower()}", m_c.group(0))
         elif cmd == "add_executable":
             proj.project_type = "Application"
         elif cmd == "add_library":
@@ -139,6 +161,11 @@ def parse_cmake_file(
         configuration_type=proj.project_type,
         toolset="cmake",
         language_standard=lang_std or "default_legacy",
+        raw_properties=(
+            {"language_standard_sources": "; ".join(std_sources[:6])}
+            if std_sources
+            else {}
+        ),
     )
     return proj
 

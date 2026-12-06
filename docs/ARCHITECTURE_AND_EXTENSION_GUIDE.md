@@ -12,7 +12,7 @@ O `hermitcore` separa responsabilidades em cinco dimensões explícitas:
 | **Integrações de Build** | `build_systems/visual_studio/`, `build_systems/cmake.py`, `build_systems/makefile.py`, `build_systems/gnat_gpr.py` | Parsing estático de soluções/projetos (`.sln`, `.vcproj`/`.vsprops`, `.vcxproj`, `CMakeLists.txt`, `Makefile`, GNAT `.gpr`) e auditoria de configurações de build. |
 | **Plataforma e Arquitetura** | `platform/windows/` | Constantes de SDK/SO Windows, APIs Win32/MFC/ATL/COM, portabilidade LLP64/x64, inspeção PE/COFF (`.exe`/`.dll`/`.ocx`/`.lib`/`.obj`) e matriz arquitetural x86/x64. |
 
-Decisões arquiteturais, alternativas e justificativas estão documentadas em [ARCHITECTURE_DECISIONS.md](../ARCHITECTURE_DECISIONS.md).
+Regras permanentes, invariantes AST e histórico de releases estão documentados em [AGENTS.md](../AGENTS.md) e [CHANGELOG.md](../CHANGELOG.md).
 
 ---
 

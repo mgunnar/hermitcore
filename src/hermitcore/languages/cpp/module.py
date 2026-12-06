@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from hermitcore.core.consolidator import AuditConsolidator
@@ -221,6 +222,30 @@ class CppLanguageModule:
         )
         hop_arrow = " -> ".join(h.display for h in hops) if hops else f"{src_canon} -> {tgt_canon}"
 
+        # Build concrete recommendations strictly derived from findings actually detected in THIS codebase
+        concrete_recs: list[str] = []
+        if new_findings:
+            ranked = sorted(
+                new_findings,
+                key=lambda f: (-sev_rank.get(f.severity, 0), -len(f.evidence), f.rule_id),
+            )
+            for f in ranked[:5]:
+                sample_file = ""
+                if f.evidence and f.evidence[0].path:
+                    sample_file = f" (ex.: `{Path(f.evidence[0].path).name}:{f.evidence[0].line_start or 1}`)"
+                concrete_recs.append(
+                    f"[{f.severity}] **{f.rule_id}** ({len(f.evidence)} ocorr.{sample_file}): {f.recommendation}"
+                )
+            if context.result.include_cycles:
+                concrete_recs.append(
+                    f"Quebrar {len(context.result.include_cycles)} ciclo(s) de `#include` detectado(s) usando forward declarations."
+                )
+        else:
+            concrete_recs.append(
+                f"Nenhum bloqueador lexical C++ foi detectado para a trilha `{src_canon}` -> `{tgt_canon}`; "
+                "avançar diretamente para validação em compilação real no toolchain alvo."
+            )
+
         consolidator.add_section(
             ComponentSection(
                 component_id=self.component_id,
@@ -247,7 +272,7 @@ class CppLanguageModule:
                 tables=tables,
                 observed_facts=[
                     f"Perfil de evolução C++ avaliado: {hop_arrow} ({len(cpp_rules)} regras compatíveis com o alvo `{tgt_canon}`).",
-                    f"Padrões C++ declarados nas configurações de projeto: {', '.join(declared_stds) or 'não especificado (padrão legado)'}.",
+                    f"Padrões C++ declarados nas configurações de projeto: {', '.join(declared_stds) or 'não especificado nos arquivos de build'}.",
                     f"Diretivas `#include` resolvidas: {context.result.coverage.includes_resolved} | não resolvidas: {context.result.coverage.includes_unresolved}.",
                     f"Ciclos de `#include` detectados: {len(context.result.include_cycles)}.",
                 ],
@@ -258,11 +283,7 @@ class CppLanguageModule:
                     if ambiguous_headers
                     else []
                 ),
-                recommendations=[
-                    f"Executar a evolução do padrão em saltos incrementais ({hop_arrow}), zerando os findings bloqueantes de cada etapa antes de avançar a flag do compilador.",
-                    "Para saltos rumo a C++17: eliminar `std::auto_ptr`, adaptadores funcionais (`bind1st`/`unary_function`), `random_shuffle`, `register`, `throw(...)` e trigraphs.",
-                    "Para saltos rumo a C++20/C++23: migrar `std::result_of` -> `std::invoke_result`, revisar literais `u8\"...\"` (`char8_t`), explicitar `[=, this]` e substituir `<codecvt>` / `std::aligned_storage`.",
-                ],
+                recommendations=concrete_recs,
                 limitations=[
                     CPP_ANALYTICAL_LIMITATION,
                     "A seleção de regras por padrão alvo filtra construções conhecidas por versão ISO, mas comportamentos dependentes de templates/ADL/ABI da STL exigem compilação real no compilador alvo.",

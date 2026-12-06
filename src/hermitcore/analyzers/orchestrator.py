@@ -60,8 +60,25 @@ def run_analyzers_stage(
     _prog("tu_context", "Construindo TranslationUnitContext e lendo compile_commands.json...", 0.32)
     build_artifacts = build_translation_unit_contexts(context, consolidator)
 
-    # 1. Active language modules (C, C++, Ada, future languages)
-    active_langs = active_registry.active_language_modules(config)
+    # 1. Active language modules (Auto-skip languages with zero discovered files to avoid wasted CPU & report noise)
+    discovered_cats = {df.category for df in result.discovered_files}
+    has_c_ext = "c_source" in discovered_cats
+    has_cpp_ext = ("cpp_source" in discovered_cats) or ("cpp_header" in discovered_cats)
+    has_ada_ext = ("ada_source" in discovered_cats) or ("ada_spec" in discovered_cats) or ("gpr_project" in discovered_cats)
+    explicit_langs = {l.lower() for l in (config.enabled_languages or [])}
+
+    active_langs = []
+    for lang_mod in active_registry.active_language_modules(config):
+        lid = lang_mod.language_id.lower()
+        if not explicit_langs:
+            if lid == "ada" and not has_ada_ext:
+                logger.debug("Auto-skipping language module '%s' (no Ada files discovered).", lang_mod.component_id)
+                continue
+            if lid == "c" and not has_c_ext and has_cpp_ext:
+                logger.debug("Auto-skipping language module '%s' (pure C++ workspace, no .c files).", lang_mod.component_id)
+                continue
+        active_langs.append(lang_mod)
+
     for idx, lang_mod in enumerate(active_langs):
         _prog("languages", f"Analisando linguagem: {lang_mod.display_name}...", 0.36 + (0.14 * (idx / max(1, len(active_langs)))))
         logger.debug("Running language module '%s'...", lang_mod.component_id)

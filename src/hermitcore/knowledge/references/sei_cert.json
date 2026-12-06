@@ -1,0 +1,172 @@
+{
+  "schema_version": "1.0",
+  "layer": "standard_guideline",
+  "description": "Structured offline catalog of SEI CERT C and SEI CERT C++ Coding Standard rules mapped to HermitCore findings.",
+  "entries": [
+    {
+      "ref_id": "CERT-C:STR31-C",
+      "source_id": "sei_cert",
+      "layer": "standard_guideline",
+      "code": "STR31-C",
+      "title": "Guarantee that storage for strings has sufficient space for character data and the null terminator",
+      "summary": "Avoid unbounded string copy/concatenation functions (strcpy, strcat, sprintf, gets) that can write past destination buffer bounds.",
+      "edition": "SEI CERT C (2016/2024)",
+      "published_date": "2024-01-01",
+      "official_locator": "wiki.sei.cmu.edu/confluence/display/c/STR31-C"
+    },
+    {
+      "ref_id": "CERT-CPP:STR50-CPP",
+      "source_id": "sei_cert",
+      "layer": "standard_guideline",
+      "code": "STR50-CPP",
+      "title": "Guarantee that storage for strings has sufficient space for character data and the null terminator",
+      "summary": "Prefer std::string/std::string_view and bounded formatting over raw char buffers and C string copy APIs.",
+      "edition": "SEI CERT C++ (2016/2024)",
+      "published_date": "2024-01-01",
+      "official_locator": "wiki.sei.cmu.edu/confluence/display/cplusplus/STR50-CPP"
+    },
+    {
+      "ref_id": "CERT-C:FIO30-C",
+      "source_id": "sei_cert",
+      "layer": "standard_guideline",
+      "code": "FIO30-C",
+      "title": "Exclude user input from format strings",
+      "summary": "Never pass non-literal or externally influenced strings directly as the format argument to printf/fprintf/snprintf/syslog.",
+      "edition": "SEI CERT C (2016/2024)",
+      "published_date": "2024-01-01",
+      "official_locator": "wiki.sei.cmu.edu/confluence/display/c/FIO30-C"
+    },
+    {
+      "ref_id": "CERT-C:ENV33-C",
+      "source_id": "sei_cert",
+      "layer": "standard_guideline",
+      "code": "ENV33-C",
+      "title": "Do not call system()",
+      "summary": "Invoking a command processor via system()/popen() with dynamic arguments exposes OS command injection; use direct process creation APIs without a shell.",
+      "edition": "SEI CERT C (2016/2024)",
+      "published_date": "2024-01-01",
+      "official_locator": "wiki.sei.cmu.edu/confluence/display/c/ENV33-C"
+    },
+    {
+      "ref_id": "CERT-C:MEM30-C",
+      "source_id": "sei_cert",
+      "layer": "standard_guideline",
+      "code": "MEM30-C",
+      "title": "Do not access freed memory",
+      "summary": "Dereferencing, reading, writing, or re-freeing a pointer after free() causes undefined behavior, heap corruption, and exploitable UAF/double-free flaws.",
+      "edition": "SEI CERT C (2016/2024)",
+      "published_date": "2024-01-01",
+      "official_locator": "wiki.sei.cmu.edu/confluence/display/c/MEM30-C"
+    },
+    {
+      "ref_id": "CERT-CPP:MEM50-CPP",
+      "source_id": "sei_cert",
+      "layer": "standard_guideline",
+      "code": "MEM50-CPP",
+      "title": "Do not access freed memory",
+      "summary": "Never access or delete an object after delete/delete[]; adopt RAII smart pointers (std::unique_ptr) or nullify pointers immediately.",
+      "edition": "SEI CERT C++ (2016/2024)",
+      "published_date": "2024-01-01",
+      "official_locator": "wiki.sei.cmu.edu/confluence/display/cplusplus/MEM50-CPP"
+    },
+    {
+      "ref_id": "CERT-C:MEM35-C",
+      "source_id": "sei_cert",
+      "layer": "standard_guideline",
+      "code": "MEM35-C",
+      "title": "Allocate sufficient memory for an object",
+      "summary": "Validate allocation size calculations against integer wrap-around before passing count * sizeof(T) to malloc/realloc.",
+      "edition": "SEI CERT C (2016/2024)",
+      "published_date": "2024-01-01",
+      "official_locator": "wiki.sei.cmu.edu/confluence/display/c/MEM35-C"
+    },
+    {
+      "ref_id": "CERT-C:INT30-C",
+      "source_id": "sei_cert",
+      "layer": "standard_guideline",
+      "code": "INT30-C",
+      "title": "Ensure that unsigned integer operations do not wrap",
+      "summary": "Check unsigned arithmetic (especially allocation multiplications) against SIZE_MAX before multiplying.",
+      "edition": "SEI CERT C (2016/2024)",
+      "published_date": "2024-01-01",
+      "official_locator": "wiki.sei.cmu.edu/confluence/display/c/INT30-C"
+    },
+    {
+      "ref_id": "CERT-C:INT36-C",
+      "source_id": "sei_cert",
+      "layer": "standard_guideline",
+      "code": "INT36-C",
+      "title": "Converting a pointer to integer or integer to pointer",
+      "summary": "Use intptr_t/uintptr_t (or INT_PTR/LONG_PTR on Windows LLP64) instead of 32-bit int/long/DWORD when storing pointer values.",
+      "edition": "SEI CERT C (2016/2024)",
+      "published_date": "2024-01-01",
+      "official_locator": "wiki.sei.cmu.edu/confluence/display/c/INT36-C"
+    },
+    {
+      "ref_id": "CERT-C:MSC30-C",
+      "source_id": "sei_cert",
+      "layer": "standard_guideline",
+      "code": "MSC30-C",
+      "title": "Do not use the rand() function for generating pseudorandom numbers",
+      "summary": "rand() produces predictable outputs unsuitable for tokens, keys, nonces, or security-sensitive randomness.",
+      "edition": "SEI CERT C (2016/2024)",
+      "published_date": "2024-01-01",
+      "official_locator": "wiki.sei.cmu.edu/confluence/display/c/MSC30-C"
+    },
+    {
+      "ref_id": "CERT-C:FIO21-C",
+      "source_id": "sei_cert",
+      "layer": "standard_guideline",
+      "code": "FIO21-C",
+      "title": "Do not create temporary files in shared directories using insecure APIs",
+      "summary": "Avoid tmpnam()/mktemp() which suffer from TOCTOU race conditions; use mkstemp() or secure Win32 temporary file creation.",
+      "edition": "SEI CERT C (2016/2024)",
+      "published_date": "2024-01-01",
+      "official_locator": "wiki.sei.cmu.edu/confluence/display/c/FIO21-C"
+    },
+    {
+      "ref_id": "CERT-CPP:OOP52-CPP",
+      "source_id": "sei_cert",
+      "layer": "standard_guideline",
+      "code": "OOP52-CPP",
+      "title": "Do not delete a polymorphic object without a virtual destructor",
+      "summary": "Polymorphic base classes must declare a virtual destructor to prevent undefined behavior on base-pointer deletion.",
+      "edition": "SEI CERT C++ (2016/2024)",
+      "published_date": "2024-01-01",
+      "official_locator": "wiki.sei.cmu.edu/confluence/display/cplusplus/OOP52-CPP"
+    },
+    {
+      "ref_id": "CERT-CPP:ERR55-CPP",
+      "source_id": "sei_cert",
+      "layer": "standard_guideline",
+      "code": "ERR55-CPP / DCL57-CPP",
+      "title": "Do not allow exceptions to escape from destructors or noexcept functions",
+      "summary": "Throwing from a destructor (implicitly noexcept since C++11) calls std::terminate() immediately.",
+      "edition": "SEI CERT C++ (2016/2024)",
+      "published_date": "2024-01-01",
+      "official_locator": "wiki.sei.cmu.edu/confluence/display/cplusplus/DCL57-CPP"
+    },
+    {
+      "ref_id": "CERT-CPP:OOP57-CPP",
+      "source_id": "sei_cert",
+      "layer": "standard_guideline",
+      "code": "OOP57-CPP",
+      "title": "Prefer special member functions and overloaded operators to C Standard Library functions",
+      "summary": "Calling memset/memcpy on non-trivially-copyable C++ objects (e.g. memset(this, 0, ...)) corrupts vtables and STL internals.",
+      "edition": "SEI CERT C++ (2016/2024)",
+      "published_date": "2024-01-01",
+      "official_locator": "wiki.sei.cmu.edu/confluence/display/cplusplus/OOP57-CPP"
+    },
+    {
+      "ref_id": "CERT-C:PRE00-C",
+      "source_id": "sei_cert",
+      "layer": "standard_guideline",
+      "code": "PRE00-C / PRE31-C",
+      "title": "Prefer inline or static functions to function-like macros and avoid macro name pollution",
+      "summary": "Unscoped macro names like min/max/small collide with C++ standard headers and cause subtle compilation failures.",
+      "edition": "SEI CERT C (2016/2024)",
+      "published_date": "2024-01-01",
+      "official_locator": "wiki.sei.cmu.edu/confluence/display/c/PRE00-C"
+    }
+  ]
+}

@@ -1,0 +1,238 @@
+{
+  "schema_version": "1.0",
+  "layer": "standard_guideline",
+  "description": "Structured offline catalog of ISO C/C++ standard clause identifiers and ISO C++ Core Guidelines (own concise summaries; no proprietary ISO full text reproduced).",
+  "entries": [
+    {
+      "ref_id": "ISO-CPP11",
+      "source_id": "iso_cpp",
+      "layer": "standard_guideline",
+      "code": "ISO/IEC 14882:2011",
+      "title": "ISO C++11 Standard",
+      "summary": "Introduces move semantics, nullptr, override/final, smart pointers, and deprecates legacy C++98 constructs (auto_ptr, dynamic exception specs, implicit copy with user destructor).",
+      "edition": "C++11 (2011)",
+      "published_date": "2011-09-01",
+      "official_locator": "isocpp.org/std/the-standard (ISO/IEC 14882:2011)"
+    },
+    {
+      "ref_id": "ISO-CPP14",
+      "source_id": "iso_cpp",
+      "layer": "standard_guideline",
+      "code": "ISO/IEC 14882:2014",
+      "title": "ISO C++14 Standard",
+      "summary": "Refines C++11 with generic lambdas, std::make_unique, and deprecates legacy std::gets and obsolete helpers.",
+      "edition": "C++14 (2014)",
+      "published_date": "2014-12-15",
+      "official_locator": "isocpp.org/std/the-standard (ISO/IEC 14882:2014)"
+    },
+    {
+      "ref_id": "ISO-CPP17",
+      "source_id": "iso_cpp",
+      "layer": "standard_guideline",
+      "code": "ISO/IEC 14882:2017",
+      "title": "ISO C++17 Standard",
+      "summary": "Removes std::auto_ptr, register storage class, bool++, trigraphs, dynamic throw(...) specifications, std::random_shuffle, and legacy functional adapters (bind1st/unary_function).",
+      "edition": "C++17 (2017)",
+      "published_date": "2017-12-01",
+      "official_locator": "isocpp.org/std/the-standard (ISO/IEC 14882:2017)"
+    },
+    {
+      "ref_id": "ISO-CPP20",
+      "source_id": "iso_cpp",
+      "layer": "standard_guideline",
+      "code": "ISO/IEC 14882:2020",
+      "title": "ISO C++20 Standard",
+      "summary": "Introduces concepts, ranges, modules, char8_t for u8 literals, removes std::result_of and std::uncaught_exception, and deprecates implicit [=, this] capture and compound volatile operations.",
+      "edition": "C++20 (2020)",
+      "published_date": "2020-12-01",
+      "official_locator": "isocpp.org/std/the-standard (ISO/IEC 14882:2020)"
+    },
+    {
+      "ref_id": "ISO-CPP23",
+      "source_id": "iso_cpp",
+      "layer": "standard_guideline",
+      "code": "ISO/IEC 14882:2024",
+      "title": "ISO C++23 Standard",
+      "summary": "Removes legacy garbage collection ABI, deprecates std::aligned_storage/std::aligned_union, and tightens strict conformance across standard headers.",
+      "edition": "C++23 (2024)",
+      "published_date": "2024-10-19",
+      "official_locator": "isocpp.org/std/the-standard (ISO/IEC 14882:2024)"
+    },
+    {
+      "ref_id": "ISO-CPP-ODR",
+      "source_id": "iso_cpp",
+      "layer": "standard_guideline",
+      "code": "ISO/IEC 14882 §6.3",
+      "title": "One Definition Rule (ODR)",
+      "summary": "Non-inline, non-template functions with external linkage must have at most one definition across the entire program; defining them in headers causes duplicate symbol link errors.",
+      "edition": "C++20/C++23",
+      "published_date": "2024-10-19",
+      "official_locator": "isocpp.org/std/the-standard (§6.3 basic.def.odr)"
+    },
+    {
+      "ref_id": "ISO-CPP-LINKAGE",
+      "source_id": "iso_cpp",
+      "layer": "standard_guideline",
+      "code": "ISO/IEC 14882 §9.11",
+      "title": "Linkage Specifications (extern \"C\")",
+      "summary": "Restricts C language linkage interfaces to C-compatible ABI types; exposing C++ types or references across extern \"C\" compromises binary portability and exception boundaries.",
+      "edition": "C++20/C++23",
+      "published_date": "2024-10-19",
+      "official_locator": "isocpp.org/std/the-standard (§9.11 dcl.link)"
+    },
+    {
+      "ref_id": "ISO-C11",
+      "source_id": "iso_c",
+      "layer": "standard_guideline",
+      "code": "ISO/IEC 9899:2011",
+      "title": "ISO C11 Standard",
+      "summary": "Removes gets() from <stdio.h>, makes Variable Length Arrays (VLAs) optional, and introduces Annex K bounds-checking interfaces and _Static_assert.",
+      "edition": "C11 (2011)",
+      "published_date": "2011-12-08",
+      "official_locator": "open-std.org/jtc1/sc22/wg14 (ISO/IEC 9899:2011)"
+    },
+    {
+      "ref_id": "ISO-C17",
+      "source_id": "iso_c",
+      "layer": "standard_guideline",
+      "code": "ISO/IEC 9899:2018",
+      "title": "ISO C17/C18 Standard",
+      "summary": "Defect-report consolidation of ISO C11 maintaining strict removal of gets() and clarifying undefined behaviors in standard library APIs.",
+      "edition": "C17 (2018)",
+      "published_date": "2018-06-01",
+      "official_locator": "open-std.org/jtc1/sc22/wg14 (ISO/IEC 9899:2018)"
+    },
+    {
+      "ref_id": "ISO-C23",
+      "source_id": "iso_c",
+      "layer": "standard_guideline",
+      "code": "ISO/IEC 9899:2024",
+      "title": "ISO C23 Standard",
+      "summary": "Removes K&R function definitions and trigraphs, makes nullptr/bool/true/false/constexpr/static_assert/thread_local keywords, and marks realloc(ptr, 0) undefined behavior.",
+      "edition": "C23 (2024)",
+      "published_date": "2024-10-31",
+      "official_locator": "open-std.org/jtc1/sc22/wg14 (ISO/IEC 9899:2024)"
+    },
+    {
+      "ref_id": "CPP-CG:C.1",
+      "source_id": "cpp_core_guidelines",
+      "layer": "standard_guideline",
+      "code": "C.1 / C.2",
+      "title": "Organize related data into cohesive classes and establish invariants",
+      "summary": "Avoid monolithic God Classes with dozens of unrelated methods and fields; decompose responsibilities to reduce coupling and blast radius.",
+      "edition": "C++ Core Guidelines (2025)",
+      "published_date": "2025-01-01",
+      "official_locator": "isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#c1-organize-related-data-into-structures-structs-or-classes"
+    },
+    {
+      "ref_id": "CPP-CG:C.21",
+      "source_id": "cpp_core_guidelines",
+      "layer": "standard_guideline",
+      "code": "C.21",
+      "title": "If you define or =delete any copy, move, or destructor function, define or =delete them all (Rule of Five)",
+      "summary": "Defining only a custom destructor or copy operation leaves compiler-generated counterparts vulnerable to shallow copies and double-free bugs.",
+      "edition": "C++ Core Guidelines (2025)",
+      "published_date": "2025-01-01",
+      "official_locator": "isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#c21-if-you-define-or-delete-any-copy-move-or-destructor-function-define-or-delete-them-all"
+    },
+    {
+      "ref_id": "CPP-CG:C.35",
+      "source_id": "cpp_core_guidelines",
+      "layer": "standard_guideline",
+      "code": "C.35",
+      "title": "A base class destructor should be either public and virtual, or protected and non-virtual",
+      "summary": "Deleting a derived object through a base pointer without a virtual destructor triggers Undefined Behavior and resource leaks.",
+      "edition": "C++ Core Guidelines (2025)",
+      "published_date": "2025-01-01",
+      "official_locator": "isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#c35-a-base-class-destructor-should-be-either-public-and-virtual-or-protected-and-nonvirtual"
+    },
+    {
+      "ref_id": "CPP-CG:C.46",
+      "source_id": "cpp_core_guidelines",
+      "layer": "standard_guideline",
+      "code": "C.46",
+      "title": "By default, declare single-argument constructors explicit",
+      "summary": "Prevents unintended implicit conversions and overload ambiguities across C++17/20/23 compilers.",
+      "edition": "C++ Core Guidelines (2025)",
+      "published_date": "2025-01-01",
+      "official_locator": "isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#c46-by-default-declare-single-argument-constructors-explicit"
+    },
+    {
+      "ref_id": "CPP-CG:C.128",
+      "source_id": "cpp_core_guidelines",
+      "layer": "standard_guideline",
+      "code": "C.128",
+      "title": "Virtual functions should specify exactly one of virtual, override, or final",
+      "summary": "Using override in derived classes ensures signature mismatches become compile-time errors instead of silent hiding.",
+      "edition": "C++ Core Guidelines (2025)",
+      "published_date": "2025-01-01",
+      "official_locator": "isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#c128-virtual-functions-should-specify-exactly-one-of-virtual-override-or-final"
+    },
+    {
+      "ref_id": "CPP-CG:F.3",
+      "source_id": "cpp_core_guidelines",
+      "layer": "standard_guideline",
+      "code": "F.3",
+      "title": "Keep functions short and simple",
+      "summary": "Lower cyclomatic complexity, nesting depth, and line count so code can be reasoned about, refactored, and tested safely.",
+      "edition": "C++ Core Guidelines (2025)",
+      "published_date": "2025-01-01",
+      "official_locator": "isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#f3-keep-functions-short-and-simple"
+    },
+    {
+      "ref_id": "CPP-CG:SF.2",
+      "source_id": "cpp_core_guidelines",
+      "layer": "standard_guideline",
+      "code": "SF.2",
+      "title": "A header file must not contain object definitions or non-inline function definitions",
+      "summary": "Prevents ODR violations and duplicate linker symbol errors when headers are included in multiple translation units.",
+      "edition": "C++ Core Guidelines (2025)",
+      "published_date": "2025-01-01",
+      "official_locator": "isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#sf2-a-header-file-must-not-contain-object-definitions-or-non-inline-function-definitions"
+    },
+    {
+      "ref_id": "CPP-CG:SF.7",
+      "source_id": "cpp_core_guidelines",
+      "layer": "standard_guideline",
+      "code": "SF.7",
+      "title": "Don't write using namespace at global scope in a header file",
+      "summary": "Global using namespace directives in headers pollute every consumer translation unit and cause severe C++17/20 name collisions (e.g., std::byte).",
+      "edition": "C++ Core Guidelines (2025)",
+      "published_date": "2025-01-01",
+      "official_locator": "isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#sf7-dont-write-using-namespace-at-global-scope-in-a-header-file"
+    },
+    {
+      "ref_id": "CPP-CG:SF.8",
+      "source_id": "cpp_core_guidelines",
+      "layer": "standard_guideline",
+      "code": "SF.8 / SF.11",
+      "title": "Use include guards and make header files self-contained",
+      "summary": "Every header should include its own prerequisites and protect against multiple inclusion via #pragma once or #ifndef guards.",
+      "edition": "C++ Core Guidelines (2025)",
+      "published_date": "2025-01-01",
+      "official_locator": "isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#sf8-use-include-guards-for-all-header-files"
+    },
+    {
+      "ref_id": "CPP-CG:ES.49",
+      "source_id": "cpp_core_guidelines",
+      "layer": "standard_guideline",
+      "code": "ES.49 / ES.47",
+      "title": "Use named casts and nullptr instead of C-style casts and NULL",
+      "summary": "Prevents silent 64-bit pointer truncation and overload ambiguity between integer 0 and null pointers.",
+      "edition": "C++ Core Guidelines (2025)",
+      "published_date": "2025-01-01",
+      "official_locator": "isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#es49-if-you-must-use-a-cast-use-a-named-cast"
+    },
+    {
+      "ref_id": "CPP-CG:R.1",
+      "source_id": "cpp_core_guidelines",
+      "layer": "standard_guideline",
+      "code": "R.1 / R.11",
+      "title": "Manage resources automatically using RAII and avoid explicit new/delete",
+      "summary": "Replace manual raw pointer ownership with std::unique_ptr/std::vector to eliminate memory leaks, double-free, and use-after-free.",
+      "edition": "C++ Core Guidelines (2025)",
+      "published_date": "2025-01-01",
+      "official_locator": "isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#r1-manage-resources-automatically-using-resource-handles-and-raii-resource-acquisition-is-initialization"
+    }
+  ]
+}

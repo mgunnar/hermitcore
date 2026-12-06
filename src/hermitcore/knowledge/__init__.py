@@ -8,6 +8,8 @@ from functools import lru_cache
 from importlib import resources
 from typing import Any
 
+from hermitcore.knowledge.references import REFERENCE_MANIFEST_FILES
+
 KNOWLEDGE_BASE_VERSION = "2.0.0"
 
 # Explicit static manifest (preserves D-02 determinism and PyInstaller compatibility)
@@ -21,6 +23,8 @@ KNOWLEDGE_MANIFEST: dict[str, str] = {
     "qt": "qt.json",
     "misra_iso": "misra_iso.json",
 }
+
+ALL_KNOWLEDGE_MANIFEST_FILES: tuple[str, ...] = tuple(KNOWLEDGE_MANIFEST.values()) + REFERENCE_MANIFEST_FILES
 
 
 def list_knowledge_domains() -> tuple[str, ...]:

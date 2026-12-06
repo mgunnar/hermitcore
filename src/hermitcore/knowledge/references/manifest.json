@@ -1,0 +1,77 @@
+{
+  "schema_version": "1.0",
+  "catalog_version": "1.0.0",
+  "updated_at": "2026-12-06",
+  "integrity_algorithm": "canonical_json_sha256",
+  "cve_policy": "Phase 1 embeds normative standards, coding guidelines, and MITRE CWE weakness taxonomy only. Published CVEs are NEVER asserted without verified component+version evidence.",
+  "sources": {
+    "iso_cpp": {
+      "display_name": "ISO/IEC 14882 (C++ Standard)",
+      "organization": "ISO/IEC JTC 1/SC 22/WG21",
+      "version": "C++11 .. C++23 (14882:2024)",
+      "published_at": "2024-10-19",
+      "layer": "standard_guideline",
+      "license_note": "Clause identifiers, titles, and HermitCore own concise summaries only (no ISO full text reproduced)."
+    },
+    "iso_c": {
+      "display_name": "ISO/IEC 9899 (C Standard)",
+      "organization": "ISO/IEC JTC 1/SC 22/WG14",
+      "version": "C11 .. C23 (9899:2024)",
+      "published_at": "2024-10-31",
+      "layer": "standard_guideline",
+      "license_note": "Clause identifiers, titles, and HermitCore own concise summaries only (no ISO full text reproduced)."
+    },
+    "cpp_core_guidelines": {
+      "display_name": "C++ Core Guidelines",
+      "organization": "Standard C++ Foundation (isocpp)",
+      "version": "2025.01",
+      "published_at": "2025-01-01",
+      "layer": "standard_guideline",
+      "license_note": "MIT License — rule IDs and concise summaries."
+    },
+    "sei_cert": {
+      "display_name": "SEI CERT C / C++ Coding Standards",
+      "organization": "Carnegie Mellon University SEI",
+      "version": "2024",
+      "published_at": "2024-01-01",
+      "layer": "standard_guideline",
+      "license_note": "Rule IDs and concise guidance summaries with provenance."
+    },
+    "mitre_cwe": {
+      "display_name": "MITRE Common Weakness Enumeration (CWE)",
+      "organization": "The MITRE Corporation",
+      "version": "4.16",
+      "published_at": "2024-11-19",
+      "layer": "weakness_taxonomy",
+      "license_note": "CWE Terms of Use — weakness taxonomy identifiers and descriptions (not published CVEs)."
+    }
+  },
+  "files": {
+    "standards_iso_cg.json": {
+      "source_ids": [
+        "iso_cpp",
+        "iso_c",
+        "cpp_core_guidelines"
+      ],
+      "layer": "standard_guideline",
+      "record_count": 21,
+      "canonical_sha256": "aa900344f72ad5cd007d56b2b1c12d3065d2cf1d4f0728925d6d29f1116cb5f2"
+    },
+    "sei_cert.json": {
+      "source_ids": [
+        "sei_cert"
+      ],
+      "layer": "standard_guideline",
+      "record_count": 15,
+      "canonical_sha256": "d265f0eba2b6b555d988c3ea9479f7a21c1bf55f6b51b16128b014cd57c89a22"
+    },
+    "mitre_cwe.json": {
+      "source_ids": [
+        "mitre_cwe"
+      ],
+      "layer": "weakness_taxonomy",
+      "record_count": 18,
+      "canonical_sha256": "6915d946be5b7a0f877dda6b1f61574ae0ea8544ff5f340ce18988ba0093edbe"
+    }
+  }
+}

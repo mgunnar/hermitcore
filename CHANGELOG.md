@@ -3,7 +3,15 @@
 Todas as mudanças relevantes deste projeto seguem [Semantic Versioning](https://semver.org/) com tags anotadas no Git (`vX.Y.Z`) sobre a branch `main` para rastreabilidade e rollback imediato.
 
 ## [Unreleased] — `develop`
-- Em andamento: Onda 4 (Companion Sandbox Verifier externo em `tools/verifier/` com cópia isolada descartável, aplicação de `.diff`, compilação/sanitizers ASan/UBSan e verificação A/B antes vs depois).
+- Próximos itens: validação prática do build portátil PyInstaller (`hermitcore.spec`) e evolução contínua de regras/relatórios.
+
+## [0.4.0] — 2026-12-06 (`tag: v0.4.0`)
+- **Onda 4 (Cenário B — Companion Sandbox Verifier externo em `tools/verifier/`):**
+  - Módulo estritamente externo a `src/hermitcore/` (preservando 100% dos invariantes AST D-01: zero `subprocess`/rede no Core e zero mutação em `<ROOT>`).
+  - Cópia isolada descartável fora de `<ROOT>` (`tools/verifier/sandbox.py`) com **prova criptográfica SHA-256** de `<ROOT>` antes e depois da execução.
+  - Aplicador unified `.diff` 100% Python puro (`tools/verifier/patch_applier.py`, sem exigir `git` no PATH) com bloqueio de path traversal e suporte a diffs anonimizados (`<ROOT>/...`).
+  - Executor sandboxed de compiladores (`clang++`, `g++`, `cl`, `clang`, `gcc`), instrumentação (**ASan/UBSan** `-fsanitize=address,undefined` e MSVC `/fsanitize=address`) e comandos de teste customizados (`--test-cmd`) com `shell=False` e timeout estrito (`tools/verifier/compiler_runner.py`).
+  - Verificação A/B completa (`tools/verifier/runner.py`): compara Before vs. After do patch (erros de compilação, testes e re-auditoria estática HermitCore) e emite `verification_report.json` + `VERIFICATION_REPORT.md` via `py -3.11 -m tools.verifier`.
 
 ## [0.3.0] — 2026-12-06 (`tag: v0.3.0`)
 - **Onda 3 (Qualidade de Código AST + Segurança CWE + Supressões Inline/Baseline + Patches `.diff` Read-Only):**

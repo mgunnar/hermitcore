@@ -1581,7 +1581,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
   const P = DATA.patches || {};
   if (patchesEl) {
     if (P.exists && P.diff_content) {
-      const coloredDiff = String(P.diff_content).split("\n").map(ln => {
+      const coloredDiff = String(P.diff_content).split(/\\r?\\n/).map(ln => {
         if (ln.startsWith("+++") || ln.startsWith("---")) return `<div style="color:#93c5fd;font-weight:700;">${esc(ln)}</div>`;
         if (ln.startsWith("@@")) return `<div style="color:#c084fc;background:#1e1b4b55;padding:1px 4px;">${esc(ln)}</div>`;
         if (ln.startsWith("+")) return `<div style="color:#86efac;background:#064e3b55;">${esc(ln)}</div>`;

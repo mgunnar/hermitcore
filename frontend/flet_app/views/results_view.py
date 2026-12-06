@@ -322,6 +322,8 @@ def build_results_view(
         )
 
     for sec in detected_sections:
+        if sec.component_id in ("core.code_quality", "core.security_cwe"):
+            continue
         body_controls: list[ft.Control] = [
             ft.Text(sec.summary, size=13, color=p.text_primary),
         ]
@@ -1330,11 +1332,181 @@ def build_results_view(
             ],
         )
 
+    def _domain_rule_icon(rule_id: str) -> tuple[str, str]:
+        rid = (rule_id or "").upper()
+        if "CWE78" in rid:
+            return ("TERMINAL", p.accent_danger)
+        if "CWE120" in rid:
+            return ("MEMORY", "#F97316")
+        if "CWE134" in rid:
+            return ("TEXT_FIELDS", p.accent_warning)
+        if "CWE416" in rid:
+            return ("BUG_REPORT", p.accent_danger)
+        if "CWE190" in rid:
+            return ("CALCULATE", "#F97316")
+        if "CWE327" in rid:
+            return ("LOCK_OPEN", "#EAB308")
+        if "CYCLOMATIC" in rid:
+            return ("ACCOUNT_TREE", "#38BDF8")
+        if "NESTING" in rid:
+            return ("LAYERS", p.accent_warning)
+        if "OVERSIZED" in rid:
+            return ("STRAIGHTEN", p.accent_primary)
+        if "GOD-CLASS" in rid:
+            return ("VIEW_IN_AR", "#A855F7")
+        return ("INFO_OUTLINE", p.text_muted)
+
+    def _build_domain_tab(
+        sec_id: str,
+        domain_findings: list[FindingItemDTO],
+        title_txt: str,
+        empty_txt: str,
+    ) -> ft.Control:
+        sec = sec_by_cid.get(sec_id)
+        m = sec.metrics if sec else {}
+        if sec_id == "core.code_quality":
+            kpi_strip = ft.Row(
+                spacing=10,
+                controls=[
+                    kpi_card("Funções Medidas", str(m.get("functions_measured", 0)), p.accent_primary, "FUNCTIONS"),
+                    kpi_card(
+                        "CC Média / Máx.",
+                        f"{m.get('avg_cyclomatic', 0)} / {m.get('max_cyclomatic', 0)}",
+                        p.accent_warning if int(m.get("max_cyclomatic", 0) or 0) >= 15 else p.accent_success,
+                        "ACCOUNT_TREE",
+                    ),
+                    kpi_card(
+                        "Aninhamento Máx.",
+                        str(m.get("max_nesting", 0)),
+                        p.accent_warning if int(m.get("max_nesting", 0) or 0) >= 5 else p.accent_success,
+                        "LAYERS",
+                    ),
+                    kpi_card(
+                        "Alertas Qualidade",
+                        str(len(domain_findings)),
+                        p.accent_warning if domain_findings else p.accent_success,
+                        "SPEED",
+                    ),
+                ],
+            )
+        else:
+            crit_c = sum(1 for x in domain_findings if x.severity == "Critical")
+            high_c = sum(1 for x in domain_findings if x.severity == "High")
+            kpi_strip = ft.Row(
+                spacing=10,
+                controls=[
+                    kpi_card(
+                        "Sinais CWE Totais",
+                        str(m.get("total_security_signals", len(domain_findings))),
+                        p.accent_danger if domain_findings else p.accent_success,
+                        "SECURITY",
+                    ),
+                    kpi_card(
+                        "Critical / High",
+                        f"{crit_c} / {high_c}",
+                        p.accent_danger if (crit_c or high_c) else p.accent_success,
+                        "GPP_MAYBE",
+                    ),
+                    kpi_card(
+                        "CWE-416/415 (UAF)",
+                        str(m.get("cwe416_count", 0)),
+                        p.accent_danger if int(m.get("cwe416_count", 0) or 0) > 0 else p.accent_success,
+                        "BUG_REPORT",
+                    ),
+                    kpi_card(
+                        "CWE-78 / CWE-120",
+                        f"{m.get('cwe78_count', 0)} / {m.get('cwe120_count', 0)}",
+                        "#F97316" if (int(m.get("cwe78_count", 0) or 0) or int(m.get("cwe120_count", 0) or 0)) else p.accent_success,
+                        "TERMINAL",
+                    ),
+                ],
+            )
+
+        cards: list[ft.Control] = [
+            kpi_strip,
+        ]
+        if sec and sec.tables:
+            for tbl in sec.tables:
+                cards.append(
+                    surface_card(
+                        str(tbl.get("title", title_txt)),
+                        subtitle=sec.summary,
+                        content=styled_data_table(list(tbl.get("headers", [])), list(tbl.get("rows", []))),
+                    )
+                )
+
+        if domain_findings:
+            for f_item in domain_findings:
+                ic_name, ic_col = _domain_rule_icon(f_item.rule_id)
+                ev_buttons: list[ft.Control] = []
+                for ev in f_item.evidence[:5]:
+                    if not ev.path:
+                        continue
+                    lbl = f"{Path(ev.path).name}:{ev.line_start or 1}"
+                    ev_buttons.append(
+                        ft.OutlinedButton(
+                            content=lbl,
+                            icon=icon("CODE"),
+                            on_click=lambda _e, _fp=ev.path, _ln=(ev.line_start or 1): _jump_to_code(_fp, _ln),
+                        )
+                    )
+                cards.append(
+                    surface_card(
+                        f"{f_item.rule_id} — {f_item.title}",
+                        subtitle=f"{len(f_item.evidence)} ocorrência(s)  •  Esforço: {f_item.hours_friendly or '-'}",
+                        trailing=ft.Row(
+                            tight=True,
+                            spacing=8,
+                            controls=[
+                                ft.Icon(icon(ic_name), color=ic_col, size=22),
+                                severity_badge(f_item.severity),
+                            ],
+                        ),
+                        content=ft.Column(
+                            spacing=6,
+                            controls=[
+                                ft.Text(f_item.description, size=12, color=p.text_muted),
+                                ft.Text(f"Recomendação: {f_item.recommendation}", size=12, color=p.accent_success),
+                                *(
+                                    [ft.Row(wrap=True, spacing=8, controls=ev_buttons)]
+                                    if ev_buttons
+                                    else []
+                                ),
+                            ],
+                        ),
+                    )
+                )
+        else:
+            cards.append(info_banner(empty_txt, "success"))
+
+        return ft.Column(scroll=ft.ScrollMode.ALWAYS, expand=True, spacing=12, controls=cards)
+
+    quality_findings = [
+        f for f in audit.findings if f.rule_id.startswith("QUAL-") or f.origin_component == "core.code_quality"
+    ]
+    security_findings = [
+        f for f in audit.findings if f.rule_id.startswith("SEC-") or f.origin_component == "core.security_cwe"
+    ]
+    tab_quality = _build_domain_tab(
+        "core.code_quality",
+        quality_findings,
+        "Qualidade de Código & Complexidade (AST)",
+        "Nenhum alerta de complexidade ciclomática, aninhamento profundo ou classe monolítica encontrado.",
+    )
+    tab_security = _build_domain_tab(
+        "core.security_cwe",
+        security_findings,
+        "Segurança Estática (MITRE CWE)",
+        "Nenhum padrão de vulnerabilidade CWE (CWE-78, CWE-120, CWE-134, CWE-416, CWE-190, CWE-327) detectado.",
+    )
+
     tab_bodies: list[ft.Control] = [
         tab_overview,
         tab_code,
         tab_tasks,
         tab_findings,
+        tab_quality,
+        tab_security,
         tab_patches,
         tab_md,
         tab_artifacts,
@@ -1379,6 +1551,8 @@ def build_results_view(
                         ft.Tab(label=f"Arquivos & Código ({len(audit.affected_files)})", icon=icon("CODE")),
                         ft.Tab(label=f"Tarefas & Horas ({len(audit.roadmap_tasks)})", icon=icon("SCHEDULE")),
                         ft.Tab(label=f"Findings ({audit.findings_total})", icon=icon("LIST_ALT")),
+                        ft.Tab(label=f"Qualidade ({len(quality_findings)})", icon=icon("SPEED")),
+                        ft.Tab(label=f"Segurança CWE ({len(security_findings)})", icon=icon("SECURITY")),
                         ft.Tab(label=f"Patches .diff ({audit.suggested_patch_files_count})", icon=icon("DIFFERENCE")),
                         ft.Tab(label="Markdown (.md)", icon=icon("ARTICLE")),
                         ft.Tab(label="HTML & PDF", icon=icon("PICTURE_AS_PDF")),

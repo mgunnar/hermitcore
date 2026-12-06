@@ -48,14 +48,19 @@ def test_html_report_js_defines_sevbadge_and_renders_blocked_verdict_cleanly(tmp
     for fn_name in (
         "esc",
         "sevBadge",
+        "domainIconSvg",
         "statusIconSvg",
         "fmtHours",
         "renderOverviewPanel",
+        "renderDomainTab",
         "switchTab",
         "renderIssuesList",
         "renderFileCode",
     ):
         assert f"function {fn_name}(" in js, f"Missing JS function definition: {fn_name}"
+
+    assert 'id="panel-quality"' in html
+    assert 'id="panel-security"' in html
 
     assert js.index("function sevBadge(") < js.index("sevBadge(b.severity)")
     assert "http://" not in html and "https://" not in html

@@ -3,7 +3,13 @@
 Todas as mudanças relevantes deste projeto seguem [Semantic Versioning](https://semver.org/) com tags anotadas no Git (`vX.Y.Z`) sobre a branch `main` para rastreabilidade e rollback imediato.
 
 ## [Unreleased] — `develop`
-- Próximos itens: validação prática do build portátil PyInstaller (`hermitcore.spec`) em runtime Windows.
+- Próximos itens: validação prática do build portátil PyInstaller (`hermitcore.spec`) e arquitetura de Reference Intelligence offline.
+
+## [0.5.1] — 2026-12-06 (`tag: v0.5.1`)
+- **Bugfix Crítico HTML (`fix/html-js-newline-syntax`):** corrigido `SyntaxError` no JavaScript inline de `html_report.py` causado por `\n` não escapado em string Python `"""..."""` (`split("\n")` → `split(/\\r?\\n/)`), e adicionada validação real via `node --check` na suíte de testes (`test_html_report_integrity.py`).
+- **Abas Dedicadas com Ícones Significativos (`feat/quality-and-cwe-dedicated-tabs`):**
+  - Nova aba **`Qualidade & Complexidade`** (HTML com ícones SVG vetoriais + GUI Flet com ícones `SPEED`, `ACCOUNT_TREE`, `LAYERS`, `STRAIGHTEN`, `VIEW_IN_AR`).
+  - Nova aba **`Segurança CWE`** (HTML com ícones SVG vetoriais + GUI Flet com ícones `SECURITY`, `TERMINAL`, `MEMORY`, `TEXT_FIELDS`, `BUG_REPORT`, `CALCULATE`, `LOCK_OPEN` e salto direto para a linha no código).
 
 ## [0.5.0] — 2026-12-06 (`tag: v0.5.0`)
 - **Bugfixes Críticos (em branches `fix/*` dedicadas):**

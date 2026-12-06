@@ -768,6 +768,8 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
   <button class="tab-btn" data-tab="issues">Issues (<span id="cnt-issues">0</span>)</button>
   <button class="tab-btn" data-tab="files">Arquivos &amp; C&oacute;digo (<span id="cnt-files">0</span>)</button>
   <button class="tab-btn" data-tab="tasks">Tarefas &amp; Horas (<span id="cnt-tasks">0</span>)</button>
+  <button class="tab-btn" data-tab="quality"><svg width="14" height="14" viewBox="0 0 24 24" style="vertical-align:-2px;margin-right:4px;"><path d="M12 4a9 9 0 0 0-9 9c0 2.7 1.2 5.1 3.1 6.7l1.4-1.4A7 7 0 1 1 19 13c0 1.9-.8 3.6-2 4.9l1.4 1.4A8.96 8.96 0 0 0 21 13a9 9 0 0 0-9-9zm0 4v5l3.5 3.5 1.4-1.4-2.9-2.9V8h-2z" fill="#38bdf8"/></svg>Qualidade &amp; Complexidade (<span id="cnt-quality">0</span>)</button>
+  <button class="tab-btn" data-tab="security"><svg width="14" height="14" viewBox="0 0 24 24" style="vertical-align:-2px;margin-right:4px;"><path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm0 11h-2V7h2v6zm0 4h-2v-2h2v2z" fill="#f87171"/></svg>Seguran&ccedil;a CWE (<span id="cnt-security">0</span>)</button>
   <button class="tab-btn" data-tab="components">Componentes &amp; Matrizes (<span id="cnt-sections">0</span>)</button>
   <button class="tab-btn" data-tab="patches">Patches .diff (<span id="cnt-patches">0</span>)</button>
   <button class="tab-btn" data-tab="markdown">Relat&oacute;rios .md (<span id="cnt-md">0</span>)</button>
@@ -816,6 +818,12 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
   <!-- TAB 3: TASKS & HOURS -->
   <section class="panel" id="panel-tasks"></section>
 
+  <!-- TAB 3b: CODE QUALITY & COMPLEXITY -->
+  <section class="panel" id="panel-quality"></section>
+
+  <!-- TAB 3c: SECURITY (CWE) -->
+  <section class="panel" id="panel-security"></section>
+
   <!-- TAB 4: COMPONENT MATRICES -->
   <section class="panel" id="panel-components"></section>
 
@@ -847,6 +855,42 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
   function sevBadge(s) {
     const label = esc(s || "Informational");
     return `<span class="sev sev-${label}">${label}</span>`;
+  }
+
+  function domainIconSvg(ruleId, size) {
+    const sz = size || 18;
+    const rid = String(ruleId || "").toUpperCase();
+    if (rid.includes("CWE78")) {
+      return `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" style="vertical-align:middle;flex-shrink:0;" aria-label="Command Injection"><rect x="2" y="4" width="20" height="16" rx="3" fill="#ef4444"/><path d="M6 9l3.5 3L6 15M11.5 15h6" stroke="#ffffff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    }
+    if (rid.includes("CWE120")) {
+      return `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" style="vertical-align:middle;flex-shrink:0;" aria-label="Buffer Overflow"><rect x="3" y="6" width="18" height="12" rx="2" fill="#f97316"/><path d="M7 10v4M11 10v4M15 10v4M19 9l2 3-2 3" stroke="#ffffff" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>`;
+    }
+    if (rid.includes("CWE134")) {
+      return `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" style="vertical-align:middle;flex-shrink:0;" aria-label="Format String"><circle cx="12" cy="12" r="10" fill="#f59e0b"/><text x="12" y="16" text-anchor="middle" fill="#0b1120" font-size="11" font-weight="800">%s</text></svg>`;
+    }
+    if (rid.includes("CWE416")) {
+      return `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" style="vertical-align:middle;flex-shrink:0;" aria-label="Use-After-Free"><circle cx="12" cy="12" r="10" fill="#ef4444"/><path d="M8 12h8M12 8v8M7 7l10 10" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/></svg>`;
+    }
+    if (rid.includes("CWE190")) {
+      return `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" style="vertical-align:middle;flex-shrink:0;" aria-label="Integer Overflow"><rect x="3" y="3" width="18" height="18" rx="4" fill="#f97316"/><text x="12" y="16" text-anchor="middle" fill="#ffffff" font-size="12" font-weight="800">++</text></svg>`;
+    }
+    if (rid.includes("CWE327")) {
+      return `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" style="vertical-align:middle;flex-shrink:0;" aria-label="Weak Crypto"><rect x="5" y="11" width="14" height="10" rx="2" fill="#eab308"/><path d="M8 11V7a4 4 0 0 1 7.6-1.6" stroke="#eab308" stroke-width="2.2" fill="none" stroke-linecap="round"/><circle cx="12" cy="16" r="1.5" fill="#0b1120"/></svg>`;
+    }
+    if (rid.includes("CYCLOMATIC")) {
+      return `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" style="vertical-align:middle;flex-shrink:0;" aria-label="Cyclomatic Complexity"><circle cx="6" cy="6" r="3" fill="#38bdf8"/><circle cx="18" cy="6" r="3" fill="#f59e0b"/><circle cx="18" cy="18" r="3" fill="#ef4444"/><path d="M6 9v6a3 3 0 0 0 3 3h6M9 6h6" stroke="#94a3b8" stroke-width="2" fill="none"/></svg>`;
+    }
+    if (rid.includes("NESTING")) {
+      return `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" style="vertical-align:middle;flex-shrink:0;" aria-label="Deep Nesting"><path d="M4 5h16v3H4V5zm3 5h13v3H7v-3zm3 5h10v3H10v-3z" fill="#f59e0b"/></svg>`;
+    }
+    if (rid.includes("OVERSIZED")) {
+      return `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" style="vertical-align:middle;flex-shrink:0;" aria-label="Oversized Function"><rect x="7" y="2" width="10" height="20" rx="2" fill="#3b82f6"/><path d="M10 6h4M10 10h4M10 14h4M10 18h4" stroke="#ffffff" stroke-width="1.8"/></svg>`;
+    }
+    if (rid.includes("GOD-CLASS")) {
+      return `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" style="vertical-align:middle;flex-shrink:0;" aria-label="God Class"><polygon points="12,2 21,7 21,17 12,22 3,17 3,7" fill="#a855f7"/><path d="M12 22V12M21 7l-9 5-9-5" stroke="#ffffff" stroke-width="1.6" fill="none"/></svg>`;
+    }
+    return `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" style="vertical-align:middle;flex-shrink:0;"><circle cx="12" cy="12" r="9" fill="#64748b"/></svg>`;
   }
 
   function statusIconSvg(code, size) {
@@ -910,10 +954,16 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
       </div>`;
   }
 
+  const qualityIssues = DATA.issues.filter(it => String(it.rule_id || "").startsWith("QUAL-") || it.origin_component === "core.code_quality");
+  const securityIssues = DATA.issues.filter(it => String(it.rule_id || "").startsWith("SEC-") || it.origin_component === "core.security_cwe");
+  const otherSections = DATA.sections.filter(s => s.component_id !== "core.code_quality" && s.component_id !== "core.security_cwe");
+
   document.getElementById("cnt-issues").textContent = DATA.issues.length;
   document.getElementById("cnt-files").textContent = DATA.files.length;
   document.getElementById("cnt-tasks").textContent = DATA.tasks.length;
-  document.getElementById("cnt-sections").textContent = DATA.sections.length;
+  document.getElementById("cnt-quality").textContent = qualityIssues.length;
+  document.getElementById("cnt-security").textContent = securityIssues.length;
+  document.getElementById("cnt-sections").textContent = otherSections.length;
   document.getElementById("cnt-patches").textContent = (DATA.patches && DATA.patches.exists) ? DATA.patches.files_count : 0;
   document.getElementById("cnt-md").textContent = DATA.markdown_reports.length;
 
@@ -1556,9 +1606,102 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     </div>
     ${taskCards}`;
 
+  // --- DEDICATED QUALITY & COMPLEXITY TAB ---
+  function renderDomainTab(elId, secId, domainIssues, emptyMsg, headerTitle, subtitle) {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    const sec = DATA.sections.find(s => s.component_id === secId) || null;
+    const m = (sec && sec.metrics) ? sec.metrics : {};
+    let kpiCards = "";
+    if (secId === "core.code_quality") {
+      kpiCards = [
+        ["Fun\u00e7\u00f5es Medidas", m.functions_measured || 0, "#38bdf8"],
+        ["CC M\u00e9dia / M\u00e1xima", `${m.avg_cyclomatic || 0} / ${m.max_cyclomatic || 0}`, (m.max_cyclomatic || 0) >= 15 ? "#f59e0b" : "#34d399"],
+        ["Aninhamento M\u00e1x.", m.max_nesting || 0, (m.max_nesting || 0) >= 5 ? "#f59e0b" : "#34d399"],
+        ["Alertas de Qualidade", domainIssues.length, domainIssues.length ? "#fbbf24" : "#34d399"]
+      ].map(([l, v, c]) => `<div class="kpi"><div class="lbl">${esc(l)}</div><div class="val" style="color:${c}">${esc(v)}</div></div>`).join("");
+    } else {
+      const critC = domainIssues.filter(x => x.severity === "Critical").length;
+      const highC = domainIssues.filter(x => x.severity === "High").length;
+      kpiCards = [
+        ["Sinais CWE Totais", m.total_security_signals || domainIssues.length, domainIssues.length ? "#f87171" : "#34d399"],
+        ["Critical / High", `${critC} / ${highC}`, (critC || highC) ? "#ef4444" : "#34d399"],
+        ["CWE-416/415 (UAF)", m.cwe416_count || 0, (m.cwe416_count || 0) ? "#f87171" : "#34d399"],
+        ["CWE-78 / CWE-120", `${m.cwe78_count || 0} / ${m.cwe120_count || 0}`, ((m.cwe78_count || 0) || (m.cwe120_count || 0)) ? "#f97316" : "#34d399"]
+      ].map(([l, v, c]) => `<div class="kpi"><div class="lbl">${esc(l)}</div><div class="val" style="color:${c}">${esc(v)}</div></div>`).join("");
+    }
+
+    const tblsHtml = (sec && sec.tables && sec.tables.length)
+      ? sec.tables.map(t => `
+          <div class="card">
+            <h3>${esc(t.title || "Tabela")}</h3>
+            <table>
+              <thead><tr>${(t.headers || []).map(h => `<th>${esc(h)}</th>`).join("")}</tr></thead>
+              <tbody>${(t.rows || []).map(r => `<tr>${r.map((c, ci) => ci === 0 ? `<td style="display:flex;align-items:center;gap:6px;">${domainIconSvg(r[1] || r[0], 16)}<strong>${esc(c)}</strong></td>` : `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody>
+            </table>
+          </div>`).join("")
+      : "";
+
+    const issueCardsHtml = domainIssues.length
+      ? domainIssues.map(it => {
+          const evBtns = (it.evidence || []).slice(0, 6).map(ev => {
+            const loc = ev.line_start ? `${ev.rel_path}:${ev.line_start}` : ev.rel_path;
+            return `<button class="btn-link" data-jump-file="${esc(ev.path)}" data-jump-line="${Number(ev.line_start || 1)}">${esc(loc)}</button>`;
+          }).join("");
+          return `
+            <div class="card">
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                ${domainIconSvg(it.rule_id, 22)}
+                ${sevBadge(it.severity)}
+                <strong>${esc(it.rule_id)}</strong>
+                <span style="font-size:14px;font-weight:700;">${esc(it.title)}</span>
+                <span class="pill" style="margin-left:auto;color:#93c5fd;">${it.evidence.length} ocorr. &bull; ${esc(it.hours_label)}</span>
+              </div>
+              <p style="margin:8px 0 6px 0;color:var(--muted);font-size:12.5px;">${esc(it.description)}</p>
+              <p style="margin:0 0 8px 0;color:#6ee7b7;font-size:12.5px;"><strong>Recomenda&ccedil;&atilde;o:</strong> ${esc(it.recommendation)}</p>
+              ${evBtns ? `<div style="margin-top:6px;">${evBtns}</div>` : ""}
+            </div>`;
+        }).join("")
+      : `<div class="card" style="border-color:#10b981;color:#6ee7b7;display:flex;align-items:center;gap:10px;">${statusIconSvg("ready", 22)}<span>${esc(emptyMsg)}</span></div>`;
+
+    el.innerHTML = `
+      <div class="card">
+        <h2 style="margin:0 0 4px 0;font-size:17px;">${esc(headerTitle)}</h2>
+        <div style="font-size:12px;color:var(--muted);">${esc(sec ? sec.summary : subtitle)}</div>
+      </div>
+      <div class="kpi-strip" style="padding:0 0 14px 0;">${kpiCards}</div>
+      ${tblsHtml}
+      <h3 style="margin:8px 0 10px 0;font-size:14px;">Apontamentos Detectados (${domainIssues.length})</h3>
+      ${issueCardsHtml}
+    `;
+
+    el.querySelectorAll("[data-jump-file]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        window.openFileInExplorer(btn.dataset.jumpFile, Number(btn.dataset.jumpLine || 1));
+      });
+    });
+  }
+
+  renderDomainTab(
+    "panel-quality",
+    "core.code_quality",
+    qualityIssues,
+    "Nenhum alerta de complexidade ciclom\u00e1tica, aninhamento profundo ou God Class detectado.",
+    "Qualidade de C\u00f3digo & Complexidade (AST)",
+    "M\u00e9tricas estruturais de manutenibilidade extra\u00eddas via AST offline."
+  );
+  renderDomainTab(
+    "panel-security",
+    "core.security_cwe",
+    securityIssues,
+    "Nenhum padr\u00e3o de vulnerabilidade CWE (CWE-78, CWE-120, CWE-134, CWE-416, CWE-190, CWE-327) detectado.",
+    "Seguran\u00e7a Est\u00e1tica (MITRE CWE)",
+    "Varredura est\u00e1tica offline de fraquezas de seguran\u00e7a em C/C++."
+  );
+
   // --- COMPONENTS & MATRICES TAB ---
   const compEl = document.getElementById("panel-components");
-  compEl.innerHTML = DATA.sections.map(s => {
+  compEl.innerHTML = otherSections.map(s => {
     const tbls = (s.tables || []).map(t => `
       <h4 style="margin:12px 0 4px 0;color:#60a5fa;">${esc(t.title || "Tabela")}</h4>
       <table>

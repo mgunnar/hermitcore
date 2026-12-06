@@ -658,9 +658,17 @@ def format_run_table(runs: list[AuditRunSummary]) -> str:
 def run_environment_diagnostics() -> dict[str, str]:
     """Passive, offline diagnostics for the tool environment (no network, no process execution)."""
     from hermitcore.ast_engine import is_tree_sitter_available
+    from hermitcore.knowledge.references import get_reference_catalog_status
     from hermitcore.reporting.pdf_report import is_pdf_backend_available
     from hermitcore.util.environment import detect_local_toolchains_passively
 
+    ref_st = get_reference_catalog_status()
+    ref_summary = (
+        f"v{ref_st['catalog_version']} ({ref_st['updated_at']}) · "
+        f"{ref_st['references_total']} refs ({ref_st['standards_guidelines_count']} normas/guidelines, "
+        f"{ref_st['weakness_taxonomy_count']} CWE) · "
+        f"{'SHA-256 OK' if ref_st['integrity_ok'] else 'SHA-256 ERRO'}"
+    )
     diag: dict[str, str] = {
         "tool_version": __version__,
         "python_version": sys.version.split()[0],
@@ -668,6 +676,7 @@ def run_environment_diagnostics() -> dict[str, str]:
         "platform": platform.platform(),
         "pdf_backend_fpdf2": "available" if is_pdf_backend_available() else "missing (install from wheelhouse/pdf)",
         "ast_engine_tree_sitter": "available" if is_tree_sitter_available() else "missing (stdlib fallback active)",
+        "reference_intel_catalog": ref_summary,
         "preferences_file": str(preferences_path()),
     }
     for k, v in detect_local_toolchains_passively().items():

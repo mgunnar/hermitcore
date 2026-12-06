@@ -81,6 +81,7 @@ class RuleDefinition:
     origin_label: str = "Core"
     effort_profile: str = ""
     tags: tuple[str, ...] = ()
+    references: tuple[str, ...] = ()
     explanation: RuleExplanation | None = None
 
     @property
@@ -138,6 +139,7 @@ def _parse_rule_entry(entry: dict[str, Any], default_owner: str) -> RuleDefiniti
         origin_label=str(entry.get("origin_label") or "Core"),
         effort_profile=str(entry.get("effort_profile") or ""),
         tags=tuple(str(t) for t in entry.get("tags", [])),
+        references=tuple(str(r).strip() for r in entry.get("references", []) if str(r).strip()),
         explanation=expl,
     )
 
@@ -181,6 +183,17 @@ def get_builtin_rule(rule_id: str) -> RuleDefinition | None:
     """Return the built-in `RuleDefinition` for `rule_id`, or `None` if unknown."""
     by_id, _ = _load_domain_index()
     return by_id.get((rule_id or "").strip())
+
+
+def get_rule_references(rule_id: str) -> list[dict[str, Any]]:
+    """Resolve structured offline Reference Intelligence entries (ISO, Core Guidelines, SEI CERT, MITRE CWE) for a rule."""
+    from hermitcore.knowledge.references import resolve_references_for_rule
+
+    rdef = get_builtin_rule(rule_id)
+    std_ref = rdef.explanation.standard_ref if (rdef and rdef.explanation) else ""
+    explicit = rdef.references if rdef else ()
+    entries = resolve_references_for_rule(rule_id, standard_ref=std_ref, explicit_refs=explicit)
+    return [e.to_dict() for e in entries]
 
 
 def get_rules_for_owner(owner_component: str) -> tuple[RuleDefinition, ...]:

@@ -1,0 +1,205 @@
+{
+  "schema_version": "1.0",
+  "layer": "weakness_taxonomy",
+  "description": "Structured offline subset of MITRE CWE v4.16 weakness taxonomy mapped to static findings (weakness categories only — never asserts a published CVE without verified component+version evidence).",
+  "entries": [
+    {
+      "ref_id": "CWE-78",
+      "source_id": "mitre_cwe",
+      "layer": "weakness_taxonomy",
+      "code": "CWE-78",
+      "title": "Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')",
+      "summary": "Constructing OS command strings with externally influenced input passed to a shell interpreter (system/popen/WinExec) enables arbitrary command execution.",
+      "edition": "MITRE CWE 4.16",
+      "published_date": "2024-11-19",
+      "official_locator": "cwe.mitre.org/data/definitions/78.html"
+    },
+    {
+      "ref_id": "CWE-119",
+      "source_id": "mitre_cwe",
+      "layer": "weakness_taxonomy",
+      "code": "CWE-119",
+      "title": "Improper Restriction of Operations within the Bounds of a Memory Buffer",
+      "summary": "Reading or writing memory outside the intended buffer boundaries causes crashes, data corruption, or arbitrary code execution.",
+      "edition": "MITRE CWE 4.16",
+      "published_date": "2024-11-19",
+      "official_locator": "cwe.mitre.org/data/definitions/119.html"
+    },
+    {
+      "ref_id": "CWE-120",
+      "source_id": "mitre_cwe",
+      "layer": "weakness_taxonomy",
+      "code": "CWE-120",
+      "title": "Buffer Copy without Checking Size of Input ('Classic Buffer Overflow')",
+      "summary": "Copying input into a buffer without verifying destination size (strcpy, strcat, sprintf, gets) overflows adjacent stack or heap memory.",
+      "edition": "MITRE CWE 4.16",
+      "published_date": "2024-11-19",
+      "official_locator": "cwe.mitre.org/data/definitions/120.html"
+    },
+    {
+      "ref_id": "CWE-121",
+      "source_id": "mitre_cwe",
+      "layer": "weakness_taxonomy",
+      "code": "CWE-121",
+      "title": "Stack-based Buffer Overflow",
+      "summary": "Unbounded stack allocations (alloca, unchecked VLAs, fixed stack arrays with unbounded writes) corrupt stack frames or exhaust stack space.",
+      "edition": "MITRE CWE 4.16",
+      "published_date": "2024-11-19",
+      "official_locator": "cwe.mitre.org/data/definitions/121.html"
+    },
+    {
+      "ref_id": "CWE-134",
+      "source_id": "mitre_cwe",
+      "layer": "weakness_taxonomy",
+      "code": "CWE-134",
+      "title": "Use of Externally-Controlled Format String",
+      "summary": "Passing dynamic strings as format arguments to printf-family functions allows memory disclosure (%x/%s) or arbitrary writes (%n).",
+      "edition": "MITRE CWE 4.16",
+      "published_date": "2024-11-19",
+      "official_locator": "cwe.mitre.org/data/definitions/134.html"
+    },
+    {
+      "ref_id": "CWE-190",
+      "source_id": "mitre_cwe",
+      "layer": "weakness_taxonomy",
+      "code": "CWE-190",
+      "title": "Integer Overflow or Wraparound",
+      "summary": "Unchecked arithmetic wraparound (especially in memory allocation size expressions) yields undersized buffers leading to heap overflows.",
+      "edition": "MITRE CWE 4.16",
+      "published_date": "2024-11-19",
+      "official_locator": "cwe.mitre.org/data/definitions/190.html"
+    },
+    {
+      "ref_id": "CWE-242",
+      "source_id": "mitre_cwe",
+      "layer": "weakness_taxonomy",
+      "code": "CWE-242",
+      "title": "Use of Inherently Dangerous Function",
+      "summary": "Functions such as gets() cannot be used safely under any input condition and were removed from ISO C11/C++14.",
+      "edition": "MITRE CWE 4.16",
+      "published_date": "2024-11-19",
+      "official_locator": "cwe.mitre.org/data/definitions/242.html"
+    },
+    {
+      "ref_id": "CWE-327",
+      "source_id": "mitre_cwe",
+      "layer": "weakness_taxonomy",
+      "code": "CWE-327",
+      "title": "Use of a Broken or Risky Cryptographic Algorithm",
+      "summary": "Using broken hashes or ciphers (MD5, SHA-1, DES, RC4) weakens confidentiality and integrity guarantees.",
+      "edition": "MITRE CWE 4.16",
+      "published_date": "2024-11-19",
+      "official_locator": "cwe.mitre.org/data/definitions/327.html"
+    },
+    {
+      "ref_id": "CWE-338",
+      "source_id": "mitre_cwe",
+      "layer": "weakness_taxonomy",
+      "code": "CWE-338",
+      "title": "Use of Cryptographically Weak Pseudo-Random Number Generator (PRNG)",
+      "summary": "Using predictable PRNGs such as rand() for tokens, nonces, or cryptographic keys allows attackers to guess generated values.",
+      "edition": "MITRE CWE 4.16",
+      "published_date": "2024-11-19",
+      "official_locator": "cwe.mitre.org/data/definitions/338.html"
+    },
+    {
+      "ref_id": "CWE-377",
+      "source_id": "mitre_cwe",
+      "layer": "weakness_taxonomy",
+      "code": "CWE-377",
+      "title": "Insecure Temporary File",
+      "summary": "Predictable temporary file creation APIs (tmpnam/mktemp) expose symlink and race-condition attacks.",
+      "edition": "MITRE CWE 4.16",
+      "published_date": "2024-11-19",
+      "official_locator": "cwe.mitre.org/data/definitions/377.html"
+    },
+    {
+      "ref_id": "CWE-401",
+      "source_id": "mitre_cwe",
+      "layer": "weakness_taxonomy",
+      "code": "CWE-401",
+      "title": "Missing Release of Memory after Effective Lifetime",
+      "summary": "Missing virtual destructors or incomplete Rule-of-3/5 ownership management leaks memory and OS handles.",
+      "edition": "MITRE CWE 4.16",
+      "published_date": "2024-11-19",
+      "official_locator": "cwe.mitre.org/data/definitions/401.html"
+    },
+    {
+      "ref_id": "CWE-415",
+      "source_id": "mitre_cwe",
+      "layer": "weakness_taxonomy",
+      "code": "CWE-415",
+      "title": "Double Free",
+      "summary": "Freeing the same heap memory twice corrupts allocator metadata and can enable arbitrary write primitives.",
+      "edition": "MITRE CWE 4.16",
+      "published_date": "2024-11-19",
+      "official_locator": "cwe.mitre.org/data/definitions/415.html"
+    },
+    {
+      "ref_id": "CWE-416",
+      "source_id": "mitre_cwe",
+      "layer": "weakness_taxonomy",
+      "code": "CWE-416",
+      "title": "Use After Free",
+      "summary": "Referencing memory after it has been freed causes crashes, corrupted values, or exploitable memory safety failures.",
+      "edition": "MITRE CWE 4.16",
+      "published_date": "2024-11-19",
+      "official_locator": "cwe.mitre.org/data/definitions/416.html"
+    },
+    {
+      "ref_id": "CWE-676",
+      "source_id": "mitre_cwe",
+      "layer": "weakness_taxonomy",
+      "code": "CWE-676",
+      "title": "Use of Potentially Dangerous Function",
+      "summary": "Invoking unsafe C library or legacy APIs without bounds checking increases exposure to memory corruption.",
+      "edition": "MITRE CWE 4.16",
+      "published_date": "2024-11-19",
+      "official_locator": "cwe.mitre.org/data/definitions/676.html"
+    },
+    {
+      "ref_id": "CWE-681",
+      "source_id": "mitre_cwe",
+      "layer": "weakness_taxonomy",
+      "code": "CWE-681",
+      "title": "Incorrect Conversion between Numeric Types",
+      "summary": "Truncating 64-bit pointers or size_t to 32-bit int/DWORD/long during x64 migration causes silent corruption and crashes.",
+      "edition": "MITRE CWE 4.16",
+      "published_date": "2024-11-19",
+      "official_locator": "cwe.mitre.org/data/definitions/681.html"
+    },
+    {
+      "ref_id": "CWE-704",
+      "source_id": "mitre_cwe",
+      "layer": "weakness_taxonomy",
+      "code": "CWE-704",
+      "title": "Incorrect Type Conversion or Cast",
+      "summary": "Unsafe C-style or pointer-to-integer casts bypass type safety and break LLP64/ABI assumptions.",
+      "edition": "MITRE CWE 4.16",
+      "published_date": "2024-11-19",
+      "official_locator": "cwe.mitre.org/data/definitions/704.html"
+    },
+    {
+      "ref_id": "CWE-758",
+      "source_id": "mitre_cwe",
+      "layer": "weakness_taxonomy",
+      "code": "CWE-758",
+      "title": "Reliance on Undefined, Unspecified, or Implementation-Defined Behavior",
+      "summary": "Relying on UB (e.g., realloc(p, 0), deleting without virtual dtor, ODR violations, unbalanced #pragma pack) breaks across compiler upgrades.",
+      "edition": "MITRE CWE 4.16",
+      "published_date": "2024-11-19",
+      "official_locator": "cwe.mitre.org/data/definitions/758.html"
+    },
+    {
+      "ref_id": "CWE-1121",
+      "source_id": "mitre_cwe",
+      "layer": "weakness_taxonomy",
+      "code": "CWE-1121",
+      "title": "Excessive McCabe Cyclomatic Complexity",
+      "summary": "Excessively complex or deeply nested control flow impairs maintainability and elevates defect density during modernization.",
+      "edition": "MITRE CWE 4.16",
+      "published_date": "2024-11-19",
+      "official_locator": "cwe.mitre.org/data/definitions/1121.html"
+    }
+  ]
+}

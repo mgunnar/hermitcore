@@ -162,6 +162,7 @@ class FindingItemDTO:
     estimated_hours_max: float = 0.0
     hours_friendly: str = ""
     effort_summary: str = ""
+    references: list[dict[str, str]] = field(default_factory=list)
 
 
 @dataclass

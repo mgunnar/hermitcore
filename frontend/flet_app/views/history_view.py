@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from typing import Callable
 
 import flet as ft
@@ -308,8 +309,15 @@ def build_history_view(
             return
 
         pct_txt = ft.Text("5%", size=20, weight=ft.FontWeight.BOLD, color=ACCENT_PRIMARY)
-        stg_txt = ft.Text("Re-executando análise para medir progresso...", size=13, color=TEXT_PRIMARY)
-        bar = ft.ProgressBar(value=0.05, width=440, height=10, color=ACCENT_PRIMARY, bgcolor=BG_ELEVATED)
+        stg_txt = ft.Text(
+            "Re-executando análise para medir progresso...",
+            size=13,
+            color=TEXT_PRIMARY,
+            expand=True,
+            max_lines=2,
+            overflow=ft.TextOverflow.ELLIPSIS,
+        )
+        bar = ft.ProgressBar(value=0.05, width=460, height=10, color=ACCENT_PRIMARY, bgcolor=BG_ELEVATED)
         loading_dlg = ft.AlertDialog(
             modal=True,
             bgcolor=BG_SURFACE,
@@ -325,8 +333,9 @@ def build_history_view(
                 content=ft.Column(
                     tight=True,
                     spacing=10,
+                    horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
                     controls=[
-                        ft.Row(alignment=ft.MainAxisAlignment.SPACE_BETWEEN, controls=[stg_txt, pct_txt]),
+                        ft.Row(alignment=ft.MainAxisAlignment.SPACE_BETWEEN, spacing=10, controls=[stg_txt, pct_txt]),
                         bar,
                     ],
                 ),
@@ -335,14 +344,19 @@ def build_history_view(
         page.show_dialog(loading_dlg)
         page.update()
 
+        prog_state = {"pct": 5}
+
         def _on_prog(ev: ScanProgressEvent) -> None:
-            pct = max(0, min(100, int(round(ev.percent * 100))))
+            pct = max(prog_state["pct"], max(0, min(100, int(round(ev.percent * 100)))))
+            prog_state["pct"] = pct
             pct_txt.value = f"{pct}%"
             stg_txt.value = ev.message
-            bar.value = ev.percent
+            bar.value = pct / 100.0
             page.update()
+            time.sleep(0.015)
 
         def _worker() -> None:
+            time.sleep(0.03)
             job = state.execute_scan(on_progress=_on_prog)
             if hasattr(page, "pop_dialog"):
                 page.pop_dialog()

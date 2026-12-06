@@ -265,3 +265,84 @@ def test_all_wave1_rules_have_explanations_and_service_catalog_entries() -> None
     catalog_ids = {r.rule_id for r in svc.list_rule_definitions()}
     for rid in wave1_ids:
         assert rid in catalog_ids, f"Wave 1 rule {rid} missing from Safe Rule Editor catalog"
+
+
+def test_small_project_granular_progress_and_loading_modal_layout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HERMITCORE_HOME", str(tmp_path / "home_prog"))
+    ws = tmp_path / "tiny_proj"
+    out = tmp_path / "tiny_out"
+    ws.mkdir()
+    (ws / "main.cpp").write_text("int main() { return 0; }\n", encoding="utf-8")
+
+    # 1. Backend emits granular, monotonic progress across discovery, analyzers, and report stages
+    events = []
+    svc = AuditBackendService()
+    job = svc.run_scan(
+        ScanRequest(root_path=str(ws), output_dir=str(out), generate_pdf=False),
+        on_progress=events.append,
+    )
+    assert job.success is True
+    assert len(events) >= 10
+    pcts = [e.percent for e in events]
+    assert pcts == sorted(pcts)
+    stages = {e.stage for e in events}
+    assert {"validate", "discovery", "graph", "reports_json", "reports_markdown", "reports_html", "done"}.issubset(stages)
+
+    # 2. Flet loading dialog has explicit full-width log box (never collapsed vertically!) & initial log entry
+    import flet as ft
+    from frontend.flet_app.state import AuditAppState
+    from frontend.flet_app.views.scan_view import build_scan_view
+
+    shown_dialogs: list[object] = []
+
+    class _DummyPage:
+        def update(self) -> None:
+            pass
+
+        def show_dialog(self, d: object) -> None:
+            shown_dialogs.append(d)
+
+        def pop_dialog(self) -> None:
+            pass
+
+        def run_thread(self, fn: object) -> None:
+            # Capture dialog without running worker asynchronously
+            pass
+
+    st = AuditAppState(backend=svc)
+    st.root_path = str(ws)
+    st.output_dir = str(out)
+    st.generate_pdf = False
+    view = build_scan_view(_DummyPage(), st, file_picker=ft.FilePicker(), on_scan_completed=lambda: None)
+
+    def _walk(ctrl: object) -> list[object]:
+        nodes: list[object] = [ctrl]
+        for attr in ("content", "title", "subtitle", "leading", "trailing"):
+            ch = getattr(ctrl, attr, None)
+            if ch is not None and not isinstance(ch, (str, int, float, bool)):
+                nodes.extend(_walk(ch))
+        for attr in ("controls", "tabs"):
+            items = getattr(ctrl, attr, None)
+            if isinstance(items, list):
+                for item in items:
+                    nodes.extend(_walk(item))
+        return nodes
+
+    run_btn = next(
+        n for n in _walk(view) if isinstance(n, ft.FilledButton) and n.content == "Executar Auditoria Estática"
+    )
+    run_btn.on_click(None)
+    assert len(shown_dialogs) == 1
+    dlg = shown_dialogs[0]
+    dlg_nodes = _walk(dlg)
+    log_boxes = [
+        n for n in dlg_nodes if isinstance(n, ft.Container) and getattr(n, "height", None) == 150
+    ]
+    assert len(log_boxes) == 1
+    assert log_boxes[0].width == 480
+    log_col = log_boxes[0].content
+    assert isinstance(log_col, ft.Column)
+    assert len(log_col.controls) >= 1
+    assert log_col.auto_scroll is True

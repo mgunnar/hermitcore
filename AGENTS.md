@@ -72,3 +72,16 @@ py -3.11 -m PyInstaller --clean --noconfirm hermitcore.spec
 
 - Ao finalizar alterações de código, sempre rodar `py -3.11 -m pytest -q` (e smoke-test com `-W error::RuntimeWarning` quando tocar em `frontend/flet_app/`).
 - Evitar especulação: sempre distinguir fato observado, inferência, recomendação e item não determinado.
+
+---
+
+## 5. Fluxo Obrigatório de Git e GitHub (Branches)
+
+- **Nunca commitar nem dar `push` direto na branch `main` (ou `master`)** durante o desenvolvimento de tarefas, salvo solicitação explícita do usuário para merge.
+- **Criar branch dedicada por tarefa** a partir de `main` usando prefixo semântico:
+  - `feat/<tema>` (nova funcionalidade ou onda arquitetural)
+  - `fix/<tema>` (correção de bug)
+  - `refactor/<tema>` (refatoração estrutural)
+  - `docs/<tema>` (alterações apenas documentais)
+- **Antes de commitar:** garantir que `py -3.11 -m pytest -q` passa 100% (e smoke-test Flet sem `RuntimeWarning` quando alterar `frontend/flet_app/`).
+- **Commit e Push:** escrever mensagem de commit objetiva resumindo *o quê* e *por quê*, e publicar a branch no GitHub via `git push -u origin <nome-da-branch>` para revisão/PR.

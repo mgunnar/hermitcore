@@ -197,7 +197,7 @@ def run_audit_pipeline(
         result.metadata.duration_seconds = duration
         result.metadata.exit_code = 3 if result.coverage.partial_audit else 0
 
-        _prog("reports", "Gerando relatórios JSON, CSV, Markdown, Grafos e PDFs...", 0.88)
+        _prog("reports", "Gerando relatórios JSON, CSV, Markdown, HTML e PDFs...", 0.86)
         write_all_reports(
             run_dir=run_dir,
             audited_roots=authorized_roots,
@@ -205,8 +205,9 @@ def run_audit_pipeline(
             catalog=catalog,
             result=result,
             logger=logger,
+            on_progress=_prog,
         )
-        _prog("complete", "Relatórios e artefatos salvos com sucesso.", 0.98)
+        _prog("complete", "Relatórios e artefatos salvos com sucesso.", 0.99)
 
         logger.info(
             "Audit finished in %.3fs (solutions=%d, projects=%d, findings=%d, partial=%s)",

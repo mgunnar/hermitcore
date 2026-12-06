@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from typing import Callable
 
 import flet as ft
@@ -422,11 +423,27 @@ def build_scan_view(
         status_box.controls = [*(info_banner(w, "warning") for w in validation.warnings)]
         run_btn.disabled = True
 
-        # Prominent live loading modal dialog with percentage, spinner, bar, and stage log
+        # Prominent live loading modal dialog with percentage, spinner, bar, and full-width stage log
         modal_pct_text = ft.Text("5%", size=22, weight=ft.FontWeight.BOLD, color=ACCENT_PRIMARY)
-        modal_stage_text = ft.Text("Iniciando auditoria estática...", size=13, weight=ft.FontWeight.W_600, color=TEXT_PRIMARY)
-        modal_bar = ft.ProgressBar(value=0.05, width=460, height=10, color=ACCENT_PRIMARY, bgcolor=BG_ELEVATED)
-        stage_log_col = ft.Column(spacing=4, scroll=ft.ScrollMode.AUTO, height=150)
+        modal_stage_text = ft.Text(
+            "Iniciando auditoria estática...",
+            size=13,
+            weight=ft.FontWeight.W_600,
+            color=TEXT_PRIMARY,
+            expand=True,
+            max_lines=2,
+            overflow=ft.TextOverflow.ELLIPSIS,
+        )
+        modal_bar = ft.ProgressBar(value=0.05, width=480, height=10, color=ACCENT_PRIMARY, bgcolor=BG_ELEVATED)
+        stage_log_col = ft.Column(
+            spacing=4,
+            scroll=ft.ScrollMode.AUTO,
+            auto_scroll=True,
+            horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+            controls=[
+                ft.Text("• [  5%] Preparando execução estática...", size=11, color=TEXT_MUTED),
+            ],
+        )
 
         loading_dialog = ft.AlertDialog(
             modal=True,
@@ -443,17 +460,23 @@ def build_scan_view(
                 content=ft.Column(
                     tight=True,
                     spacing=12,
+                    horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
                     controls=[
                         ft.Row(
                             alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                            spacing=12,
                             controls=[modal_stage_text, modal_pct_text],
                         ),
                         modal_bar,
                         ft.Container(
+                            width=480,
+                            height=150,
                             bgcolor=BG_ELEVATED,
                             border=ft.Border.all(1, BORDER_SUBTLE),
                             border_radius=8,
                             padding=10,
+                            alignment=ft.Alignment.TOP_LEFT,
                             content=stage_log_col,
                         ),
                         ft.Text(
@@ -468,17 +491,24 @@ def build_scan_view(
         page.show_dialog(loading_dialog)
         page.update()
 
+        progress_state = {"pct": 5}
+
         def _on_progress(ev: ScanProgressEvent) -> None:
-            pct = max(0, min(100, int(round(ev.percent * 100))))
+            pct = max(progress_state["pct"], max(0, min(100, int(round(ev.percent * 100)))))
+            progress_state["pct"] = pct
             modal_pct_text.value = f"{pct}%"
             modal_stage_text.value = ev.message
-            modal_bar.value = ev.percent
+            modal_bar.value = pct / 100.0
             stage_log_col.controls.append(
                 ft.Text(f"• [{pct:3d}%] {ev.message}", size=11, color=TEXT_PRIMARY)
             )
             page.update()
+            # Yield briefly so Flet's event loop flushes each progress frame on fast/small projects
+            time.sleep(0.015)
 
         def _worker() -> None:
+            # Let Flutter paint the opening modal frame before CPU-bound stages begin
+            time.sleep(0.03)
             job = state.execute_scan(on_progress=_on_progress)
             run_btn.disabled = False
             if hasattr(page, "pop_dialog"):

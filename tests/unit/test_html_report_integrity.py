@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 from hermitcore.config import AuditConfig
@@ -57,6 +59,14 @@ def test_html_report_js_defines_sevbadge_and_renders_blocked_verdict_cleanly(tmp
 
     assert js.index("function sevBadge(") < js.index("sevBadge(b.severity)")
     assert "http://" not in html and "https://" not in html
+
+    # Real JavaScript syntax validation via Node.js (catches unescaped newlines/tokens immediately!)
+    node_exe = shutil.which("node")
+    if node_exe:
+        js_tmp = tmp_path / "check_inline.js"
+        js_tmp.write_text(js, encoding="utf-8")
+        proc = subprocess.run([node_exe, "--check", str(js_tmp)], capture_output=True, text=True, check=False)
+        assert proc.returncode == 0, f"Inline HTML JavaScript has SyntaxError:\n{proc.stderr}"
 
     # 3. Markdown, PDF, and Service DTOs share the exact same canonical verdict, traffic-light icons, and patches
     md_text = (run_dir / "00_executive_summary.md").read_text(encoding="utf-8")

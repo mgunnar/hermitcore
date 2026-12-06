@@ -48,6 +48,47 @@ def _fmt_kpi_hours(lo: float, hi: float) -> str:
     return f"~{int(round((lo + hi) / 2.0))}h"
 
 
+def _classify_issue_domain(rule_id: str, origin_component: str = "") -> str:
+    rid = (rule_id or "").upper()
+    oc = (origin_component or "").lower()
+    if rid.startswith(("SEC-", "MISRA-", "CERT-")) or "CWE" in rid or oc == "core.security_cwe":
+        return "security"
+    if rid.startswith(("QUAL-", "AST-")) or oc in ("core.code_quality", "core.ast_declarations"):
+        return "quality"
+    if rid.startswith(("ABI-", "INC-", "PP-", "BUILD-", "TU-")) or oc in (
+        "core.abi_dependencies",
+        "core.include_preprocessor",
+    ):
+        return "abi"
+    return "migration"
+
+
+def _domain_badge(rule_id: str, origin_component: str = "") -> ft.Control:
+    p = palette()
+    kind = _classify_issue_domain(rule_id, origin_component)
+    meta = {
+        "migration": ("Migração", "#A78BFA", "UPGRADE"),
+        "quality": ("Qualidade", "#38BDF8", "SPEED"),
+        "security": ("Segurança CWE", "#F87171", "SECURITY"),
+        "abi": ("ABI / Build", "#2DD4BF", "ACCOUNT_TREE"),
+    }[kind]
+    return ft.Container(
+        bgcolor=p.bg_elevated,
+        border=ft.Border.all(1, meta[1]),
+        border_radius=999,
+        padding=ft.Padding.symmetric(horizontal=7, vertical=2),
+        content=ft.Row(
+            tight=True,
+            spacing=4,
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            controls=[
+                ft.Icon(icon(meta[2]), size=12, color=meta[1]),
+                ft.Text(meta[0], size=10, weight=ft.FontWeight.BOLD, color=meta[1]),
+            ],
+        ),
+    )
+
+
 def _split_dir_and_name(rel_path: str) -> tuple[str, str]:
     norm = rel_path.replace("\\", "/")
     if "/" not in norm:
@@ -761,6 +802,7 @@ def build_results_view(
                                         vertical_alignment=ft.CrossAxisAlignment.CENTER,
                                         controls=[
                                             severity_badge(a.severity),
+                                            _domain_badge(a.rule_id),
                                             ft.Text(
                                                 f"{a.rule_id} — {a.title}",
                                                 size=12,
@@ -799,6 +841,7 @@ def build_results_view(
                                     spacing=8,
                                     controls=[
                                         severity_badge(a.severity),
+                                        _domain_badge(a.rule_id),
                                         ft.Text(f"Linha {a.line} — {a.rule_id}: {a.title}", size=12, weight=ft.FontWeight.W_600, color=p.text_primary, expand=True),
                                     ],
                                 ),
@@ -1009,7 +1052,15 @@ def build_results_view(
             expand=True,
             spacing=8,
             controls=[
-                ft.Row(spacing=8, controls=[severity_badge(f.severity), ft.Text(f.rule_id, size=13, weight=ft.FontWeight.BOLD, color=p.text_primary)]),
+                ft.Row(
+                    spacing=8,
+                    wrap=True,
+                    controls=[
+                        severity_badge(f.severity),
+                        _domain_badge(f.rule_id, f.origin_component),
+                        ft.Text(f.rule_id, size=13, weight=ft.FontWeight.BOLD, color=p.text_primary),
+                    ],
+                ),
                 ft.Text(f.title, size=14, weight=ft.FontWeight.W_600, color=p.text_primary),
                 ft.Text(f"Origem: {f.origin_component} | Confiança: {f.confidence} | Status: {f.status}", size=11, color=p.text_muted),
                 *(
@@ -1045,6 +1096,7 @@ def build_results_view(
                         spacing=10,
                         controls=[
                             severity_badge(f.severity),
+                            _domain_badge(f.rule_id, f.origin_component),
                             ft.Column(
                                 spacing=2,
                                 expand=True,

@@ -49,6 +49,8 @@ def test_html_report_js_defines_sevbadge_and_renders_blocked_verdict_cleanly(tmp
         "esc",
         "sevBadge",
         "domainIconSvg",
+        "classifyIssueDomain",
+        "domainTagHtml",
         "statusIconSvg",
         "fmtHours",
         "renderOverviewPanel",
@@ -61,6 +63,10 @@ def test_html_report_js_defines_sevbadge_and_renders_blocked_verdict_cleanly(tmp
 
     assert 'id="panel-quality"' in html
     assert 'id="panel-security"' in html
+    assert 'id="f-domain"' in html
+    tab_buttons = re.findall(r'<button class="tab-btn[^"]*" data-tab="[^"]+">.*?</button>', html, re.DOTALL)
+    assert len(tab_buttons) == 9
+    assert all("<svg " in tb for tb in tab_buttons), "Every HTML tab button must have an inline SVG icon"
 
     assert js.index("function sevBadge(") < js.index("sevBadge(b.severity)")
     assert "http://" not in html and "https://" not in html

@@ -657,6 +657,7 @@ def format_run_table(runs: list[AuditRunSummary]) -> str:
 
 def run_environment_diagnostics() -> dict[str, str]:
     """Passive, offline diagnostics for the tool environment (no network, no process execution)."""
+    from hermitcore.ast_engine import is_tree_sitter_available
     from hermitcore.reporting.pdf_report import is_pdf_backend_available
     from hermitcore.util.environment import detect_local_toolchains_passively
 
@@ -666,6 +667,7 @@ def run_environment_diagnostics() -> dict[str, str]:
         "python_ok": "yes" if sys.version_info >= (3, 11) else "no (requires >= 3.11)",
         "platform": platform.platform(),
         "pdf_backend_fpdf2": "available" if is_pdf_backend_available() else "missing (install from wheelhouse/pdf)",
+        "ast_engine_tree_sitter": "available" if is_tree_sitter_available() else "missing (stdlib fallback active)",
         "preferences_file": str(preferences_path()),
     }
     for k, v in detect_local_toolchains_passively().items():

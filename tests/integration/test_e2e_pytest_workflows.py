@@ -191,5 +191,7 @@ libs = ["Dongle32Only.lib"]
             env=env,
             check=False,
         )
+        from hermitcore import __version__
+
         assert proc.returncode == 0
-        assert "hermitcore 0.1.0" in proc.stdout
+        assert f"hermitcore {__version__}" in proc.stdout

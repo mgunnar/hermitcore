@@ -1,0 +1,133 @@
+{
+  "schema_version": "2.0",
+  "domain": "abi_dependencies",
+  "owner_component": "core.abi_dependencies",
+  "description": "Wave 2 Dependency & ABI Analysis rules (dllexport STL members, extern C C++ signatures, unbalanced pragma pack, struct layout drift, cross-project CRT/charset ABI drift).",
+  "rules": [
+    {
+      "rule_id": "ABI-DLLEXPORT-STL-MEMBER",
+      "title": "Tipo STL exposto em membro de classe/struct exportada de DLL (C4251 / ABI Break)",
+      "description": "Classe ou struct marcada para exportação de DLL (`__declspec(dllexport)` ou macro `*_API`/`*_EXPORT`) possui membro direto de tipo STL (`std::string`, `std::vector`, `std::map`, `std::shared_ptr` etc.), acoplando a ABI da DLL à versão exata da STL e do CRT.",
+      "category": "abi_dependencies",
+      "owner_component": "core.abi_dependencies",
+      "origin_label": "Dependências & ABI",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "semantic",
+      "applicable_extensions": [".h", ".hh", ".hpp", ".hxx", ".cc", ".cpp", ".cxx"],
+      "detection_method": "ast",
+      "pattern": null,
+      "message": "Membro STL exposto diretamente na interface de classe/struct exportada de DLL (warning C4251 / risco crítico de ABI).",
+      "investigation_guidance": "Ocultar membros STL atrás do idioma PIMPL (`struct Impl;`), usar interface abstrata pura + fábrica com `Destroy()`, ou garantir compilação de todos os consumidores com o mesmo toolset e CRT dinâmico (`/MD`).",
+      "false_positives": "DLLs estritamente internas sempre compiladas e distribuídas juntas na mesma solução com o mesmo toolset e CRT.",
+      "validation_status": "validated",
+      "tags": ["compile_blocking"],
+      "explanation": {
+        "why_problem": "O layout interno de `std::string`, `std::vector` e demais containers da STL muda entre versões do MSVC, Debug vs Release e `/MT` vs `/MD`. Expor STL na borda de uma DLL gera warning C4251 e corrupção de memória/heap em runtime.",
+        "standard_ref": "MSVC C4251 | Windows DLL C++ ABI Stability",
+        "before_example": "class __declspec(dllexport) User {\n    std::string name_;\n    std::vector<int> roles_;\n};",
+        "after_example": "class __declspec(dllexport) User {\n    struct Impl;\n    Impl* impl_; // PIMPL isola STL e alocador dentro da DLL\n};"
+      }
+    },
+    {
+      "rule_id": "ABI-EXTERN-C-CPP-SIGNATURE",
+      "title": "Função extern \"C\" com tipo C++ (STL ou referência) na assinatura",
+      "description": "Declaração sob `extern \"C\"` retorna ou recebe tipos C++ (`std::...`, referências `&`, `std::string`, `std::vector`) incompatíveis com ABI C pura e propensos a quebra de exceções/layout entre compiladores.",
+      "category": "abi_dependencies",
+      "owner_component": "core.abi_dependencies",
+      "origin_label": "Dependências & ABI",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "semantic",
+      "applicable_extensions": [".h", ".hh", ".hpp", ".hxx", ".cc", ".cpp", ".cxx"],
+      "detection_method": "ast",
+      "pattern": null,
+      "message": "Função `extern \"C\"` expõe tipo não-C (STL ou referência C++) na assinatura.",
+      "investigation_guidance": "Restringir assinaturas `extern \"C\"` a tipos POD/C puros (handles opacos `struct Handle*`, `const char*`, inteiros de largura fixa e códigos de erro) e capturar exceções C++ antes de retornar.",
+      "false_positives": "Nenhum — `extern \"C\"` com STL/referências viola a convenção de fronteira C ABI.",
+      "validation_status": "validated",
+      "tags": ["compile_blocking"],
+      "explanation": {
+        "why_problem": "Funções `extern \"C\"` existem para oferecer ABI estável entre C, C++, DLLs e outras linguagens. Usar `std::string`, `std::vector` ou referências C++ na assinatura gera warning C4190 no MSVC, impede consumo em C e propaga exceções/alocações incompatíveis entre módulos.",
+        "standard_ref": "MSVC C4190 | ISO C++ §9.11 Linkage Specifications",
+        "before_example": "extern \"C\" std::string get_version(const std::vector<int>& ids);",
+        "after_example": "extern \"C\" int get_version(const int* ids, size_t count, char* out_buf, size_t out_cap);"
+      }
+    },
+    {
+      "rule_id": "ABI-PRAGMA-PACK-UNBALANCED",
+      "title": "#pragma pack(push) desbalanceado sem #pragma pack(pop) no mesmo arquivo",
+      "description": "O arquivo altera o alinhamento de structs via `#pragma pack(push, N)` ou `#pragma pack(N)` sem restaurar com `#pragma pack(pop)` / `#pragma pack()`, vazando alinhamento reduzido para todos os cabeçalhos incluídos posteriormente.",
+      "category": "abi_dependencies",
+      "owner_component": "core.abi_dependencies",
+      "origin_label": "Dependências & ABI",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "localized",
+      "applicable_extensions": [".h", ".hh", ".hpp", ".hxx", ".c", ".cc", ".cpp", ".cxx"],
+      "detection_method": "ast",
+      "pattern": null,
+      "message": "Diretiva `#pragma pack` desbalanceada pode vazar alinhamento para headers subsequentes (corrupção de ABI).",
+      "investigation_guidance": "Parear todo `#pragma pack(push, N)` com um `#pragma pack(pop)` explícito dentro do mesmo header.",
+      "false_positives": "Headers pareados intencionalmente do tipo `pack_begin.h` / `pack_end.h` (prática desencorajada).",
+      "validation_status": "validated",
+      "tags": ["compile_blocking"],
+      "explanation": {
+        "why_problem": "Um `#pragma pack(push, 1)` sem `#pragma pack(pop)` altera o alinhamento de todas as structs/classes declaradas depois na unidade de tradução — inclusive headers do Windows SDK, Boost, Qt ou STL — causando crashes aleatórios e desalinhamento de memória em x64.",
+        "standard_ref": "MSVC C4103 | ABI Struct Alignment Hygiene",
+        "before_example": "#pragma pack(push, 1)\nstruct WireHeader { uint8_t tag; uint32_t len; };\n// faltou #pragma pack(pop)!",
+        "after_example": "#pragma pack(push, 1)\nstruct WireHeader { uint8_t tag; uint32_t len; };\n#pragma pack(pop)"
+      }
+    },
+    {
+      "rule_id": "ABI-PACKED-EXPORTED-LAYOUT-DRIFT",
+      "title": "Struct empacotada ou exportada com campos de tamanho dependente de arquitetura (Layout Drift x86/x64)",
+      "description": "Struct sob `#pragma pack(N)` ou exportada de DLL contém campos cujo tamanho muda entre 32 e 64 bits (ponteiros, `size_t`, `time_t`, `HANDLE`, `WPARAM`/`LPARAM`), provocando drift de layout binário e offsets incompatíveis.",
+      "category": "abi_dependencies",
+      "owner_component": "core.abi_dependencies",
+      "origin_label": "Dependências & ABI",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "semantic",
+      "applicable_extensions": [".h", ".hh", ".hpp", ".hxx", ".c", ".cc", ".cpp", ".cxx"],
+      "detection_method": "ast",
+      "pattern": null,
+      "message": "Struct empacotada/exportada contém campos dependentes de arquitetura (ponteiros, size_t, time_t ou HANDLE).",
+      "investigation_guidance": "Para formatos persistidos/IPC, substituir por tipos de largura fixa (`uint32_t`, `uint64_t`, `int64_t`) e validar com `static_assert(sizeof(Struct) == ...)`; para structs em memória, revisar alinhamento x64.",
+      "false_positives": "Structs estritamente em memória nunca serializadas nem compartilhadas entre processos 32/64 bits.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "Misturar `#pragma pack(1)` ou bordas binárias de DLL com ponteiros, `size_t` ou `time_t` muda o tamanho total e o alinhamento dos campos ao portar para x64 (além de gerar acessos desalinhados a ponteiros de 64 bits).",
+        "standard_ref": "Windows x64 LLP64 Data Model | Binary Protocol Stability",
+        "before_example": "#pragma pack(push, 1)\nstruct Record { uint16_t id; time_t created; void* ctx; };\n#pragma pack(pop)",
+        "after_example": "#pragma pack(push, 1)\nstruct WireRecord { uint16_t id; int64_t created_epoch_s; uint64_t ctx_id; };\nstatic_assert(sizeof(WireRecord) == 18, \"Wire layout drift\");\n#pragma pack(pop)"
+      }
+    },
+    {
+      "rule_id": "ABI-CROSS-PROJECT-CRT-DRIFT",
+      "title": "Incompatibilidade de ABI (CRT ou CharacterSet) entre projetos ligados no grafo",
+      "description": "Um projeto do workspace depende diretamente de outro projeto compilado com família de CRT (`/MT` vs `/MD`) ou `CharacterSet` (`Unicode` vs `MBCS`) diferente, criando risco de erro de linkagem (`LNK2038`) ou corrupção de heap em runtime.",
+      "category": "abi_dependencies",
+      "owner_component": "core.abi_dependencies",
+      "origin_label": "Dependências & ABI",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "semantic",
+      "applicable_extensions": [".vcproj", ".vcxproj", ".sln"],
+      "detection_method": "structural",
+      "pattern": null,
+      "message": "Projetos ligados no grafo de dependências possuem configuração incompatível de CRT ou CharacterSet.",
+      "investigation_guidance": "Alinhar `RuntimeLibrary` (`/MD` em Release, `/MDd` em Debug) e `CharacterSet` (`Unicode`) em toda a cadeia de dependências do grafo.",
+      "false_positives": "Dependências separadas por fronteira estrita C ABI / COM out-of-process que nunca trocam objetos C++ ou alocações de heap.",
+      "validation_status": "validated",
+      "tags": ["compile_blocking"],
+      "explanation": {
+        "why_problem": "Quando o projeto consumidor e a biblioteca consumida usam CRTs ou CharacterSets diferentes, assinaturas de `TCHAR`/`CString` não batem na linkagem e objetos alocados em um módulo corrompem o heap ao serem liberados no outro.",
+        "standard_ref": "MSVC LNK2038 / CRT & CharacterSet Binary Compatibility",
+        "before_example": "App (Release|x64: /MD, Unicode) -> CoreLib (Release|x64: /MT, MultiByte)",
+        "after_example": "App e CoreLib alinhados em Release|x64: /MD + Unicode (via .props compartilhado)"
+      }
+    }
+  ]
+}

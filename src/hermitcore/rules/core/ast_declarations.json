@@ -1,0 +1,133 @@
+{
+  "schema_version": "2.0",
+  "domain": "ast_declarations",
+  "owner_component": "core.ast_declarations",
+  "description": "Wave 2 AST Declaration/Definition Analysis rules (virtual destructors, Rule of 3/5/0, override, ODR, explicit constructors).",
+  "rules": [
+    {
+      "rule_id": "AST-VIRTUAL-DTOR-MISSING",
+      "title": "Classe polimórfica sem destrutor virtual",
+      "description": "Classe declara métodos virtuais sem declarar destrutor virtual público (ou protegido não-virtual). Deletar uma instância derivada via ponteiro da base causa Comportamento Indefinido (UB) e vazamento de recursos.",
+      "category": "ast_declarations",
+      "owner_component": "core.ast_declarations",
+      "origin_label": "AST & Declarações",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "localized",
+      "applicable_extensions": [".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx"],
+      "detection_method": "ast",
+      "pattern": null,
+      "message": "Classe com método virtual não declara destrutor virtual.",
+      "investigation_guidance": "Declarar `virtual ~NomeClasse() = default;` público (ou destrutor `protected` não-virtual se deleção polimórfica não for permitida).",
+      "false_positives": "Classes derivadas que herdam destrutor virtual de uma base externa não visível no arquivo.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "Quando um objeto derivado é destruído através de um ponteiro para a classe base (`delete basePtr;`) e a base não tem destrutor `virtual`, apenas o destrutor da base roda — causando Comportamento Indefinido (UB) e vazamento de memória/recursos da classe derivada.",
+        "standard_ref": "ISO/IEC 14882 §7.6.2.9 | C++ Core Guidelines C.35",
+        "before_example": "class Shape {\npublic:\n    virtual double area() const = 0;\n    ~Shape() {}\n};",
+        "after_example": "class Shape {\npublic:\n    virtual double area() const = 0;\n    virtual ~Shape() = default;\n};"
+      }
+    },
+    {
+      "rule_id": "AST-RULE-OF-THREE-FIVE",
+      "title": "Violação da Regra dos 3/5 (membros especiais de cópia/destruição incompletos)",
+      "description": "Classe define destrutor, construtor de cópia ou operador de atribuição por cópia customizado sem declarar os demais membros especiais complementares, gerando risco de cópia rasa (shallow copy), double-free e geração implícita depreciada em C++11+.",
+      "category": "ast_declarations",
+      "owner_component": "core.ast_declarations",
+      "origin_label": "AST & Declarações",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "semantic",
+      "applicable_extensions": [".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx"],
+      "detection_method": "ast",
+      "pattern": null,
+      "message": "Classe define parte dos membros especiais (destrutor/cópia/atribuição) sem completar a Regra dos 3/5.",
+      "investigation_guidance": "Aplicar Regra do 0 (substituir ponteiros brutos por `std::unique_ptr`/`std::vector`), deletar cópia (`= delete`) ou implementar todos os membros especiais explicitamente.",
+      "false_positives": "Classes que herdam de uma base non-copyable (ex.: `boost::noncopyable`) cuja proibição de cópia não está declarada na própria classe.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "Se uma classe precisa de destrutor customizado (ex.: liberar ponteiro ou handle), a cópia padrão gerada pelo compilador copia apenas o endereço bruto — levando a double-free e corrupção de memória. Além disso, a geração implícita de cópia quando há destrutor do usuário é depreciada desde o C++11.",
+        "standard_ref": "ISO/IEC 14882 §D.10 | C++ Core Guidelines C.21 (Rule of Five)",
+        "before_example": "class Buffer {\n    char* data_;\npublic:\n    ~Buffer() { delete[] data_; }\n    // cópia implícita faz shallow copy -> double-free!\n};",
+        "after_example": "class Buffer {\n    std::vector<char> data_; // Regra do 0!\n};\n// Ou declarar explicitamente copy/move (= delete ou implementação segura)"
+      }
+    },
+    {
+      "rule_id": "AST-MISSING-OVERRIDE",
+      "title": "Método virtual em classe derivada sem especificador override/final",
+      "description": "Classe derivada declara método `virtual` sem `override` ou `final`. Se a assinatura na classe base mudar durante uma modernização, o método deixa de sobrescrever silenciosamente em vez de gerar erro de compilação.",
+      "category": "ast_declarations",
+      "owner_component": "core.ast_declarations",
+      "origin_label": "AST & Declarações",
+      "default_severity": "Low",
+      "default_confidence": "Medium",
+      "effort_profile": "mechanical",
+      "applicable_extensions": [".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx"],
+      "detection_method": "ast",
+      "pattern": null,
+      "message": "Método virtual em classe derivada não usa `override` nem `final`.",
+      "investigation_guidance": "Adicionar `override` (ou `final`) nos métodos que sobrescrevem a classe base para garantir checagem em tempo de compilação.",
+      "false_positives": "Novos métodos virtuais introduzidos pela primeira vez na classe derivada (não presentes na base).",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "Sem `override` (introduzido no C++11), uma pequena diferença de tipo (ex.: `DWORD` → `size_t` em x64 ou `const`) cria uma sobrecarga nova em vez de sobrescrever o método da base, gerando bugs silenciosos difíceis de diagnosticar.",
+        "standard_ref": "ISO/IEC 14882:2011 §11.7.3 | C++ Core Guidelines C.128",
+        "before_example": "class Child : public Base {\npublic:\n    virtual void process(int count);\n};",
+        "after_example": "class Child : public Base {\npublic:\n    void process(int count) override;\n};"
+      }
+    },
+    {
+      "rule_id": "AST-HEADER-NON-INLINE-DEF",
+      "title": "Definição de função livre não-inline em header (risco de violação de ODR)",
+      "description": "Um cabeçalho define o corpo completo de uma função livre sem `inline`, `static`, `constexpr` nem `template`. Incluir esse header em duas ou mais unidades de tradução viola a One Definition Rule (ODR) e falha na linkagem (`LNK2005` / `multiple definition`).",
+      "category": "ast_declarations",
+      "owner_component": "core.ast_declarations",
+      "origin_label": "AST & Declarações",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "localized",
+      "applicable_extensions": [".h", ".hh", ".hpp", ".hxx"],
+      "detection_method": "ast",
+      "pattern": null,
+      "message": "Função livre com corpo definido em header sem `inline`, `static` ou `constexpr`.",
+      "investigation_guidance": "Marcar a função como `inline` (ou `constexpr`) no header, ou mover a definição do corpo para um arquivo `.cpp`/`.c`.",
+      "false_positives": "Headers incluídos intencionalmente em uma única unidade de tradução (`.cpp`).",
+      "validation_status": "validated",
+      "tags": ["compile_blocking"],
+      "explanation": {
+        "why_problem": "Cada arquivo `.cpp`/`.c` que inclui o header gera um símbolo externo duplicado para a mesma função. O linker falha com `LNK2005` (MSVC) ou `multiple definition` (GCC/Clang).",
+        "standard_ref": "ISO/IEC 14882 §6.3 (One Definition Rule) | C++ Core Guidelines SF.2",
+        "before_example": "// utils.h\nint square(int x) { return x * x; }",
+        "after_example": "// utils.h\ninline int square(int x) { return x * x; }\n// ou mover implementação para utils.cpp"
+      }
+    },
+    {
+      "rule_id": "AST-IMPLICIT-SINGLE-ARG-CTOR",
+      "title": "Construtor de conversão implícita com 1 argumento sem explicit",
+      "description": "Construtor que aceita 1 argumento obrigatório sem o especificador `explicit` permite conversões implícitas inesperadas, frequentemente gerando ambiguidade de sobrecarga em compiladores/padrões modernos.",
+      "category": "ast_declarations",
+      "owner_component": "core.ast_declarations",
+      "origin_label": "AST & Declarações",
+      "default_severity": "Low",
+      "default_confidence": "Medium",
+      "effort_profile": "mechanical",
+      "applicable_extensions": [".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx"],
+      "detection_method": "ast",
+      "pattern": null,
+      "message": "Construtor com 1 argumento obrigatório sem `explicit` permite conversão implícita.",
+      "investigation_guidance": "Adicionar `explicit` ao construtor, exceto quando conversão implícita fizer parte intencional da API (ex.: tipos de valor/wrapper).",
+      "false_positives": "Tipos projetados intencionalmente para conversão implícita (ex.: wrappers de string ou handle).",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "Construtores de argumento único sem `explicit` participam silenciosamente de resolução de sobrecargas e retornos implícitos, causando criações temporárias ocultas e novos erros de ambiguidade em C++17/20/23.",
+        "standard_ref": "C++ Core Guidelines C.46 (By default, declare single-argument constructors explicit)",
+        "before_example": "class Timeout {\npublic:\n    Timeout(int ms);\n};",
+        "after_example": "class Timeout {\npublic:\n    explicit Timeout(int ms);\n};"
+      }
+    }
+  ]
+}

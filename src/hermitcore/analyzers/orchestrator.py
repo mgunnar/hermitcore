@@ -6,6 +6,8 @@ import logging
 from pathlib import Path
 from typing import Callable
 
+from hermitcore.analyzers.abi_dependencies import run_abi_and_dependencies_analysis
+from hermitcore.analyzers.ast_declarations import run_ast_declarations_analysis
 from hermitcore.analyzers.compiler_compat import run_compiler_compatibility_analysis
 from hermitcore.analyzers.include_preprocessor import run_include_and_preprocessor_analysis
 from hermitcore.analyzers.risk_readiness import compute_compile_risk_and_readiness
@@ -77,15 +79,25 @@ def run_analyzers_stage(
         run_include_and_preprocessor_analysis(context, consolidator, c_art, build_artifacts)
         run_compiler_compatibility_analysis(context, consolidator, c_art, build_artifacts)
 
+    # 2c. Wave 2: AST Declaration/Definition Analysis (tree-sitter optional offline engine + stdlib fallback)
+    if c_art.scanned_files:
+        _prog("ast_decl", "Analisando AST de declarações e definições C/C++...", 0.59)
+        run_ast_declarations_analysis(context, consolidator, c_art)
+
     # 3. Platform & architecture analyzers (Windows API/PE-COFF/x64, future platforms)
-    _prog("platform", "Analisando plataforma, ABI e binários PE/COFF...", 0.60)
+    _prog("platform", "Analisando plataforma, ABI e binários PE/COFF...", 0.62)
     for plat_an in active_registry.platform_analyzers:
         logger.debug("Running platform analyzer '%s'...", plat_an.component_id)
         plat_an.analyze(context, consolidator)
 
     # 4. Recompute graph cycles & transitive consumer blast radius with all include/pragma/LoadLibrary/PE edges
-    _prog("graph_recompute", "Recalculando grafo de impacto transitivo...", 0.66)
+    _prog("graph_recompute", "Recalculando grafo de impacto transitivo...", 0.65)
     recompute_graph_metrics_and_impact(result)
+
+    # 4b. Wave 2: Dependency & ABI Compatibility Analysis (reuses cached AST models + finalized project graph)
+    if c_art.scanned_files or result.projects:
+        _prog("abi_deps", "Auditando fronteiras ABI, #pragma pack e drift CRT entre projetos...", 0.67)
+        run_abi_and_dependencies_analysis(context, consolidator, c_art)
 
     # 5. Active technology plugins (Boost, Codejock, Qt, MISRA/ISO, future plugins)
     active_plugins = active_registry.active_technology_plugins(config)

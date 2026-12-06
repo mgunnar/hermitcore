@@ -1083,6 +1083,10 @@ class AuditBackendService:
             return "Plugin Boost"
         if rid.startswith("CODEJOCK-") or "codejock" in cat:
             return "Plugin Codejock"
+        if rid.startswith("AST-") or "ast_declarations" in cat:
+            return "AST & Declarações"
+        if rid.startswith("ABI-") or "abi_dependencies" in cat:
+            return "Dependências & ABI"
         if rid.startswith("ADA-") or "ada" in cat:
             return "Linguagem Ada"
         return origin_hint or "Core"

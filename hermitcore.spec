@@ -37,7 +37,7 @@ gui_hidden = [
     *collect_submodules("frontend.flet_app"),
 ]
 
-for _pkg_name in ("flet", "flet_desktop", "fpdf"):
+for _pkg_name in ("flet", "flet_desktop", "fpdf", "tree_sitter", "tree_sitter_c", "tree_sitter_cpp"):
     try:
         _d, _b, _h = collect_all(_pkg_name)
         gui_datas += _d

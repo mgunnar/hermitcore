@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "catalog_version": "1.0.0",
+  "catalog_version": "1.1.0",
   "updated_at": "2026-12-06",
   "integrity_algorithm": "canonical_json_sha256",
   "cve_policy": "Phase 1 embeds normative standards, coding guidelines, and MITRE CWE weakness taxonomy only. Published CVEs are NEVER asserted without verified component+version evidence.",
@@ -54,24 +54,24 @@
         "cpp_core_guidelines"
       ],
       "layer": "standard_guideline",
-      "record_count": 21,
-      "canonical_sha256": "aa900344f72ad5cd007d56b2b1c12d3065d2cf1d4f0728925d6d29f1116cb5f2"
+      "record_count": 26,
+      "canonical_sha256": "a04544042d6d97a6745afd56fbe2f6f3e792a767a446973642dc3aa730464678"
     },
     "sei_cert.json": {
       "source_ids": [
         "sei_cert"
       ],
       "layer": "standard_guideline",
-      "record_count": 15,
-      "canonical_sha256": "d265f0eba2b6b555d988c3ea9479f7a21c1bf55f6b51b16128b014cd57c89a22"
+      "record_count": 20,
+      "canonical_sha256": "75d1dd9bbf92bcba3c07ad9132af562911f9fbc53e89a07286d53651f550a59f"
     },
     "mitre_cwe.json": {
       "source_ids": [
         "mitre_cwe"
       ],
       "layer": "weakness_taxonomy",
-      "record_count": 18,
-      "canonical_sha256": "6915d946be5b7a0f877dda6b1f61574ae0ea8544ff5f340ce18988ba0093edbe"
+      "record_count": 26,
+      "canonical_sha256": "3748bdec5a80db6efd2007275fbc3f37250603932ae84e55008243a2532f91b2"
     }
   }
 }

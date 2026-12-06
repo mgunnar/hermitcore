@@ -75,13 +75,18 @@ py -3.11 -m PyInstaller --clean --noconfirm hermitcore.spec
 
 ---
 
-## 5. Fluxo Obrigatório de Git e GitHub (Branches)
+## 5. Fluxo Obrigatório de Git, Branches e Releases (`main` ↔ `develop`)
 
-- **Nunca commitar nem dar `push` direto na branch `main` (ou `master`)** durante o desenvolvimento de tarefas, salvo solicitação explícita do usuário para merge.
-- **Criar branch dedicada por tarefa** a partir de `main` usando prefixo semântico:
+- **Estrutura de branches:**
+  - `main`: branch estável de produção/releases. **Nunca commitar nem dar `push` direto em `main`** durante desenvolvimento.
+  - `develop`: branch intermediária de integração contínua. Toda tarefa nova nasce a partir de `develop` e é mesclada de volta em `develop` via PR.
+- **Branches por tarefa (a partir de `develop`):**
   - `feat/<tema>` (nova funcionalidade ou onda arquitetural)
   - `fix/<tema>` (correção de bug)
   - `refactor/<tema>` (refatoração estrutural)
   - `docs/<tema>` (alterações apenas documentais)
-- **Antes de commitar:** garantir que `py -3.11 -m pytest -q` passa 100% (e smoke-test Flet sem `RuntimeWarning` quando alterar `frontend/flet_app/`).
-- **Commit e Push:** escrever mensagem de commit objetiva resumindo *o quê* e *por quê*, e publicar a branch no GitHub via `git push -u origin <nome-da-branch>` para revisão/PR.
+- **Antes de commitar:** garantir `py -3.11 -m pytest -q` 100% verde (e smoke-test Flet com `-W error::RuntimeWarning` quando alterar `frontend/flet_app/`).
+- **Commit e Push:** escrever mensagem de commit objetiva resumindo *o quê* e *por quê*, e publicar a branch no GitHub via `git push -u origin <nome-da-branch>` para revisão/PR apontando para **`develop`**.
+- **Promoção para `main` e Release Versionada (SemVer + Rollback):**
+  - Quando `develop` estiver madura e validada (sob confirmação do usuário), promover `develop` → `main`, atualizar a versão SemVer (`MAJOR.MINOR.PATCH`) em `pyproject.toml`, `src/hermitcore/__init__.py` e `CHANGELOG.md`, e criar **tag anotada** `git tag -a vX.Y.Z -m "Release vX.Y.Z: ..."` + `git push origin vX.Y.Z`.
+  - **Rollback seguro:** qualquer release anterior pode ser restaurada a qualquer momento via `git checkout vX.Y.Z` (inspeção/build) ou `git checkout -b hotfix/rollback-vX.Y.Z vX.Y.Z` / `git revert`.

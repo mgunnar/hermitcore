@@ -3,7 +3,14 @@
 Todas as mudanças relevantes deste projeto seguem [Semantic Versioning](https://semver.org/) com tags anotadas no Git (`vX.Y.Z`) sobre a branch `main` para rastreabilidade e rollback imediato.
 
 ## [Unreleased] — `develop`
-- Próximos itens: validação prática do build portátil PyInstaller (`hermitcore.spec`) e arquitetura de Reference Intelligence offline.
+- Próximos itens: Reference Intelligence Fase 2 (`tools/ref_sync/` + `vuln_intel.sqlite` offline com OSV/CISA KEV/CVSS sob evidence gate estrito), `clang`/`clang-tidy` opcional em `tools/verifier/` e validação prática do build portátil PyInstaller (`hermitcore.spec`).
+
+## [0.6.0] — 2026-12-06 (`tag: v0.6.0`)
+- **Reference Intelligence — Fase 1 (`feat/reference-intelligence-phase1`):**
+  - **Catálogo Offline Versionado & Verificado por SHA-256 (`src/hermitcore/knowledge/references/`):** 54 referências técnicas e de segurança 100% offline e em stdlib (`standards_iso_cg.json`: 21 entradas ISO C/C++ e C++ Core Guidelines; `sei_cert.json`: 15 regras SEI CERT C/C++; `mitre_cwe.json`: 18 fraquezas MITRE CWE 4.16) com `manifest.json` (versão `1.0.0`, datas, licenças, proveniência e checksums `canonical_json_sha256` cross-platform).
+  - **Separação Ontológica Estrita:** distinção explícita entre normas/recomendações (`standard_guideline`) e taxonomias de fraquezas (`weakness_taxonomy`), sem jamais afirmar CVEs aplicáveis sem evidência confirmada de componente + versão.
+  - **Integração Ponta-a-Ponta:** mapeamento automático em `rules/__init__.py` (`get_rule_references`), verificação de integridade exibida em `hermitcore doctor` (`reference_intel_catalog: ... SHA-256 OK`), exposição nos DTOs (`FindingItemDTO.references`), pills estruturados no HTML offline (`reporting/html_report.py` com zero `http://`/`https://` e validação `node --check`) e chips de referência nas abas **Qualidade & Complexidade** e **Segurança CWE** da GUI Flet (`frontend/flet_app/views/results_view.py`).
+  - **Cobertura de Testes:** nova suíte `tests/unit/test_reference_intelligence_phase1.py` e inclusão dos novos JSONs no manifesto estático `ALL_KNOWLEDGE_MANIFEST_FILES` (`155 passed`).
 
 ## [0.5.1] — 2026-12-06 (`tag: v0.5.1`)
 - **Bugfix Crítico HTML (`fix/html-js-newline-syntax`):** corrigido `SyntaxError` no JavaScript inline de `html_report.py` causado por `\n` não escapado em string Python `"""..."""` (`split("\n")` → `split(/\\r?\\n/)`), e adicionada validação real via `node --check` na suíte de testes (`test_html_report_integrity.py`).

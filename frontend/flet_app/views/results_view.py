@@ -115,8 +115,148 @@ def build_results_view(
 
     tabs_ref: dict[str, object] = {}
 
+    # Compact executive Upgrade Readiness Verdict banner (visible immediately at the top)
+    verdict = audit.upgrade_verdict or {}
+    verdict_strip: list[ft.Control] = []
+    if verdict and verdict.get("status"):
+        v_code = str(verdict.get("status_code", "attention"))
+        v_col = (
+            p.accent_success
+            if v_code == "ready"
+            else (p.accent_danger if v_code == "blocked" else p.accent_warning)
+        )
+        verdict_strip.append(
+            ft.Container(
+                bgcolor=p.bg_elevated,
+                border=ft.Border.all(1.5, v_col),
+                border_radius=8,
+                padding=ft.Padding.symmetric(horizontal=12, vertical=8),
+                content=ft.Row(
+                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    spacing=12,
+                    controls=[
+                        ft.Row(
+                            spacing=10,
+                            expand=True,
+                            controls=[
+                                ft.Container(
+                                    bgcolor=v_col,
+                                    border_radius=999,
+                                    padding=ft.Padding.symmetric(horizontal=10, vertical=4),
+                                    content=ft.Text(
+                                        f"{verdict.get('status')}  {verdict.get('readiness_score', 0)}%",
+                                        size=11,
+                                        weight=ft.FontWeight.BOLD,
+                                        color="#0B1120",
+                                    ),
+                                ),
+                                ft.Column(
+                                    spacing=1,
+                                    expand=True,
+                                    controls=[
+                                        ft.Text(
+                                            str(verdict.get("headline", "")),
+                                            size=13,
+                                            weight=ft.FontWeight.BOLD,
+                                            color=v_col,
+                                        ),
+                                        ft.Text(
+                                            str(verdict.get("rationale", "")),
+                                            size=11,
+                                            color=p.text_muted,
+                                            max_lines=2,
+                                            overflow=ft.TextOverflow.ELLIPSIS,
+                                        ),
+                                    ],
+                                ),
+                            ],
+                        ),
+                        ft.Text(
+                            f"Bloqueadores: {verdict.get('blockers_count', 0)}  •  "
+                            f"P/ Destravar: {verdict.get('effort_to_unblock', '0h')}  •  "
+                            f"Risco Compilação: {verdict.get('compile_risk_score', 0)}/100",
+                            size=11,
+                            weight=ft.FontWeight.W_600,
+                            color=p.text_primary,
+                        ),
+                    ],
+                ),
+            )
+        )
+
     # --- Tab 1: Detected Stack & Versions + Agnostic Component Sections ---
     overview_cards: list[ft.Control] = []
+    if verdict and verdict.get("status"):
+        v_targets = verdict.get("targets") or []
+        v_blockers = verdict.get("top_blockers") or []
+        v_chips = [
+            ft.Container(
+                bgcolor=p.bg_surface,
+                border=ft.Border.all(
+                    1,
+                    p.accent_success
+                    if t.get("status") == "Pronto"
+                    else (p.accent_danger if t.get("status") == "Bloqueado" else p.accent_warning),
+                ),
+                border_radius=6,
+                padding=ft.Padding.symmetric(horizontal=10, vertical=6),
+                content=ft.Text(
+                    f"{t.get('target_name')}: {t.get('readiness_score', 0)}% ({t.get('status')}) — {t.get('blockers_count', 0)} bloq.",
+                    size=11,
+                    weight=ft.FontWeight.W_600,
+                    color=p.text_primary,
+                ),
+            )
+            for t in v_targets
+        ]
+        b_rows = [
+            ft.Row(
+                spacing=8,
+                controls=[
+                    severity_badge(str(b.get("severity", "High"))),
+                    ft.Text(
+                        f"{b.get('rule_id')} — {b.get('title')} ({b.get('occurrences', 1)} ocorr. · {b.get('hours_friendly', '-')})",
+                        size=12,
+                        color=p.text_primary,
+                        expand=True,
+                    ),
+                ],
+            )
+            for b in v_blockers
+        ]
+        overview_cards.append(
+            surface_card(
+                f"Veredito de Prontidão para Upgrade — {verdict.get('status')} ({verdict.get('readiness_score', 0)}%)",
+                subtitle=str(verdict.get("static_disclaimer", "")),
+                content=ft.Column(
+                    spacing=8,
+                    controls=[
+                        ft.Row(wrap=True, spacing=8, run_spacing=8, controls=v_chips),
+                        *(
+                            [
+                                ft.Text(
+                                    "Principais bloqueadores para o upgrade:",
+                                    size=12,
+                                    weight=ft.FontWeight.W_600,
+                                    color=p.text_muted,
+                                ),
+                                *b_rows,
+                            ]
+                            if b_rows
+                            else [
+                                ft.Text(
+                                    "Nenhum bloqueador estático detectado para o alvo configurado.",
+                                    size=12,
+                                    color=p.accent_success,
+                                    weight=ft.FontWeight.W_600,
+                                )
+                            ]
+                        ),
+                    ],
+                ),
+            )
+        )
     if audit.detected_stack:
         overview_cards.append(
             surface_card(
@@ -1153,6 +1293,7 @@ def build_results_view(
                     ),
                 ],
             ),
+            *verdict_strip,
             kpis,
             tabs,
         ],

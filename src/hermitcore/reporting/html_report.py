@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from hermitcore.analyzers.effort import format_hours_friendly, parse_range_to_hours
+from hermitcore.analyzers.risk_readiness import extract_upgrade_verdict_from_inventory
 from hermitcore.history import (
     derive_project_name,
     diff_scan_parameters,
@@ -431,6 +432,7 @@ def _collect_html_payload(audit_dir: Path) -> dict[str, Any]:
             pt["delta_vs_previous"] = diff
             pt["trend_status"] = "improved" if diff < 0 else ("regressed" if diff > 0 else "unchanged")
 
+    upgrade_verdict = extract_upgrade_verdict_from_inventory(inv)
     return {
         "meta": {
             "audit_id": current_aid,
@@ -440,6 +442,7 @@ def _collect_html_payload(audit_dir: Path) -> dict[str, Any]:
             "analysis_profile_hash": current_profile_hash,
             "analysis_profile_label": current_profile_label,
             "scan_parameters": current_scan_params,
+            "upgrade_verdict": upgrade_verdict,
             "tool_name": str(meta.get("tool_name", "hermitcore")),
             "tool_version": str(meta.get("tool_version", "0.1.0")),
             "root_path": "<ROOT>" if anon else root_raw,
@@ -1048,6 +1051,69 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
          </div>`
       : "";
 
+    const V = M.upgrade_verdict || {};
+    let verdictCardHtml = "";
+    if (V && V.status) {
+      const vMap = {
+        ready:     ["#10b981", "#064e3b55", "#34d399", "&#10004; PRONTO"],
+        attention: ["#f59e0b", "#78350f44", "#fbbf24", "&#9888; ATEN&Ccedil;&Atilde;O"],
+        blocked:   ["#ef4444", "#7f1d1d44", "#fca5a5", "&#10006; BLOQUEADO"]
+      };
+      const [vBorder, vBg, vFg, vBadge] = vMap[V.status_code] || vMap.attention;
+      const targetsHtml = (V.targets || []).map(t => {
+        const sc = Number(t.readiness_score || 0);
+        const tCol = t.status === "Pronto" ? "#34d399" : (t.status === "Atenção" ? "#fbbf24" : "#f87171");
+        return `<span style="padding:4px 9px;border-radius:6px;background:var(--bg);border:1px solid var(--border);font-size:11px;">
+                  <strong>${esc(t.target_name)}:</strong> <span style="color:${tCol};font-weight:700;">${sc}% (${esc(t.status)})</span>
+                </span>`;
+      }).join("");
+      const blockersHtml = (V.top_blockers || []).length
+        ? `<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);">
+             <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--muted);margin-bottom:6px;">Principais bloqueadores para o upgrade (clique para inspecionar):</div>
+             <div style="display:flex;flex-direction:column;gap:5px;">
+               ${(V.top_blockers || []).map(b => `
+                 <div data-filter-rule="${esc(b.rule_id)}" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 10px;border-radius:6px;background:var(--bg);border:1px solid var(--border);font-size:12px;">
+                   <span>${sevBadge(b.severity)} <strong style="margin-left:4px;">${esc(b.rule_id)}</strong> &mdash; ${esc(b.title)}</span>
+                   <span style="color:var(--muted);white-space:nowrap;">${b.occurrences} ocorr. &bull; ${esc(b.hours_friendly || "-")}</span>
+                 </div>`).join("")}
+             </div>
+           </div>`
+        : "";
+      verdictCardHtml = `
+        <div id="upgrade-verdict-card" class="card" style="border:1.5px solid ${vBorder};background:${vBg};">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+            <div style="flex:1;min-width:260px;">
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <span style="padding:4px 12px;border-radius:999px;background:${vBorder};color:#0b1120;font-weight:800;font-size:12px;letter-spacing:0.4px;">${vBadge}</span>
+                <span style="font-size:16px;font-weight:800;color:${vFg};">${esc(V.headline || "")}</span>
+              </div>
+              <div style="font-size:12.5px;color:var(--text);margin-top:6px;">${esc(V.rationale || "")}</div>
+              <div style="font-size:11px;color:var(--muted);margin-top:4px;">${esc(V.static_disclaimer || "")}</div>
+            </div>
+            <div style="display:flex;gap:12px;flex-wrap:wrap;">
+              <div style="text-align:center;padding:8px 14px;border-radius:8px;background:var(--bg);border:1px solid var(--border);min-width:96px;">
+                <div style="font-size:10px;color:var(--muted);text-transform:uppercase;">Prontid&atilde;o</div>
+                <div style="font-size:24px;font-weight:800;color:${vFg};">${Number(V.readiness_score || 0)}%</div>
+              </div>
+              <div style="text-align:center;padding:8px 14px;border-radius:8px;background:var(--bg);border:1px solid var(--border);min-width:96px;">
+                <div style="font-size:10px;color:var(--muted);text-transform:uppercase;">Bloqueadores</div>
+                <div style="font-size:24px;font-weight:800;color:${Number(V.blockers_count || 0) > 0 ? "#f87171" : "#34d399"};">${Number(V.blockers_count || 0)}</div>
+              </div>
+              <div style="text-align:center;padding:8px 14px;border-radius:8px;background:var(--bg);border:1px solid var(--border);min-width:110px;">
+                <div style="font-size:10px;color:var(--muted);text-transform:uppercase;">P/ Destravar</div>
+                <div style="font-size:17px;font-weight:800;color:var(--text);margin-top:4px;">${esc(V.effort_to_unblock || "0h")}</div>
+              </div>
+              <div style="text-align:center;padding:8px 14px;border-radius:8px;background:var(--bg);border:1px solid var(--border);min-width:105px;">
+                <div style="font-size:10px;color:var(--muted);text-transform:uppercase;">Risco Compila&ccedil;&atilde;o</div>
+                <div style="font-size:17px;font-weight:800;color:var(--text);margin-top:4px;">${Number(V.compile_risk_score || 0)}/100</div>
+              </div>
+            </div>
+          </div>
+          ${targetsHtml ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">${targetsHtml}</div>` : ""}
+          ${blockersHtml}
+        </div>`;
+    }
+
     ovEl.innerHTML = `
       <div class="card" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
         <div>
@@ -1061,6 +1127,8 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         </div>
         <div>${trendBadge}</div>
       </div>
+
+      ${verdictCardHtml}
 
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:14px;">
         ${sevCards}
@@ -1092,6 +1160,14 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     ovEl.querySelectorAll("[data-filter-sev]").forEach(card => {
       card.addEventListener("click", () => {
         document.getElementById("f-sev").value = card.dataset.filterSev;
+        switchTab("issues");
+        renderIssuesList();
+      });
+    });
+    ovEl.querySelectorAll("[data-filter-rule]").forEach(row => {
+      row.addEventListener("click", () => {
+        document.getElementById("f-sev").value = "ALL";
+        document.getElementById("f-search").value = row.dataset.filterRule;
         switchTab("issues");
         renderIssuesList();
       });

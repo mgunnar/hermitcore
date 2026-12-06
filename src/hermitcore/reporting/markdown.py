@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from hermitcore.analyzers.risk_readiness import extract_upgrade_verdict_from_result
 from hermitcore.config import AuditConfig
 from hermitcore.graph.exporters import render_mermaid
 from hermitcore.history import (
@@ -148,11 +149,51 @@ def _render_executive_summary(
                 )
             hist_lines.append("")
 
+    verdict = extract_upgrade_verdict_from_result(result)
+    verdict_lines: list[str] = []
+    if verdict and verdict.get("status"):
+        verdict_lines.extend(
+            [
+                "## 1.0 Veredito de Prontidão para Upgrade",
+                "",
+                f"> **Veredito:** **{verdict['status']}** — {verdict.get('headline', '')}  ",
+                f"> **Prontidão ({verdict.get('primary_target_name', '')}):** `{verdict.get('readiness_score', 0)}%` · "
+                f"**Bloqueadores:** `{verdict.get('blockers_count', 0)}` · "
+                f"**Esforço p/ Destravar:** `{verdict.get('effort_to_unblock', '0h')}` · "
+                f"**Risco de Compilação:** `{verdict.get('compile_risk_score', 0)}/100 ({verdict.get('compile_risk_tier', 'Low')})`  ",
+                f"> {verdict.get('rationale', '')}",
+                "",
+            ]
+        )
+        top_b = verdict.get("top_blockers") or []
+        if top_b:
+            verdict_lines.append("**Principais bloqueadores a resolver antes do upgrade:**")
+            verdict_lines.append("")
+            for b in top_b:
+                verdict_lines.append(
+                    f"- `[{b['severity']}]` **{b['rule_id']}** — {b['title']} ({b['occurrences']} ocorrência(s), {b['hours_friendly']})"
+                )
+            verdict_lines.append("")
+        t_rows = verdict.get("targets") or []
+        if t_rows:
+            verdict_lines.extend(
+                [
+                    "| Alvo de Modernização | Prontidão | Status | Bloqueadores | Esforço Estimado |",
+                    "|---|---:|---|---:|---|",
+                    *[
+                        f"| {t['target_name']} | **{t['readiness_score']}%** | {t['status']} | {t['blockers_count']} | {t['estimated_hours_friendly']} |"
+                        for t in t_rows
+                    ],
+                    "",
+                ]
+            )
+
     lines = [
         "# 00 — Sumário Executivo da Auditoria Técnica",
         "",
         "> **Nota de Escopo e Segurança:** Esta auditoria foi executada de forma **100% estática, offline e somente leitura**. Nenhum arquivo da árvore analisada foi modificado, compilado ou executado. Ausência de alerta estático não certifica compilação ou compatibilidade em runtime.",
         "",
+        *verdict_lines,
         "## 1. Metadados da Execução",
         "",
         "| Campo | Valor |",

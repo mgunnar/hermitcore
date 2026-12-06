@@ -12,6 +12,7 @@ from hermitcore.ast_engine.models import (
     AstFieldDecl,
     AstFileModel,
     AstFunctionDecl,
+    AstFunctionMetrics,
     AstMethodDecl,
 )
 from hermitcore.ast_engine.ts_backend import (
@@ -49,6 +50,36 @@ _FREE_FN_HEADER_RE = re.compile(
     r"[A-Za-z_][A-Za-z0-9_:<>*& \t]*?[ \t]+)([A-Za-z_][A-Za-z0-9_]*)[ \t]*(\([^;\n{}]*\))[ \t]*\{",
     re.MULTILINE,
 )
+
+
+_FALLBACK_DECISION_RE = re.compile(
+    r"\b(?:if|for|while|case|catch)\b|&&|\|\||\?"
+)
+
+
+def _compute_body_metrics_fallback(name: str, body_text: str, line_start: int, line_end: int) -> AstFunctionMetrics:
+    """Compute McCabe cyclomatic complexity and brace-nesting depth for fallback mode."""
+    decisions = len(_FALLBACK_DECISION_RE.findall(body_text))
+    depth = 0
+    max_depth = 0
+    # Skip outermost `{` and `}` of the function body
+    inner = body_text[1:-1] if body_text.startswith("{") and body_text.endswith("}") else body_text
+    for ch in inner:
+        if ch == "{":
+            depth += 1
+            if depth > max_depth:
+                max_depth = depth
+        elif ch == "}":
+            depth = max(0, depth - 1)
+    return AstFunctionMetrics(
+        name=name,
+        line_start=line_start,
+        line_end=line_end,
+        line_count=max(1, line_end - line_start + 1),
+        cyclomatic_complexity=1 + decisions,
+        max_nesting_depth=max_depth,
+        body_text=body_text[:16000],
+    )
 
 
 def _find_matching_brace(text: str, open_idx: int) -> int:
@@ -203,7 +234,7 @@ def parse_with_stdlib_fallback(source_text: str, language: str, file_path: str) 
             )
         )
 
-    # Top-level free function definitions
+    # Top-level free function & out-of-line method definitions
     for m in _FREE_FN_HEADER_RE.finditer(source_text):
         if _inside_class(m.start()) or _inside_extern_c_block(m.start()):
             continue
@@ -212,7 +243,17 @@ def parse_with_stdlib_fallback(source_text: str, language: str, file_path: str) 
         params = m.group(3)
         if name in ("if", "for", "while", "switch", "catch", "namespace", "class", "struct", "enum", "else"):
             continue
-        if re.search(r"::[ \t]*$", ret):
+        open_idx = m.end() - 1
+        close_idx = _find_matching_brace(source_text, open_idx)
+        line_start = source_text.count("\n", 0, m.start()) + 1
+        line_end = source_text.count("\n", 0, close_idx) + 1
+        body_text = source_text[open_idx : close_idx + 1]
+        is_out_of_line = bool(re.search(r"::[ \t]*$", ret))
+        qual_name = f"{ret.split()[-1]}{name}" if is_out_of_line else name
+        model.function_metrics.append(
+            _compute_body_metrics_fallback(qual_name, body_text, line_start, line_end)
+        )
+        if is_out_of_line:
             continue
         # Detect `template<...>` on the same or immediately preceding line
         pre_ctx = source_text[max(0, m.start() - 160) : m.start()]
@@ -221,7 +262,7 @@ def parse_with_stdlib_fallback(source_text: str, language: str, file_path: str) 
         model.free_functions.append(
             AstFunctionDecl(
                 name=name,
-                line=source_text.count("\n", 0, m.start()) + 1,
+                line=line_start,
                 return_type=ret,
                 params_text=params,
                 is_inline=bool(re.search(r"\b(?:inline|__inline|__forceinline)\b", ret)),

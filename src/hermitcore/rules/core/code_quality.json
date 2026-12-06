@@ -1,0 +1,108 @@
+{
+  "schema_version": "2.0",
+  "domain": "code_quality",
+  "owner_component": "core.code_quality",
+  "description": "Wave 3 Code Quality & Maintainability AST rules (cyclomatic complexity, deep nesting, oversized functions, god classes).",
+  "rules": [
+    {
+      "rule_id": "QUAL-HIGH-CYCLOMATIC-COMPLEXITY",
+      "title": "Função com complexidade ciclomática elevada (>= 15)",
+      "description": "Função ou método apresenta alta complexidade ciclomática McCabe (>= 15 caminhos de decisão), aumentando drasticamente o risco de regressão silenciosa durante migração de padrão C/C++ ou arquitetura x64.",
+      "category": "code_quality",
+      "owner_component": "core.code_quality",
+      "origin_label": "Qualidade de Código",
+      "default_severity": "Medium",
+      "default_confidence": "High",
+      "effort_profile": "semantic",
+      "applicable_extensions": [".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx"],
+      "detection_method": "ast",
+      "pattern": null,
+      "message": "Função excede o limiar de complexidade ciclomática (CC >= 15).",
+      "investigation_guidance": "Extrair sub-funções coesas, usar retornos antecipados (guard clauses) e tabelas de despacho/polimorfismo antes de aplicar refatorações de modernização.",
+      "false_positives": "Máquinas de estado geradas automaticamente ou dispatchers `switch` grandes com ramos triviais.",
+      "validation_status": "validated",
+      "tags": ["quality"],
+      "explanation": {
+        "why_problem": "Funções com muitos ramos (`if`, `for`, `while`, `case`, `&&`, `||`) exigem dezenas de casos de teste para cobertura mínima e concentram bugs sutis ao alterar tipos, convenções de memória ou padrões de compilação.",
+        "standard_ref": "McCabe Cyclomatic Complexity | ISO/IEC 25010 Maintainability",
+        "before_example": "int process(int mode, const Req& r) {\n    if (mode == 1) { if (...) { for (...) { ... } } } // CC = 22\n}",
+        "after_example": "int process(int mode, const Req& r) {\n    if (!validate(r)) return ERR_INVALID;\n    return dispatch_mode(mode, r); // sub-funções coesas, CC <= 6\n}"
+      }
+    },
+    {
+      "rule_id": "QUAL-DEEP-NESTING-DEPTH",
+      "title": "Aninhamento excessivo de blocos de controle (profundidade >= 5)",
+      "description": "Função contém estruturas condicionais ou loops aninhados com profundidade >= 5, prejudicando legibilidade, raciocínio sobre tempo de vida de recursos (RAII) e detecção de leaks.",
+      "category": "code_quality",
+      "owner_component": "core.code_quality",
+      "origin_label": "Qualidade de Código",
+      "default_severity": "Medium",
+      "default_confidence": "High",
+      "effort_profile": "localized",
+      "applicable_extensions": [".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx"],
+      "detection_method": "ast",
+      "pattern": null,
+      "message": "Profundidade de aninhamento de controle >= 5 detectada na função.",
+      "investigation_guidance": "Inverter condições com retornos antecipados (`if (!ok) return;`), usar RAII para limpeza automática e extrair o corpo interno de loops.",
+      "false_positives": "Algoritmos matriciais/geométricos legítimos com 3–4 loops aninhados + checagem de borda.",
+      "validation_status": "validated",
+      "tags": ["quality"],
+      "explanation": {
+        "why_problem": "Código em 'pirâmide' (arrow anti-pattern) dificulta verificar onde recursos/locks são liberados em cada caminho de saída, elevando falhas durante adoção de exceções e smart pointers.",
+        "standard_ref": "C++ Core Guidelines F.3 | Clean Code Guard Clauses",
+        "before_example": "if (a) {\n  if (b) {\n    for (...) {\n      if (c) {\n        if (d) { work(); }\n      }\n    }\n  }\n}",
+        "after_example": "if (!a || !b) return;\nfor (...) {\n    if (!c || !d) continue;\n    work();\n}"
+      }
+    },
+    {
+      "rule_id": "QUAL-OVERSIZED-FUNCTION",
+      "title": "Função excessivamente longa (>= 120 linhas)",
+      "description": "Definição de função ou método ultrapassa 120 linhas, concentrando múltiplas responsabilidades e dificultando testes unitários isolados antes do upgrade.",
+      "category": "code_quality",
+      "owner_component": "core.code_quality",
+      "origin_label": "Qualidade de Código",
+      "default_severity": "Low",
+      "default_confidence": "High",
+      "effort_profile": "semantic",
+      "applicable_extensions": [".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx"],
+      "detection_method": "ast",
+      "pattern": null,
+      "message": "Função excede 120 linhas de implementação.",
+      "investigation_guidance": "Quebrar em funções auxiliares menores com responsabilidade única e assinaturas claras.",
+      "false_positives": "Tabelas de inicialização estática ou código gerado por ferramentas externas.",
+      "validation_status": "validated",
+      "tags": ["quality"],
+      "explanation": {
+        "why_problem": "Funções monolíticas acumulam variáveis locais com escopo amplo, facilitam sombreamento/reuso acidental de ponteiros e tornam revisões de migração lentas e propensas a erro.",
+        "standard_ref": "C++ Core Guidelines F.3 (Keep functions short and simple)",
+        "before_example": "void handle_everything() {\n    // 250 linhas misturando parsing, validação, I/O e renderização\n}",
+        "after_example": "void handle_everything() {\n    auto parsed = parse_input();\n    validate(parsed);\n    persist_and_render(parsed);\n}"
+      }
+    },
+    {
+      "rule_id": "QUAL-GOD-CLASS-SURFACE",
+      "title": "Classe/struct monolítica (God Class: >= 25 métodos ou >= 20 campos)",
+      "description": "Classe ou struct concentra quantidade excessiva de métodos (>= 25) ou atributos (>= 20), indicando alto acoplamento estrutural e alto custo de mudança de ABI/layout.",
+      "category": "code_quality",
+      "owner_component": "core.code_quality",
+      "origin_label": "Qualidade de Código",
+      "default_severity": "Medium",
+      "default_confidence": "Medium",
+      "effort_profile": "architectural",
+      "applicable_extensions": [".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx"],
+      "detection_method": "ast",
+      "pattern": null,
+      "message": "Classe/struct possui superfície excessiva (>= 25 métodos ou >= 20 campos).",
+      "investigation_guidance": "Decompor responsabilidades em componentes menores por composição ou fachada, reduzindo o fan-in do header e o risco de regressões.",
+      "false_positives": "DTOs/estruturas de protocolo legítimo com muitos campos de configuração ou fachadas de API intencionais.",
+      "validation_status": "validated",
+      "tags": ["quality"],
+      "explanation": {
+        "why_problem": "Classes monolíticas ampliam o raio de explosão de qualquer refatoração: tocar em um campo ou assinatura força recompilação e validação de dezenas de consumidores.",
+        "standard_ref": "C++ Core Guidelines C.1 / C.2 | Single Responsibility Principle",
+        "before_example": "class AppManager { /* 30 campos e 40 métodos de rede, UI, banco e logs */ };",
+        "after_example": "class NetworkClient { ... };\nclass AuditLogger { ... };\nclass AppFacade { NetworkClient net_; AuditLogger log_; };"
+      }
+    }
+  ]
+}

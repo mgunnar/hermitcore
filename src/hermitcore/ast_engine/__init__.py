@@ -8,6 +8,7 @@ from hermitcore.ast_engine.models import (
     AstFieldDecl,
     AstFileModel,
     AstFunctionDecl,
+    AstFunctionMetrics,
     AstMethodDecl,
 )
 from hermitcore.ast_engine.ts_backend import is_tree_sitter_available, parse_with_tree_sitter
@@ -17,6 +18,7 @@ __all__ = [
     "AstFieldDecl",
     "AstFileModel",
     "AstFunctionDecl",
+    "AstFunctionMetrics",
     "AstMethodDecl",
     "get_ast_engine_name",
     "is_tree_sitter_available",

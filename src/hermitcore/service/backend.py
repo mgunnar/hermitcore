@@ -1087,6 +1087,10 @@ class AuditBackendService:
             return "AST & Declarações"
         if rid.startswith("ABI-") or "abi_dependencies" in cat:
             return "Dependências & ABI"
+        if rid.startswith("QUAL-") or "code_quality" in cat:
+            return "Qualidade de Código"
+        if rid.startswith("SEC-") or "security_cwe" in cat:
+            return "Segurança (CWE)"
         if rid.startswith("ADA-") or "ada" in cat:
             return "Linguagem Ada"
         return origin_hint or "Core"

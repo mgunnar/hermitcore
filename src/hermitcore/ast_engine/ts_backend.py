@@ -11,6 +11,7 @@ from hermitcore.ast_engine.models import (
     AstFieldDecl,
     AstFileModel,
     AstFunctionDecl,
+    AstFunctionMetrics,
     AstMethodDecl,
 )
 
@@ -329,6 +330,94 @@ def _extract_free_function(
     )
 
 
+_TS_DECISION_NODE_TYPES = frozenset(
+    {
+        "if_statement",
+        "for_statement",
+        "for_range_loop",
+        "while_statement",
+        "do_statement",
+        "catch_clause",
+        "conditional_expression",
+    }
+)
+_TS_NESTING_NODE_TYPES = frozenset(
+    {
+        "if_statement",
+        "for_statement",
+        "for_range_loop",
+        "while_statement",
+        "do_statement",
+        "switch_statement",
+        "try_statement",
+    }
+)
+
+
+def _extract_ts_function_metrics(src: bytes, fn_node: Any, *, owner_class: str = "") -> AstFunctionMetrics | None:
+    """Compute McCabe cyclomatic complexity, max control nesting depth, and line span for a tree-sitter function_definition."""
+    body_node = None
+    for ch in fn_node.children:
+        if ch.type == "compound_statement":
+            body_node = ch
+            break
+    if body_node is None:
+        return None
+
+    full_txt = _node_text(src, fn_node)
+    sig = " ".join(full_txt.split("{", 1)[0].split())
+    m_name = re.search(r"([A-Za-z_][A-Za-z0-9_:~]*|operator\s*[^\s(]+)\s*\(", sig)
+    if not m_name:
+        return None
+    raw_name = re.sub(r"\s+", "", m_name.group(1))
+    qual_name = f"{owner_class}::{raw_name}" if (owner_class and "::" not in raw_name) else raw_name
+
+    decisions = 0
+    max_depth = 0
+
+    def _walk_body(n: Any, depth: int) -> None:
+        nonlocal decisions, max_depth
+        nt = n.type
+        next_depth = depth
+        if nt in _TS_DECISION_NODE_TYPES:
+            decisions += 1
+        elif nt == "case_statement":
+            head = _node_text(src, n).lstrip()
+            if head.startswith("case"):
+                decisions += 1
+        elif nt == "binary_expression":
+            for ch in n.children:
+                if ch.type in ("&&", "||"):
+                    decisions += 1
+                    break
+
+        if nt in _TS_NESTING_NODE_TYPES:
+            # Don't add extra nesting level for `else if` chains
+            is_else_if = nt == "if_statement" and n.parent is not None and n.parent.type == "else_clause"
+            if not is_else_if:
+                next_depth = depth + 1
+                if next_depth > max_depth:
+                    max_depth = next_depth
+
+        for ch in n.children:
+            _walk_body(ch, next_depth)
+
+    _walk_body(body_node, 0)
+
+    line_start = fn_node.start_point[0] + 1
+    line_end = fn_node.end_point[0] + 1
+    body_txt = _node_text(src, body_node)
+    return AstFunctionMetrics(
+        name=qual_name,
+        line_start=line_start,
+        line_end=line_end,
+        line_count=max(1, line_end - line_start + 1),
+        cyclomatic_complexity=1 + decisions,
+        max_nesting_depth=max_depth,
+        body_text=body_txt[:16000],
+    )
+
+
 def parse_with_tree_sitter(source_text: str, language: str, file_path: str) -> AstFileModel:
     """Parse C or C++ source/header using offline `tree-sitter` and return normalized `AstFileModel`."""
     lang = "c" if language == "c" else "cpp"
@@ -367,12 +456,23 @@ def parse_with_tree_sitter(source_text: str, language: str, file_path: str) -> A
             cls = _extract_class(src, node, packs, is_template=in_template)
             if cls is not None:
                 model.classes.append(cls)
+                # Also collect complexity metrics for inline class methods with bodies
+                for ch in node.children:
+                    if ch.type == "field_declaration_list":
+                        for member in ch.children:
+                            if member.type == "function_definition":
+                                fm = _extract_ts_function_metrics(src, member, owner_class=cls.name)
+                                if fm is not None:
+                                    model.function_metrics.append(fm)
             return
 
         if ntype == "function_definition":
             fn = _extract_free_function(src, node, has_body=True, is_extern_c=in_extern_c, is_template=in_template)
             if fn is not None:
                 model.free_functions.append(fn)
+            fm = _extract_ts_function_metrics(src, node)
+            if fm is not None:
+                model.function_metrics.append(fm)
             return
 
         if ntype == "declaration" and in_extern_c:

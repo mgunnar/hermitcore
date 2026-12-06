@@ -390,6 +390,21 @@ def compute_compile_risk_and_readiness(context: AnalysisContext) -> RiskReadines
             ),
         ),
         (
+            "security_quality",
+            "Segurança (CWE) & Qualidade",
+            (
+                "SEC-CWE78-",
+                "SEC-CWE120-",
+                "SEC-CWE134-",
+                "SEC-CWE416-",
+                "SEC-CWE190-",
+            ),
+            (
+                "SEC-CWE327-",
+                "QUAL-",
+            ),
+        ),
+        (
             "build_hygiene",
             "Higiene de Build & Pré-processador",
             (

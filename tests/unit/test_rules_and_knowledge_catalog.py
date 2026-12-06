@@ -55,7 +55,7 @@ def test_all_json_files_are_centralized_and_declared_in_static_manifests() -> No
 def test_all_builtin_rules_schema_regex_safety_effort_and_explanations() -> None:
     """Verify 100% of built-in rules have valid schema, safe regex (no `^\\s*`), valid effort profile, and full explanation."""
     rules = list_all_builtin_rules()
-    assert len(rules) >= 131
+    assert len(rules) >= 141
 
     seen_ids: set[str] = set()
     for r in rules:
@@ -118,6 +118,8 @@ def test_no_hardcoded_rule_definitions_remain_in_domain_modules() -> None:
         SRC_ROOT / "analyzers" / "compiler_compat.py",
         SRC_ROOT / "analyzers" / "ast_declarations.py",
         SRC_ROOT / "analyzers" / "abi_dependencies.py",
+        SRC_ROOT / "analyzers" / "code_quality.py",
+        SRC_ROOT / "analyzers" / "security_cwe.py",
     ]
     for path in checked_files:
         text = path.read_text(encoding="utf-8")
@@ -163,6 +165,8 @@ def test_owner_component_queries_cover_all_dimensions() -> None:
         "core.compiler_compat",
         "core.ast_declarations",
         "core.abi_dependencies",
+        "core.code_quality",
+        "core.security_cwe",
         "core.x64",
         "language.cpp",
         "language.c",

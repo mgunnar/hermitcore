@@ -81,6 +81,19 @@ class AstFunctionDecl:
 
 
 @dataclass
+class AstFunctionMetrics:
+    """Complexity, size, and body summary for a single C/C++ function or method definition."""
+
+    name: str
+    line_start: int
+    line_end: int
+    line_count: int = 1
+    cyclomatic_complexity: int = 1
+    max_nesting_depth: int = 0
+    body_text: str = ""
+
+
+@dataclass
 class AstFileModel:
     """Complete normalized AST summary for one C or C++ source/header file."""
 
@@ -90,4 +103,5 @@ class AstFileModel:
     parse_errors: int = 0
     classes: list[AstClassDecl] = field(default_factory=list)
     free_functions: list[AstFunctionDecl] = field(default_factory=list)
+    function_metrics: list[AstFunctionMetrics] = field(default_factory=list)
     pragma_packs: list[tuple[int, str, str]] = field(default_factory=list)  # (line, action, arg)

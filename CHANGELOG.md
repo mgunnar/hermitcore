@@ -3,7 +3,13 @@
 Todas as mudanças relevantes deste projeto seguem [Semantic Versioning](https://semver.org/) com tags anotadas no Git (`vX.Y.Z`) sobre a branch `main` para rastreabilidade e rollback imediato.
 
 ## [Unreleased] — `develop`
-- Em andamento: Onda 3 (Qualidade de Código via AST + Segurança CWE + Supressões Inline/Baseline + Patches `.diff` read-only).
+- **Onda 3 (Qualidade de Código AST + Segurança CWE + Supressões Inline/Baseline + Patches `.diff` Read-Only):**
+  - **Code Quality via AST** (`analyzers/code_quality.py` + `rules/core/code_quality.json`): complexidade ciclomática McCabe (`QUAL-HIGH-CYCLOMATIC-COMPLEXITY`), profundidade de aninhamento (`QUAL-DEEP-NESTING-DEPTH`), funções longas (`QUAL-OVERSIZED-FUNCTION`) e classes monolíticas (`QUAL-GOD-CLASS-SURFACE`), com métricas extraídas em ambos os backends (`tree-sitter` e `stdlib_fallback`).
+  - **Segurança Estática Offline (CWE)** (`analyzers/security_cwe.py` + `rules/core/security_cwe.json`): `SEC-CWE120-UNBOUNDED-COPY`, `SEC-CWE134-FORMAT-STRING`, `SEC-CWE78-COMMAND-INJECTION`, `SEC-CWE416-USE-AFTER-FREE-PATTERN` (análise intra-função de use-after-free/double-free), `SEC-CWE190-ALLOC-INTEGER-OVERFLOW` e `SEC-CWE327-WEAK-CRYPTO-OR-PRNG`.
+  - **Supressões Transparentes & Baseline** (`analyzers/suppressions.py`): comentários inline `// hermitcore-ignore: <RULE-ID>` / `hermitcore-ignore-next-line`, flag `--baseline` no CLI `scan`, emissão automática de `inventory/baseline_snapshot.json` e trilha auditável `core.suppressions`.
+  - **Patches `.diff` Sugeridos Read-Only** (`reporting/patch_suggestions.py`): gera `<run_dir>/patches/suggested_fixes.diff` + `README.md` via `difflib.unified_diff` sem jamais alterar `<ROOT>`, respeitando `--anonymize-paths`.
+  - Alvo dedicado `Segurança (CWE) & Qualidade` (`security_quality`) integrado à Matriz de Prontidão (`risk_readiness.py`).
+  - Catálogo centralizado expandido para **141 regras** em 20 JSONs com schema v2.0.
 
 ## [0.2.0] — 2026-12-06 (`tag: v0.2.0`)
 - **Onda 2 (AST Offline + Declarações/Definições + Dependências & ABI):**

@@ -8,9 +8,12 @@ from typing import Callable
 
 from hermitcore.analyzers.abi_dependencies import run_abi_and_dependencies_analysis
 from hermitcore.analyzers.ast_declarations import run_ast_declarations_analysis
+from hermitcore.analyzers.code_quality import run_code_quality_analysis
 from hermitcore.analyzers.compiler_compat import run_compiler_compatibility_analysis
 from hermitcore.analyzers.include_preprocessor import run_include_and_preprocessor_analysis
 from hermitcore.analyzers.risk_readiness import compute_compile_risk_and_readiness
+from hermitcore.analyzers.security_cwe import run_security_cwe_analysis
+from hermitcore.analyzers.suppressions import apply_suppressions_and_baseline
 from hermitcore.analyzers.translation_unit import build_translation_unit_contexts
 from hermitcore.config import AuditConfig
 from hermitcore.core.consolidator import AuditConsolidator
@@ -96,8 +99,14 @@ def run_analyzers_stage(
 
     # 4b. Wave 2: Dependency & ABI Compatibility Analysis (reuses cached AST models + finalized project graph)
     if c_art.scanned_files or result.projects:
-        _prog("abi_deps", "Auditando fronteiras ABI, #pragma pack e drift CRT entre projetos...", 0.67)
+        _prog("abi_deps", "Auditando fronteiras ABI, #pragma pack e drift CRT entre projetos...", 0.66)
         run_abi_and_dependencies_analysis(context, consolidator, c_art)
+
+    # 4c. Wave 3: Code Quality (AST complexity) & Offline Security (CWE) Analysis (reuses cached AST models)
+    if c_art.scanned_files:
+        _prog("quality_security", "Auditando complexidade (AST) e padrões de segurança CWE...", 0.68)
+        run_code_quality_analysis(context, consolidator, c_art)
+        run_security_cwe_analysis(context, consolidator, c_art)
 
     # 5. Active technology plugins (Boost, Codejock, Qt, MISRA/ISO, future plugins)
     active_plugins = active_registry.active_technology_plugins(config)
@@ -169,8 +178,11 @@ def run_analyzers_stage(
     catalog_other_third_party_deps(context, STANDARD_WINDOWS_SDK_LIBS, legacy_rtimes)
 
     # 7. Final deterministic ordering and stable ID assignment
-    _prog("consolidate", "Consolidando findings e calculando estimativas...", 0.82)
+    _prog("consolidate", "Consolidando findings, supressões e estimativas...", 0.82)
     consolidator.finalize()
+
+    # 7b. Wave 3: Transparent inline suppressions (`hermitcore-ignore`) & baseline filtering
+    apply_suppressions_and_baseline(context)
 
     # 8. Wave 1: Compile Risk Prediction (blocking findings x blast radius) & Modernization Readiness Matrix
     _prog("risk_readiness", "Calculando Risco de Compilação e Matriz de Prontidão...", 0.85)

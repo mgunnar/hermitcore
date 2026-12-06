@@ -8,7 +8,7 @@
 
 ## 1. Arquitetura Modular
 
-O sistema separa responsabilidades em dimensões técnicas desacopladas (detalhes em [docs/ARCHITECTURE_AND_EXTENSION_GUIDE.md](docs/ARCHITECTURE_AND_EXTENSION_GUIDE.md) e [ARCHITECTURE_DECISIONS.md](ARCHITECTURE_DECISIONS.md)):
+O sistema separa responsabilidades em dimensões técnicas desacopladas (detalhes em [docs/ARCHITECTURE_AND_EXTENSION_GUIDE.md](docs/ARCHITECTURE_AND_EXTENSION_GUIDE.md) e [AGENTS.md](AGENTS.md)):
 
 - **Core (`core/`, `models/`, `graph/`, `reporting/`, `service/`, `history.py`, `validator.py`):** CLI, configuração, varredura segura, identidade canônica de projetos por `project.id`, multigrafo global, consolidação/deduplicação com rastreabilidade de origem (`AuditConsolidator`), histórico/comparação entre execuções, relatórios agnósticos e fachada de serviço (`service/AuditBackendService`) desacoplada para qualquer GUI.
 - **Interface Gráfica Opcional (`frontend/flet_app/`):** GUI Desktop/Web em Flet totalmente separada do núcleo (comunica-se exclusivamente com `hermitcore.service.AuditBackendProtocol`, permitindo trocar facilmente para PySide6/Qt, Tauri, Electron ou WPF). Detalhes em [frontend/flet_app/README.md](frontend/flet_app/README.md).
@@ -49,7 +49,7 @@ hermitcore --version
 ### Executável Windows Standalone (`.exe` via PyInstaller — Opcional)
 ```powershell
 pyinstaller --clean --noconfirm hermitcore.spec
-# Saída: .\dist\hermitcore.exe
+# Saída portátil onedir: .\dist\HermitCore\HermitCore.exe (GUI) e .\dist\HermitCore\hermitcore-cli.exe (CLI)
 ```
 
 ---

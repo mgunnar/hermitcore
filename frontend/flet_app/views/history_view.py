@@ -171,12 +171,35 @@ def build_history_view(
                 )
             )
         if prog.excluded_other_profile_count > 0:
+            other_rows: list[ft.Control] = []
+            for o in (prog.other_profile_runs or [])[:6]:
+                diffs = o.get("differences") or []
+                diff_txt = f" ({'; '.join(diffs)})" if diffs else ""
+                other_rows.append(
+                    ft.Row(
+                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                        spacing=8,
+                        controls=[
+                            ft.Text(
+                                f"• {o.get('date_label', o.get('audit_id', ''))} — {o.get('findings_total', 0)} issues — "
+                                f"{o.get('analysis_profile_label', 'Outro perfil')}{diff_txt}",
+                                size=11,
+                                color=TEXT_PRIMARY,
+                                expand=True,
+                            ),
+                            ft.OutlinedButton(
+                                content="Abrir",
+                                icon=icon("OPEN_IN_NEW"),
+                                on_click=lambda _ev, _p=str(o.get("path", "")): on_open_audit(_p),
+                            ),
+                        ],
+                    )
+                )
             scope_notes.append(
-                info_banner(
-                    f"Comparabilidade preservada: {prog.excluded_other_profile_count} execução(ões) deste projeto usaram "
-                    "parâmetros diferentes (ex.: ISO/MISRA ou padrão alvo) e foram separadas para evitar distorção da evolução "
-                    "(veja detalhes em project_history.json).",
-                    "warning",
+                surface_card(
+                    f"Comparabilidade Preservada — {prog.excluded_other_profile_count} execução(ões) com outros parâmetros",
+                    subtitle="Separadas deste gráfico para evitar distorção da curva de progresso; clique em 'Abrir' para inspecionar diretamente.",
+                    content=ft.Column(spacing=6, controls=other_rows),
                 )
             )
         prof_sub = (

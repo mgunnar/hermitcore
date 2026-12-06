@@ -17,6 +17,10 @@ from hermitcore.history import (
 from hermitcore.models.audit import AuditResult
 from hermitcore.models.finding import VALID_FINDING_CONFIDENCES, VALID_SEVERITIES, Finding
 from hermitcore.reporting.planning import synthesize_roadmap_and_questions
+from hermitcore.reporting.report_model import (
+    build_canonical_report_model_from_result,
+    markdown_status_badge,
+)
 from hermitcore.reporting.stack_summary import summarize_detected_stack_from_result
 from hermitcore.rules import LoadedCatalog
 from hermitcore.util.safe_paths import anonymize_path_str, atomic_write_text
@@ -122,9 +126,13 @@ def _render_executive_summary(
             if other_prof_runs:
                 hist_lines.append(
                     f"- **Nota de comparabilidade:** {len(other_prof_runs)} execução(ões) anterior(es) deste projeto "
-                    "utilizaram parâmetros diferentes (ex.: plugins ISO/MISRA ou padrão alvo distinto) e foram separadas "
-                    "desta série para evitar falsas variações de progresso (detalhes em `project_history.json`)."
+                    "utilizaram parâmetros diferentes e foram separadas desta série para evitar falsas variações:"
                 )
+                for o in list(reversed(other_prof_runs))[:5]:
+                    o_rel = f"../{o.audit_id}/html/audit_report.html"
+                    hist_lines.append(
+                        f"  - `{o.date_label or o.audit_id}` — **{o.findings_total}** issues (`{o.analysis_profile_label or 'outro perfil'}`) — [Abrir relatório HTML]({o_rel})"
+                    )
             hist_lines.extend(
                 [
                     "",
@@ -149,14 +157,17 @@ def _render_executive_summary(
                 )
             hist_lines.append("")
 
-    verdict = extract_upgrade_verdict_from_result(result)
+    audit_out_path = Path(result.metadata.output_dir) if result.metadata.output_dir else None
+    canonical_model = build_canonical_report_model_from_result(result, audit_dir=audit_out_path)
+    verdict = canonical_model.verdict
     verdict_lines: list[str] = []
     if verdict and verdict.get("status"):
+        v_badge = markdown_status_badge(str(verdict["status"]), bold=True)
         verdict_lines.extend(
             [
                 "## 1.0 Veredito de Prontidão para Upgrade",
                 "",
-                f"> **Veredito:** **{verdict['status']}** — {verdict.get('headline', '')}  ",
+                f"> **Veredito:** {v_badge} — {verdict.get('headline', '')}  ",
                 f"> **Prontidão ({verdict.get('primary_target_name', '')}):** `{verdict.get('readiness_score', 0)}%` · "
                 f"**Bloqueadores:** `{verdict.get('blockers_count', 0)}` · "
                 f"**Esforço p/ Destravar:** `{verdict.get('effort_to_unblock', '0h')}` · "
@@ -181,12 +192,22 @@ def _render_executive_summary(
                     "| Alvo de Modernização | Prontidão | Status | Bloqueadores | Esforço Estimado |",
                     "|---|---:|---|---:|---|",
                     *[
-                        f"| {t['target_name']} | **{t['readiness_score']}%** | {t['status']} | {t['blockers_count']} | {t['estimated_hours_friendly']} |"
+                        f"| {t['target_name']} | **{t['readiness_score']}%** | {markdown_status_badge(str(t['status']))} | {t['blockers_count']} | {t['estimated_hours_friendly']} |"
                         for t in t_rows
                     ],
                     "",
                 ]
             )
+    if canonical_model.patches.exists:
+        verdict_lines.extend(
+            [
+                "## 1.0.1 Patches `.diff` Sugeridos (Somente Leitura)",
+                "",
+                f"- **Arquivo gerado:** `patches/suggested_fixes.diff` ({canonical_model.patches.files_count} arquivo(s), {canonical_model.patches.hunks_count} bloco(s)/hunk(s)).",
+                "- **Garantia Read-Only:** nenhum arquivo em `<ROOT>` foi modificado; revise em `patches/README.md` ou valide em cópia isolada com `py -3.11 -m tools.verifier`.",
+                "",
+            ]
+        )
 
     lines = [
         "# 00 — Sumário Executivo da Auditoria Técnica",

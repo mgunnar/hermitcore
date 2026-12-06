@@ -543,20 +543,67 @@ def _render_presentation_block(
         pdf.multi_cell(usable_w, 4.8, san(_soft_break_long_tokens(block.text, 64)))
         pdf.ln(2.0)
     elif block.kind == "callout":
-        _ensure_space(pdf, 16.0)
-        pdf.set_fill_color(241, 245, 249)
-        pdf.set_draw_color(37, 99, 235)
-        pdf.set_line_width(0.6)
+        _ensure_space(pdf, 20.0)
+        sev_low = (block.severity or "").strip().lower()
+        if sev_low == "critical":
+            accent_rgb = (220, 38, 38)
+            fill_rgb = (254, 242, 242)
+            sym = "cross"
+        elif sev_low == "high":
+            accent_rgb = (217, 119, 6)
+            fill_rgb = (255, 251, 235)
+            sym = "warn"
+        elif sev_low == "low":
+            accent_rgb = (16, 185, 129)
+            fill_rgb = (236, 253, 245)
+            sym = "check"
+        else:
+            accent_rgb = (37, 99, 235)
+            fill_rgb = (241, 245, 249)
+            sym = ""
+
+        y0 = pdf.get_y()
+        x0 = pdf.l_margin
+        pdf.set_fill_color(*fill_rgb)
+        pdf.set_draw_color(*accent_rgb)
+        pdf.set_line_width(0.8)
         callout_txt = f"{block.title}: {block.text}" if block.title else block.text
+        icon_pad = 9.0 if sym else 0.0
+        pdf.set_x(x0 + icon_pad)
         pdf.set_font(body_fam, "", 8.4)
         pdf.set_text_color(30, 41, 59)
         pdf.multi_cell(
-            usable_w,
+            usable_w - icon_pad,
             4.6,
-            san(_soft_break_long_tokens(callout_txt, 66)),
-            border="L",
+            san(_soft_break_long_tokens(callout_txt, 64)),
+            border="L" if not sym else 0,
             fill=True,
         )
+        y1 = pdf.get_y()
+        if sym:
+            # Draw crisp vector traffic-light badge on the left (red X, yellow !, green check)
+            box_h = max(8.0, y1 - y0)
+            pdf.set_fill_color(*fill_rgb)
+            pdf.rect(x0, y0, icon_pad, box_h, style="F")
+            pdf.set_draw_color(*accent_rgb)
+            pdf.set_line_width(0.9)
+            pdf.line(x0, y0, x0, y0 + box_h)
+            cx = x0 + 4.8
+            cy = y0 + min(5.2, box_h / 2.0)
+            r = 2.6
+            pdf.set_fill_color(*accent_rgb)
+            pdf.ellipse(cx - r, cy - r, r * 2, r * 2, style="F")
+            pdf.set_draw_color(255, 255, 255)
+            pdf.set_line_width(0.55)
+            if sym == "cross":
+                pdf.line(cx - 1.1, cy - 1.1, cx + 1.1, cy + 1.1)
+                pdf.line(cx - 1.1, cy + 1.1, cx + 1.1, cy - 1.1)
+            elif sym == "check":
+                pdf.line(cx - 1.2, cy + 0.1, cx - 0.3, cy + 1.0)
+                pdf.line(cx - 0.3, cy + 1.0, cx + 1.3, cy - 1.0)
+            else:
+                pdf.line(cx, cy - 1.2, cx, cy + 0.3)
+                pdf.line(cx, cy + 0.9, cx, cy + 1.3)
         pdf.set_line_width(0.2)
         pdf.ln(2.8)
     elif block.kind == "bullets":

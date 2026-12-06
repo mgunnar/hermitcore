@@ -334,6 +334,11 @@ def build_scan_view(
                     if job.verdict_code == "ready"
                     else (ACCENT_DANGER if job.verdict_code == "blocked" else ACCENT_WARNING)
                 )
+                v_icon_name = (
+                    "CHECK_CIRCLE"
+                    if job.verdict_code == "ready"
+                    else ("CANCEL" if job.verdict_code == "blocked" else "WARNING_AMBER")
+                )
                 verdict_block.append(
                     ft.Container(
                         bgcolor=BG_ELEVATED,
@@ -346,6 +351,7 @@ def build_scan_view(
                                 ft.Row(
                                     spacing=8,
                                     controls=[
+                                        ft.Icon(icon(v_icon_name), color=v_color, size=24),
                                         ft.Container(
                                             bgcolor=v_color,
                                             border_radius=999,
@@ -677,22 +683,25 @@ def build_scan_view(
         ),
     )
 
+    active_plugs_txt = ", ".join(sorted(state.enabled_plugins)) if state.enabled_plugins else "nenhum"
     migration_card = surface_card(
-        "2. Perfil de Migração (Agnóstico à Linguagem e Versão)",
-        subtitle="Configure upgrade de padrão (C++98 -> C++23, ISO C11/C17/C23, Ada 83 -> Ada 2022) ou migração cross-language (Ada -> C++20).",
+        "2. Alvo de Modernização (Detecção Automática de Linguagens e Plugins)",
+        subtitle="O HermitCore detecta automaticamente as linguagens (C/C++/Ada) e frameworks (Boost, Qt, Codejock) presentes no projeto — escolha apenas o padrão alvo.",
         content=ft.Column(
             spacing=12,
             controls=[
+                info_banner(
+                    f"Detecção Automática ativa — módulos sem arquivos no projeto são pulados automaticamente e plugins "
+                    f"ausentes são omitidos do relatório. Plugins monitorados: {active_plugs_txt} "
+                    "(ajuste em Configurações → Plugins & Linguagens).",
+                    "info",
+                ),
                 ft.Row(
                     wrap=True,
                     spacing=12,
                     run_spacing=12,
                     controls=[mode_dd, src_lang_dd, tgt_lang_dd, src_std_dd, tgt_std_dd],
                 ),
-                ft.Text("Módulos de Linguagem Ativos:", size=12, color=TEXT_MUTED, weight=ft.FontWeight.W_600),
-                ft.Row(wrap=True, spacing=16, controls=lang_checks),
-                ft.Text("Plugins Tecnológicos e Conformidade (MISRA/ISO):", size=12, color=TEXT_MUTED, weight=ft.FontWeight.W_600),
-                ft.Row(wrap=True, spacing=16, run_spacing=10, controls=[*plugin_checks, qt_strategy_dd, misra_profile_dd]),
             ],
         ),
     )

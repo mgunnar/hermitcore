@@ -115,7 +115,7 @@ def build_results_view(
 
     tabs_ref: dict[str, object] = {}
 
-    # Compact executive Upgrade Readiness Verdict banner (visible immediately at the top)
+    # Compact executive Upgrade Readiness Verdict banner with clear traffic-light icon (red/yellow/green)
     verdict = audit.upgrade_verdict or {}
     verdict_strip: list[ft.Control] = []
     if verdict and verdict.get("status"):
@@ -124,6 +124,11 @@ def build_results_view(
             p.accent_success
             if v_code == "ready"
             else (p.accent_danger if v_code == "blocked" else p.accent_warning)
+        )
+        v_icon_name = (
+            "CHECK_CIRCLE"
+            if v_code == "ready"
+            else ("CANCEL" if v_code == "blocked" else "WARNING_AMBER")
         )
         verdict_strip.append(
             ft.Container(
@@ -140,6 +145,7 @@ def build_results_view(
                             spacing=10,
                             expand=True,
                             controls=[
+                                ft.Icon(icon(v_icon_name), color=v_col, size=28),
                                 ft.Container(
                                     bgcolor=v_col,
                                     border_radius=999,
@@ -190,26 +196,32 @@ def build_results_view(
     if verdict and verdict.get("status"):
         v_targets = verdict.get("targets") or []
         v_blockers = verdict.get("top_blockers") or []
-        v_chips = [
-            ft.Container(
-                bgcolor=p.bg_surface,
-                border=ft.Border.all(
-                    1,
-                    p.accent_success
-                    if t.get("status") == "Pronto"
-                    else (p.accent_danger if t.get("status") == "Bloqueado" else p.accent_warning),
-                ),
-                border_radius=6,
-                padding=ft.Padding.symmetric(horizontal=10, vertical=6),
-                content=ft.Text(
-                    f"{t.get('target_name')}: {t.get('readiness_score', 0)}% ({t.get('status')}) — {t.get('blockers_count', 0)} bloq.",
-                    size=11,
-                    weight=ft.FontWeight.W_600,
-                    color=p.text_primary,
-                ),
+        v_chips = []
+        for t in v_targets:
+            t_st = str(t.get("status", ""))
+            t_col = p.accent_success if t_st == "Pronto" else (p.accent_danger if t_st == "Bloqueado" else p.accent_warning)
+            t_ic = "CHECK_CIRCLE" if t_st == "Pronto" else ("CANCEL" if t_st == "Bloqueado" else "WARNING_AMBER")
+            v_chips.append(
+                ft.Container(
+                    bgcolor=p.bg_surface,
+                    border=ft.Border.all(1, t_col),
+                    border_radius=6,
+                    padding=ft.Padding.symmetric(horizontal=10, vertical=6),
+                    content=ft.Row(
+                        tight=True,
+                        spacing=6,
+                        controls=[
+                            ft.Icon(icon(t_ic), color=t_col, size=15),
+                            ft.Text(
+                                f"{t.get('target_name')}: {t.get('readiness_score', 0)}% ({t_st}) — {t.get('blockers_count', 0)} bloq.",
+                                size=11,
+                                weight=ft.FontWeight.W_600,
+                                color=p.text_primary,
+                            ),
+                        ],
+                    ),
+                )
             )
-            for t in v_targets
-        ]
         b_rows = [
             ft.Row(
                 spacing=8,
@@ -270,6 +282,45 @@ def build_results_view(
         )
 
     detected_sections = [s for s in audit.component_sections if s.detected]
+    # Compact executive highlight strip for Wave 2 & Wave 3 specialized analyses (AST, ABI, Quality, CWE, Suppressions)
+    _SPECIALIZED_IDS = (
+        "core.ast_declarations",
+        "core.abi_dependencies",
+        "core.code_quality",
+        "core.security_cwe",
+        "core.suppressions",
+    )
+    spec_cards: list[ft.Control] = []
+    sec_by_cid = {s.component_id: s for s in detected_sections}
+    for cid in _SPECIALIZED_IDS:
+        sc = sec_by_cid.get(cid)
+        if sc is None:
+            continue
+        spec_cards.append(
+            ft.Container(
+                bgcolor=p.bg_elevated,
+                border=ft.Border.all(1, p.border_subtle),
+                border_radius=8,
+                padding=10,
+                width=290,
+                content=ft.Column(
+                    spacing=4,
+                    controls=[
+                        ft.Text(sc.display_name, size=12, weight=ft.FontWeight.BOLD, color=p.accent_primary),
+                        ft.Text(sc.summary, size=11, color=p.text_primary, max_lines=3, overflow=ft.TextOverflow.ELLIPSIS),
+                    ],
+                ),
+            )
+        )
+    if spec_cards:
+        overview_cards.append(
+            surface_card(
+                "Análises Avançadas (AST, ABI, Qualidade, Segurança CWE & Supressões)",
+                subtitle="Resumo executivo das camadas estruturais e de segurança executadas 100% offline.",
+                content=ft.Row(wrap=True, spacing=10, run_spacing=10, controls=spec_cards),
+            )
+        )
+
     for sec in detected_sections:
         body_controls: list[ft.Control] = [
             ft.Text(sec.summary, size=13, color=p.text_primary),
@@ -1208,11 +1259,83 @@ def build_results_view(
         controls=[html_section, pdf_section],
     )
 
+    # --- Tab 7: Read-Only Suggested `.diff` Patches ---
+    if audit.suggested_patch_path and audit.suggested_patch_content:
+        diff_line_controls: list[ft.Control] = []
+        for raw_ln in audit.suggested_patch_content.splitlines()[:600]:
+            if raw_ln.startswith(("+++", "---")):
+                col, bg = p.accent_primary, None
+            elif raw_ln.startswith("@@"):
+                col, bg = "#C084FC", p.bg_elevated
+            elif raw_ln.startswith("+"):
+                col, bg = p.accent_success, "#064E3B44"
+            elif raw_ln.startswith("-"):
+                col, bg = p.accent_danger, "#7F1D1D44"
+            else:
+                col, bg = p.text_primary, None
+            diff_line_controls.append(
+                ft.Container(
+                    bgcolor=bg,
+                    padding=ft.Padding.symmetric(horizontal=8, vertical=1),
+                    content=ft.Text(raw_ln, size=11, font_family="Consolas", color=col, selectable=True),
+                )
+            )
+        verifier_cmd = (
+            f'py -3.11 -m tools.verifier verify "{audit.root_path}" '
+            f'--patch "{audit.suggested_patch_path}" -o "<PASTA_OUT_VERIFICACAO>" --mode syntax_only --std c++20'
+        )
+        tab_patches = ft.Column(
+            scroll=ft.ScrollMode.ALWAYS,
+            expand=True,
+            spacing=12,
+            controls=[
+                info_banner(
+                    f"Patches sugeridos gravados exclusivamente fora de <ROOT> ({audit.suggested_patch_files_count} arquivo(s), "
+                    f"{audit.suggested_patch_hunks_count} bloco(s)). Nenhum arquivo do projeto original foi modificado.",
+                    "success",
+                ),
+                surface_card(
+                    "Patches `.diff` Sugeridos (Somente Leitura)",
+                    subtitle=f"Arquivo: {audit.suggested_patch_path}",
+                    trailing=ft.FilledButton(
+                        content="Abrir .diff",
+                        icon=icon("OPEN_IN_NEW"),
+                        on_click=lambda _e, _p=audit.suggested_patch_path: _open_file_action(_p),
+                    ),
+                    content=ft.Column(
+                        spacing=8,
+                        controls=[
+                            ft.Text("Validar em cópia sandbox descartável (Onda 4 — Companion Verifier):", size=11, color=p.text_muted),
+                            ft.Text(verifier_cmd, size=11, font_family="Consolas", color=p.accent_primary, selectable=True),
+                            ft.Container(
+                                bgcolor=p.bg_code,
+                                border=ft.Border.all(1, p.border_subtle),
+                                border_radius=8,
+                                padding=8,
+                                content=ft.Column(spacing=0, controls=diff_line_controls),
+                            ),
+                        ],
+                    ),
+                ),
+            ],
+        )
+    else:
+        tab_patches = ft.Column(
+            spacing=12,
+            controls=[
+                info_banner(
+                    "Nenhum patch mecânico automático aplicável foi gerado para esta auditoria.",
+                    "info",
+                )
+            ],
+        )
+
     tab_bodies: list[ft.Control] = [
         tab_overview,
         tab_code,
         tab_tasks,
         tab_findings,
+        tab_patches,
         tab_md,
         tab_artifacts,
     ]
@@ -1256,6 +1379,7 @@ def build_results_view(
                         ft.Tab(label=f"Arquivos & Código ({len(audit.affected_files)})", icon=icon("CODE")),
                         ft.Tab(label=f"Tarefas & Horas ({len(audit.roadmap_tasks)})", icon=icon("SCHEDULE")),
                         ft.Tab(label=f"Findings ({audit.findings_total})", icon=icon("LIST_ALT")),
+                        ft.Tab(label=f"Patches .diff ({audit.suggested_patch_files_count})", icon=icon("DIFFERENCE")),
                         ft.Tab(label="Markdown (.md)", icon=icon("ARTICLE")),
                         ft.Tab(label="HTML & PDF", icon=icon("PICTURE_AS_PDF")),
                     ]

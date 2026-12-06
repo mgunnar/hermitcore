@@ -139,6 +139,17 @@ class CLanguageModule:
                 }
             )
 
+        c_findings = consolidator.findings_for_component(self.component_id)
+        sev_ord = {"Critical": 5, "High": 4, "Medium": 3, "Low": 2, "Informational": 1}
+        c_recs: list[str] = []
+        if c_findings:
+            for f in sorted(c_findings, key=lambda x: (-sev_ord.get(x.severity, 0), -len(x.evidence), x.rule_id))[:5]:
+                c_recs.append(f"[{f.severity}] **{f.rule_id}** ({len(f.evidence)} ocorr.): {f.recommendation}")
+        else:
+            c_recs.append(
+                f"Nenhum bloqueador ISO C foi encontrado nos {len(c_only_sources)} arquivo(s) `.c` para o alvo `{tgt_std}`."
+            )
+
         consolidator.add_section(
             ComponentSection(
                 component_id=self.component_id,
@@ -163,10 +174,7 @@ class CLanguageModule:
                     f"Arquivos `.c` analisados estritamente com regras ISO C ({len(active_rules)} regras ativas): {len(c_only_sources)}.",
                     f"Headers C dedicados: {len(c_only_headers)} | Headers compartilhados C/C++: {len(shared_headers)}.",
                 ],
-                recommendations=[
-                    "Manter fronteiras `extern \"C\"` explícitas em headers compartilhados entre unidades `.c` e `.cpp`.",
-                    "Eliminar `gets()`, `%s` sem limite em `scanf` e `tmpnam()`/`alloca()`, migrando gradualmente para ISO C11/C17.",
-                ],
+                recommendations=c_recs,
                 limitations=[C_ANALYTICAL_LIMITATION],
                 undetermined_items=[
                     f"{df.relative_path}: {df.language_uncertainty}" for df in ambiguous_headers[:20]

@@ -12,6 +12,7 @@ from hermitcore.config import AuditConfig
 from hermitcore.history import filter_comparable_runs, list_audit_runs
 from hermitcore.models.audit import AuditResult
 from hermitcore.models.finding import VALID_FINDING_CONFIDENCES, VALID_SEVERITIES
+from hermitcore.reporting.report_model import build_canonical_report_model_from_inventory
 from hermitcore.reporting.stack_summary import summarize_detected_stack
 from hermitcore.util.safe_paths import anonymize_path_str
 
@@ -213,7 +214,10 @@ def build_presentation_from_data(
         title="Resumo Executivo e Indicadores",
         subtitle="Veredito de prontidão para upgrade, panorama quantitativo e prioridades imediatas.",
     )
-    verdict = extract_upgrade_verdict_from_inventory(inventory)
+    out_dir_str = str(meta.get("output_dir", "") or "").strip()
+    audit_dir_opt = Path(out_dir_str) if out_dir_str and Path(out_dir_str).is_dir() else None
+    canonical = build_canonical_report_model_from_inventory(inventory, audit_dir=audit_dir_opt)
+    verdict = canonical.verdict
     if verdict and verdict.get("status"):
         v_status = str(verdict.get("status", "ATENÇÃO"))
         v_sev = "Low" if verdict.get("status_code") == "ready" else ("Critical" if verdict.get("status_code") == "blocked" else "High")
@@ -250,6 +254,19 @@ def build_presentation_from_data(
                     ],
                 )
             )
+    if canonical.patches.exists:
+        ch_exec.blocks.append(
+            PresentationBlock(
+                kind="callout",
+                title="Patches .diff Sugeridos Disponíveis (Somente Leitura)",
+                text=(
+                    f"Foram geradas sugestões mecânicas em patches/suggested_fixes.diff "
+                    f"({canonical.patches.files_count} arquivo(s), {canonical.patches.hunks_count} hunk(s)). "
+                    "Nenhum arquivo do projeto auditado foi modificado."
+                ),
+                severity="Medium",
+            )
+        )
     ch_exec.blocks.append(
         PresentationBlock(
             kind="kpi_row",

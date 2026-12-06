@@ -20,6 +20,8 @@ class VerificationConfig:
     extra_compiler_flags: list[str] = field(default_factory=list)
     test_command: list[str] = field(default_factory=list)
     run_static_reaudit: bool = True
+    run_clang_tidy: bool = False
+    clang_tidy_checks: str = "bugprone-*,modernize-*,clang-analyzer-*,cert-*"
     timeout_seconds: float = 45.0
     keep_sandbox: bool = False
     anonymize_paths: bool = False
@@ -134,6 +136,55 @@ class CompilerPhaseReport:
 
 
 @dataclass
+class ClangTidyDiagnostic:
+    """One parsed diagnostic line emitted by `clang-tidy` inside the sandbox."""
+
+    file: str
+    line: int
+    column: int
+    severity: str  # error | warning | note
+    message: str
+    check_name: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
+class ClangTidyPhaseReport:
+    """Aggregated `clang-tidy` verification result for one phase (before or after patch)."""
+
+    phase: str  # before | after
+    status: str  # passed | findings | tool_unavailable | skipped
+    tool_path: str = ""
+    checks: str = ""
+    used_compile_commands: bool = False
+    files_checked: int = 0
+    diagnostics_count: int = 0
+    errors_count: int = 0
+    warnings_count: int = 0
+    diagnostics_sample: list[ClangTidyDiagnostic] = field(default_factory=list)
+    runs: list[CommandRunResult] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "phase": self.phase,
+            "status": self.status,
+            "tool_path": self.tool_path,
+            "checks": self.checks,
+            "used_compile_commands": self.used_compile_commands,
+            "files_checked": self.files_checked,
+            "diagnostics_count": self.diagnostics_count,
+            "errors_count": self.errors_count,
+            "warnings_count": self.warnings_count,
+            "diagnostics_sample": [d.to_dict() for d in self.diagnostics_sample],
+            "runs": [r.to_dict() for r in self.runs],
+            "notes": list(self.notes),
+        }
+
+
+@dataclass
 class StaticReauditDelta:
     """Before-vs-after HermitCore static audit comparison on the sandbox copy."""
 
@@ -171,6 +222,8 @@ class VerificationReport:
     patch_report: PatchApplyReport | None = None
     compiler_before: CompilerPhaseReport | None = None
     compiler_after: CompilerPhaseReport | None = None
+    clang_tidy_before: ClangTidyPhaseReport | None = None
+    clang_tidy_after: ClangTidyPhaseReport | None = None
     test_before: CommandRunResult | None = None
     test_after: CommandRunResult | None = None
     static_delta: StaticReauditDelta = field(default_factory=StaticReauditDelta)
@@ -193,6 +246,8 @@ class VerificationReport:
             "patch_report": self.patch_report.to_dict() if self.patch_report else None,
             "compiler_before": self.compiler_before.to_dict() if self.compiler_before else None,
             "compiler_after": self.compiler_after.to_dict() if self.compiler_after else None,
+            "clang_tidy_before": self.clang_tidy_before.to_dict() if self.clang_tidy_before else None,
+            "clang_tidy_after": self.clang_tidy_after.to_dict() if self.clang_tidy_after else None,
             "test_before": self.test_before.to_dict() if self.test_before else None,
             "test_after": self.test_after.to_dict() if self.test_after else None,
             "static_delta": self.static_delta.to_dict(),

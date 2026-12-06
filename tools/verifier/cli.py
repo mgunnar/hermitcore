@@ -56,6 +56,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Comando opcional executado dentro da sandbox antes e depois do patch (ex.: 'ctest --output-on-failure').",
     )
     ver_p.add_argument("--no-static-reaudit", action="store_true", default=False, help="Desativa re-auditoria estática HermitCore A/B.")
+    ver_p.add_argument("--clang-tidy", action="store_true", default=False, help="Executa `clang-tidy` na cópia sandbox (se disponível no PATH).")
+    ver_p.add_argument(
+        "--clang-tidy-checks",
+        default="bugprone-*,modernize-*,clang-analyzer-*,cert-*",
+        help="Filtro `-checks=` passado ao `clang-tidy` (padrão: bugprone-*,modernize-*,clang-analyzer-*,cert-*).",
+    )
     ver_p.add_argument("--timeout", type=float, default=45.0, help="Timeout por comando em segundos (padrão: 45).")
     ver_p.add_argument("--keep-sandbox", action="store_true", default=False, help="Mantém a cópia sandbox ao final para inspeção.")
     ver_p.add_argument("--anonymize-paths", action="store_true", default=False, help="Anonimiza o caminho raiz no relatório.")
@@ -91,6 +97,8 @@ def main(argv: list[str] | None = None) -> int:
             extra_compiler_flags=list(args.extra_flags or []),
             test_command=test_cmd,
             run_static_reaudit=not bool(args.no_static_reaudit),
+            run_clang_tidy=bool(args.clang_tidy),
+            clang_tidy_checks=str(args.clang_tidy_checks or "bugprone-*,modernize-*,clang-analyzer-*,cert-*"),
             timeout_seconds=float(args.timeout),
             keep_sandbox=bool(args.keep_sandbox),
             anonymize_paths=bool(args.anonymize_paths),

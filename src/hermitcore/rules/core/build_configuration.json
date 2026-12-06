@@ -1,0 +1,431 @@
+{
+  "schema_version": "2.0",
+  "domain": "build_configuration",
+  "owner_component": "core.build_config",
+  "description": "Build Configuration & Project Identity Rules",
+  "rules": [
+    {
+      "rule_id": "PROJ-DUP-GUID",
+      "title": "Duplicate Project GUID Across Distinct Paths",
+      "description": "Two or more distinct project files share the same ProjectGUID.",
+      "category": "inventory_identity",
+      "owner_component": "core.build_config",
+      "origin_label": "Build & Projeto",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".vcproj",
+        ".vcxproj",
+        ".sln"
+      ],
+      "detection_method": "structural",
+      "pattern": null,
+      "message": "Multiple canonical project paths declare identical ProjectGUID values.",
+      "investigation_guidance": "Verify whether one project was copy-pasted from another without regenerating its GUID, and inspect all .sln ProjectDependencies referencing this GUID.",
+      "false_positives": "Intentional backup copies kept inside the repository tree that are not excluded.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "Dois ou mais projetos distintos compartilham o mesmo ProjectGUID, o que faz o MSBuild/Visual Studio resolver erroneamente dependências de solução (.sln) e gerar conflitos de grafo.",
+        "standard_ref": "MSBuild / Visual Studio Solution Identity",
+        "before_example": "<!-- ProjA.vcproj e ProjB.vcproj com o mesmo ProjectGUID=\"{1111-...}\" -->",
+        "after_example": "Regenerar um GUID único para o projeto duplicado e atualizar as referências nos arquivos .sln."
+      }
+    },
+    {
+      "rule_id": "PROJ-DUP-NAME",
+      "title": "Duplicate Project Name in Different Directories",
+      "description": "Distinct canonical project files share the same logical Name.",
+      "category": "inventory_identity",
+      "owner_component": "core.build_config",
+      "origin_label": "Build & Projeto",
+      "default_severity": "Low",
+      "default_confidence": "High",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".vcproj",
+        ".vcxproj"
+      ],
+      "detection_method": "structural",
+      "pattern": null,
+      "message": "Distinct projects share the same project name; kept separate by canonical path.",
+      "investigation_guidance": "Ensure output directories, target names, and import libraries do not collide during multi-solution migration.",
+      "false_positives": "Independent test harnesses or sample apps named identically in isolated solutions.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "Projetos em diretórios diferentes com o mesmo nome lógico podem colidir em diretórios de saída compartilhados (.lib/.dll/.pdb) durante builds paralelos.",
+        "standard_ref": "MSBuild TargetName / Output Isolation",
+        "before_example": "Core/Utils.vcproj e Tools/Utils.vcproj gerando Utils.lib no mesmo OutDir",
+        "after_example": "Definir TargetName ou OutDir exclusivo por projeto para evitar sobrescrita em paralelo."
+      }
+    },
+    {
+      "rule_id": "BUILD-WIN32-ONLY",
+      "title": "Project Declares Only Win32 Platform (No x64 Configuration)",
+      "description": "Project declares Win32 configurations without corresponding x64 configurations.",
+      "category": "build_configuration",
+      "owner_component": "core.build_config",
+      "origin_label": "Build & Projeto",
+      "default_severity": "Medium",
+      "default_confidence": "High",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".vcproj",
+        ".vcxproj"
+      ],
+      "detection_method": "structural",
+      "pattern": null,
+      "message": "Project only defines 32-bit (Win32) build configurations.",
+      "investigation_guidance": "Keep Win32 during initial VS2022 transition (Phase 2), then create x64 configurations in Phase 5 after validating dependencies.",
+      "false_positives": "Projects intentionally scoped as 32-bit worker bridges or legacy test tools.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "O projeto declara apenas plataforma Win32 (32 bits) sem configuração x64, bloqueando compilação nativa 64 bits e limitando o espaço de endereçamento a 2–4 GB.",
+        "standard_ref": "Windows x64 Migration (LLP64)",
+        "before_example": "<Platforms><Platform Name=\"Win32\"/></Platforms>",
+        "after_example": "<Platforms><Platform Name=\"Win32\"/><Platform Name=\"x64\"/></Platforms>"
+      }
+    },
+    {
+      "rule_id": "BUILD-LEGACY-TOOLSET",
+      "title": "Legacy Visual C++ Project Format or Toolset",
+      "description": "Project uses legacy .vcproj format (VS2005/8.00) or pre-v143 PlatformToolset.",
+      "category": "build_configuration",
+      "owner_component": "core.build_config",
+      "origin_label": "Build & Projeto",
+      "default_severity": "Medium",
+      "default_confidence": "High",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".vcproj",
+        ".vcxproj"
+      ],
+      "detection_method": "structural",
+      "pattern": null,
+      "message": "Legacy project format or toolset requires controlled conversion to MSBuild (.vcxproj) and toolset selection in VS2022.",
+      "investigation_guidance": "Convert in an isolated working copy during Phase 2, preserving Win32 initially and auditing inherited .vsprops/.props settings.",
+      "false_positives": "None when targeting VS2022 native build.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "Projetos no formato legado .vcproj (VS2005/2008) ou toolsets antigos não suportam C++17/20/23, segurança moderna de CRT nem SDKs atuais do Windows.",
+        "standard_ref": "Visual Studio MSBuild (.vcxproj / v143+)",
+        "before_example": "ProjectType=\"Visual C++\" Version=\"8.00\" (.vcproj)",
+        "after_example": "Converter para .vcxproj com PlatformToolset v143+ em branch isolada de validação."
+      }
+    },
+    {
+      "rule_id": "BUILD-RUNTIME-MISMATCH",
+      "title": "Inconsistent C/C++ Runtime Library Across Configurations or Dependents",
+      "description": "Static (/MT, /MTd) and dynamic (/MD, /MDd) CRT settings or Debug/Release CRT mismatches appear across linked modules.",
+      "category": "build_configuration",
+      "owner_component": "core.build_config",
+      "origin_label": "Build & Projeto",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "semantic",
+      "applicable_extensions": [
+        ".vcproj",
+        ".vcxproj"
+      ],
+      "detection_method": "structural",
+      "pattern": null,
+      "message": "RuntimeLibrary mismatch detected across configurations or linked projects.",
+      "investigation_guidance": "Align /MD vs /MT and Debug/Release CRT across all modules sharing C++ objects, heaps, or FILE* handles across boundaries.",
+      "false_positives": "Pure C/COM ABI DLL boundaries that never free memory across module heaps.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "Misturar CRT estático (/MT) com dinâmico (/MD) ou Debug (/MDd) com Release (/MD) entre módulos ligados causa corrupção de heap (alocar em uma DLL e liberar em outra) e erro LNK2038.",
+        "standard_ref": "MSVC C Runtime Library Linkage (/MD vs /MT)",
+        "before_example": "LibA: RuntimeLibrary=/MT  |  AppB: RuntimeLibrary=/MD",
+        "after_example": "Padronizar RuntimeLibrary (/MD em Release, /MDd em Debug) em todos os módulos integrados."
+      }
+    },
+    {
+      "rule_id": "BUILD-CHARSET-INCONSISTENCY",
+      "title": "MBCS or Mixed Character Set Configuration",
+      "description": "Project uses MBCS or mixes Unicode and MBCS/NotSet across configurations or solutions.",
+      "category": "build_configuration",
+      "owner_component": "core.build_config",
+      "origin_label": "Build & Projeto",
+      "default_severity": "Medium",
+      "default_confidence": "High",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".vcproj",
+        ".vcxproj"
+      ],
+      "detection_method": "structural",
+      "pattern": null,
+      "message": "CharacterSet uses MBCS or varies across configurations.",
+      "investigation_guidance": "Verify that the optional 'MFC for latest v143 build tools with MBCS' component is installed in VS2022 if MBCS must be preserved initially.",
+      "false_positives": "Console tools without TCHAR/MFC dependencies.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "Misturar Unicode e MBCS entre projetos altera o significado de TCHAR/CString e quebra assinaturas de linkagem (A vs W) entre DLLs e MFC.",
+        "standard_ref": "Windows SDK / MFC CharacterSet (Unicode vs MBCS)",
+        "before_example": "LibA: CharacterSet=Unicode  |  AppB: CharacterSet=MultiByte",
+        "after_example": "Unificar CharacterSet (preferencialmente Unicode) em toda a árvore de dependências."
+      }
+    },
+    {
+      "rule_id": "BUILD-MFC-MODE",
+      "title": "MFC Usage and Linkage Mode Impact",
+      "description": "Project depends on MFC (Static or Shared DLL), requiring matching VS2022 MFC components and architecture libs.",
+      "category": "build_configuration",
+      "owner_component": "core.build_config",
+      "origin_label": "Build & Projeto",
+      "default_severity": "Informational",
+      "default_confidence": "High",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".vcproj",
+        ".vcxproj"
+      ],
+      "detection_method": "structural",
+      "pattern": null,
+      "message": "Project enables MFC; verify matching MFC workload (x86/x64, Unicode/MBCS) in VS2022.",
+      "investigation_guidance": "Ensure all extension DLLs and UI libraries (such as Codejock) match the same MFC linkage mode (Static vs Shared).",
+      "false_positives": "None when UseOfMFC is explicitly set.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "O uso de MFC (estático vs DLL compartilhada) exige que o workload correspondente do Visual Studio e todas as bibliotecas dependentes (ex.: Codejock) utilizem exatamente o mesmo modo de linkagem.",
+        "standard_ref": "MSVC MFC Linkage Consistency",
+        "before_example": "UseOfMFC=Dynamic em um módulo e Static em uma Extension DLL",
+        "after_example": "Manter UseOfMFC alinhado entre aplicação, Extension DLLs e bibliotecas de UI."
+      }
+    },
+    {
+      "rule_id": "BUILD-ABSOLUTE-PATH",
+      "title": "Machine-Specific or Absolute Include/Library Directory",
+      "description": "Project configuration hardcodes an absolute drive/UNC path for includes or libraries.",
+      "category": "build_configuration",
+      "owner_component": "core.build_config",
+      "origin_label": "Build & Projeto",
+      "default_severity": "Medium",
+      "default_confidence": "High",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".vcproj",
+        ".vcxproj",
+        ".vsprops",
+        ".props"
+      ],
+      "detection_method": "structural",
+      "pattern": null,
+      "message": "Hardcoded absolute path found in build directories.",
+      "investigation_guidance": "Replace machine-specific paths with relative paths or documented property sheet variables in Phase 1/2.",
+      "false_positives": "Standardized enterprise SDK mount paths.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "Caminhos absolutos de máquina (C:\\..., X:\\... ou UNC) quebram builds em outras estações, containers e pipelines de CI/CD.",
+        "standard_ref": "Reproducible Builds / MSBuild Property Sheets",
+        "before_example": "AdditionalIncludeDirectories=C:\\Dev\\OldSdk\\include",
+        "after_example": "AdditionalIncludeDirectories=$(SolutionDir)third_party\\sdk\\include"
+      }
+    },
+    {
+      "rule_id": "BUILD-UNRESOLVED-PATH",
+      "title": "Missing or Unresolved Include/Library Path or Macro",
+      "description": "Include/library directory or linker input contains unresolved macros or points to a missing path.",
+      "category": "build_configuration",
+      "owner_component": "core.build_config",
+      "origin_label": "Build & Projeto",
+      "default_severity": "Medium",
+      "default_confidence": "Medium",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".vcproj",
+        ".vcxproj",
+        ".sln"
+      ],
+      "detection_method": "structural",
+      "pattern": null,
+      "message": "Build path or dependency could not be statically resolved on disk.",
+      "investigation_guidance": "Check environment variables, external SDK installations, or build order outputs that generate the missing directory/lib.",
+      "false_positives": "Directories created dynamically during full build (e.g. $(OutDir)) or external environment variables not set on the audit machine.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "Diretórios de include/lib ou macros de ambiente não resolvidos impedem reprodução do build e ocultam dependências externas reais.",
+        "standard_ref": "Build Dependency Resolution",
+        "before_example": "AdditionalLibraryDirectories=$(OLD_ENV_SDK)\\lib",
+        "after_example": "Documentar variáveis obrigatórias em property sheet (.props) ou fornecer caminhos relativos versionados."
+      }
+    },
+    {
+      "rule_id": "BUILD-SHARED-INTDIR",
+      "title": "Shared Output or Intermediate Directory Collision Risk",
+      "description": "Multiple configurations or projects share identical IntermediateDirectory/OutputDirectory paths.",
+      "category": "build_configuration",
+      "owner_component": "core.build_config",
+      "origin_label": "Build & Projeto",
+      "default_severity": "Medium",
+      "default_confidence": "Medium",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".vcproj",
+        ".vcxproj"
+      ],
+      "detection_method": "structural",
+      "pattern": null,
+      "message": "Shared intermediate or output directory may cause PDB/OBJ collisions in parallel MSBuild builds.",
+      "investigation_guidance": "Assign distinct $(IntDir) per project and configuration/platform when migrating to MSBuild in VS2022.",
+      "false_positives": "Intentional shared $(OutDir) where only IntermediateDirectory is separate.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "Múltiplos projetos ou configurações gravando em um mesmo IntermediateDirectory causam colisão de arquivos .obj/.pdb e falhas intermitentes em builds paralelos (/m).",
+        "standard_ref": "MSBuild Parallel Build Safety",
+        "before_example": "IntermediateDirectory=.\\obj\\",
+        "after_example": "IntermediateDirectory=$(SolutionDir)obj\\$(ProjectName)\\$(Platform)\\$(Configuration)\\"
+      }
+    },
+    {
+      "rule_id": "BUILD-SHARED-PROJECT-CONFLICT",
+      "title": "Shared Project Configured Differently Across Solutions",
+      "description": "A shared project is mapped to inconsistent configurations or build states across multiple .sln files.",
+      "category": "build_configuration",
+      "owner_component": "core.build_config",
+      "origin_label": "Build & Projeto",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "semantic",
+      "applicable_extensions": [
+        ".sln"
+      ],
+      "detection_method": "structural",
+      "pattern": null,
+      "message": "Shared project exhibits divergent solution-to-project configuration mappings across solutions.",
+      "investigation_guidance": "Verify all consuming solutions before changing build properties or target architectures on this shared project.",
+      "false_positives": "Solutions that intentionally reference a project without building it.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "Um projeto compartilhado por múltiplas soluções (.sln) configurado de forma divergente pode gerar artefatos incompatíveis conforme a solução compilada.",
+        "standard_ref": "Multi-Solution Shared Project Governance",
+        "before_example": "SlnA compila Core como Release|Win32; SlnB mapeia Core como Debug|x64",
+        "after_example": "Alinhar o mapeamento de configurações/plataformas em todas as soluções consumidoras."
+      }
+    },
+    {
+      "rule_id": "BUILD-DEPRECATED-SWITCH",
+      "title": "Deprecated VS2005 Compiler/Linker Option",
+      "description": "Configuration enables deprecated switches such as Detect64BitPortabilityProblems (/Wp64) or legacy minimal rebuild (/Gm).",
+      "category": "build_configuration",
+      "owner_component": "core.build_config",
+      "origin_label": "Build & Projeto",
+      "default_severity": "Low",
+      "default_confidence": "High",
+      "effort_profile": "mechanical",
+      "applicable_extensions": [
+        ".vcproj",
+        ".vcxproj"
+      ],
+      "detection_method": "structural",
+      "pattern": null,
+      "message": "Deprecated compiler option detected (e.g. /Wp64 or /Gm).",
+      "investigation_guidance": "Disable /Wp64 and /Gm during VS2022 project conversion and rely on native x64 compilation warnings (C4244, C4267, C4302, C4311, C4312).",
+      "false_positives": "None.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "Opções de compilação obsoletas como /Wp64 e /Gm foram removidas ou depreciadas no MSVC moderno e geram avisos/erros ou desabilitam compilação paralela (/MP).",
+        "standard_ref": "MSVC Deprecated Compiler Options",
+        "before_example": "Detect64BitPortabilityProblems=true (/Wp64), MinimalRebuild=true (/Gm)",
+        "after_example": "Remover /Wp64 e /Gm; habilitar /MP e compilar nativamente em x64 com /W4."
+      }
+    },
+    {
+      "rule_id": "BUILD-TU-CONFIG-DIVERGENCE",
+      "title": "Divergência de parâmetros de build entre configurações/targets",
+      "description": "Um mesmo projeto declara padrões de linguagem, macros críticas, RTTI, exceções ou flags de compilação conflitantes entre configurações (ex.: Debug vs Release ou Win32 vs x64).",
+      "category": "build_configuration",
+      "owner_component": "core.build_config",
+      "origin_label": "Build & Projeto",
+      "default_severity": "Medium",
+      "default_confidence": "High",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".vcproj",
+        ".vcxproj",
+        ".txt",
+        ".json"
+      ],
+      "detection_method": "structural",
+      "pattern": null,
+      "message": "Configurações divergentes no mesmo projeto podem gerar comportamento ou ABI distintos entre builds.",
+      "investigation_guidance": "Unificar padrão C/C++, macros de plataforma/ABI, RTTI e tratamento de exceções via property sheet (.props) ou target properties compartilhadas no CMake.",
+      "false_positives": "Diferenças intencionais como _DEBUG vs NDEBUG ou níveis de otimização são filtradas.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "Quando o mesmo projeto compila com padrões C/C++, RTTI, tratamento de exceções, `wchar_t` ou macros críticas divergentes entre Debug/Release ou Win32/x64, bugs aparecem apenas em um build e ocorre quebra silenciosa de ABI.",
+        "standard_ref": "C++ Core Guidelines SF.1 / ODR & ABI Consistency",
+        "before_example": "Debug|Win32: /std:c++17 /GR\nRelease|x64: /std:c++14 /GR-",
+        "after_example": "Compartilhar /std:c++20 /GR via property sheet (.props) ou CMake target_compile_features."
+      }
+    },
+    {
+      "rule_id": "BUILD-COMPILE-DB-ORPHAN-SOURCES",
+      "title": "Arquivos-fonte C/C++ ausentes do compile_commands.json",
+      "description": "O workspace possui um banco de compilação (compile_commands.json), mas arquivos-fonte C/C++ descobertos não aparecem em nenhuma unidade de tradução registrada.",
+      "category": "build_configuration",
+      "owner_component": "core.build_config",
+      "origin_label": "Build & Projeto",
+      "default_severity": "Low",
+      "default_confidence": "Medium",
+      "effort_profile": "mechanical",
+      "applicable_extensions": [
+        ".c",
+        ".cc",
+        ".cpp",
+        ".cxx"
+      ],
+      "detection_method": "structural",
+      "pattern": null,
+      "message": "Arquivos-fonte fora do compile_commands.json podem ser código morto, testes desativados ou targets de outra plataforma.",
+      "investigation_guidance": "Confirmar se os arquivos pertencem a outro SO/arquitetura ou se podem ser removidos antes da modernização.",
+      "false_positives": "Normal quando compile_commands.json foi gerado apenas para um subconjunto de targets (ex.: apenas Linux ou apenas Debug).",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "Arquivos `.c`/`.cpp` presentes no repositório mas ausentes de `compile_commands.json` não estão sendo compilados no preset atual — podem ser código morto, testes órfãos ou arquivos de outra plataforma.",
+        "standard_ref": "Clang JSON Compilation Database Specification",
+        "before_example": "// src/legacy_unused.cpp fora de CMakeLists.txt / compile_commands.json",
+        "after_example": "// Confirmar se pertence a outro SO/preset ou arquivar antes da migração"
+      }
+    }
+  ]
+}

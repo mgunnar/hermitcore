@@ -43,7 +43,10 @@ hermitcore = "hermitcore.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-hermitcore = ["rules/*.json", "languages/*/*.json", "plugins/*/*.json"]
+hermitcore = [
+    "rules/*/*.json",
+    "knowledge/*.json",
+]
 
 [tool.pytest.ini_options]
 pythonpath = ["src", "."]

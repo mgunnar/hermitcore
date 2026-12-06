@@ -6,7 +6,13 @@ from pathlib import Path
 
 from hermitcore.config import AuditConfig
 from hermitcore.graph.exporters import render_mermaid
-from hermitcore.history import derive_project_name, format_audit_timestamp, list_audit_runs
+from hermitcore.history import (
+    AuditRunSummary,
+    derive_project_name,
+    filter_comparable_runs,
+    format_audit_timestamp,
+    list_audit_runs,
+)
 from hermitcore.models.audit import AuditResult
 from hermitcore.models.finding import VALID_FINDING_CONFIDENCES, VALID_SEVERITIES, Finding
 from hermitcore.reporting.planning import synthesize_roadmap_and_questions
@@ -74,29 +80,52 @@ def _render_executive_summary(
         fallback=result.metadata.audit_id,
     )
 
-    # Historical evolution table across runs in the same output directory
+    # Historical evolution table strictly scoped to the SAME project & SAME analysis profile
     out_parent = Path(result.metadata.output_dir).parent if result.metadata.output_dir else None
     hist_lines: list[str] = []
     if out_parent and out_parent.is_dir():
-        past_asc = list(reversed(list_audit_runs(out_parent)))
-        if not any(r.audit_id == result.metadata.audit_id for r in past_asc):
-            from hermitcore.history import AuditRunSummary
-
-            past_asc.append(
+        all_past_asc = list(reversed(list_audit_runs(out_parent)))
+        if not any(r.audit_id == result.metadata.audit_id for r in all_past_asc):
+            all_past_asc.append(
                 AuditRunSummary(
                     audit_id=result.metadata.audit_id,
                     path=result.metadata.output_dir,
                     root_path=result.metadata.root_path,
                     project_name=project_name,
+                    project_slug=result.metadata.project_slug,
                     date_label=date_label,
+                    config_hash=result.metadata.config_hash,
+                    analysis_profile_hash=result.metadata.analysis_profile_hash,
+                    analysis_profile_label=result.metadata.analysis_profile_label,
                     findings_total=len(result.findings),
                     by_severity=dict(sev_counts),
                 )
             )
+        past_asc, other_prof_runs = filter_comparable_runs(
+            all_past_asc,
+            project_slug=result.metadata.project_slug,
+            project_name=project_name,
+            root_path=result.metadata.root_path,
+            profile_hash=result.metadata.analysis_profile_hash,
+            fallback_config_hash=result.metadata.config_hash,
+        )
         if past_asc:
+            prof_tag = result.metadata.analysis_profile_label or result.metadata.analysis_profile_hash or "padrão"
             hist_lines.extend(
                 [
-                    "## 1.2 Histórico e Evolução das Execuções",
+                    "## 1.2 Histórico e Evolução das Execuções (Mesmo Projeto e Perfil)",
+                    "",
+                    f"- **Perfil de comparação:** `{prof_tag}` (`{result.metadata.analysis_profile_hash or result.metadata.config_hash}`)",
+                ]
+            )
+            if other_prof_runs:
+                hist_lines.append(
+                    f"- **Nota de comparabilidade:** {len(other_prof_runs)} execução(ões) anterior(es) deste projeto "
+                    "utilizaram parâmetros diferentes (ex.: plugins ISO/MISRA ou padrão alvo distinto) e foram separadas "
+                    "desta série para evitar falsas variações de progresso (detalhes em `project_history.json`)."
+                )
+            hist_lines.extend(
+                [
                     "",
                     "| # | Projeto | Data / Hora | Total | Critical | High | Medium | Low | Evolução vs Anterior |",
                     "|---:|---|---|---:|---:|---:|---:|---:|---|",
@@ -131,6 +160,7 @@ def _render_executive_summary(
         f"| Projeto Escaneado | **{project_name}** |",
         f"| Data e Hora da Execução | `{date_label}` ({result.metadata.duration_seconds:.2f}s) |",
         f"| ID da Auditoria | `{result.metadata.audit_id}` |",
+        f"| Perfil de Análise | `{result.metadata.analysis_profile_label or 'padrão'}` (`{result.metadata.analysis_profile_hash or result.metadata.config_hash}`) |",
         f"| Ferramenta / Versão | `{result.metadata.tool_name} {result.metadata.tool_version}` |",
         f"| Catálogo de Regras / KB | `ruleset v{result.metadata.ruleset_version}` / `kb v{result.metadata.knowledge_base_version}` |",
         f"| Hash de Configuração | `{result.metadata.config_hash}` |",

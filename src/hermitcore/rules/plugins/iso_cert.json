@@ -1,0 +1,80 @@
+{
+  "schema_version": "2.0",
+  "domain": "iso_cert",
+  "owner_component": "plugin.misra_iso",
+  "description": "ISO/IEC CERT C/C++ Static Screening Rules",
+  "rules": [
+    {
+      "rule_id": "ISO-CERT-NON-REENTRANT-C",
+      "title": "Non-Reentrant Legacy C Runtime Function (CERT CON33-C / MSC30-C)",
+      "description": "`strtok`, `localtime`, `gmtime`, `asctime`, `ctime`, and `rand` rely on hidden global mutable state and are unsafe in multithreaded code.",
+      "category": "compliance_misra_iso",
+      "owner_component": "plugin.misra_iso",
+      "origin_label": "MISRA / ISO CERT",
+      "default_severity": "Medium",
+      "default_confidence": "High",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".c",
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "(?<![.\\w>:])(?:strtok|localtime|gmtime|asctime|ctime|rand|srand)\\s*\\(",
+      "message": "ISO/IEC CERT CON33-C / MSC30-C: non-reentrant C library function detected.",
+      "investigation_guidance": "Replace with thread-safe equivalents (`strtok_s`/`strtok_r`, `localtime_s`/`localtime_r`, `gmtime_s`/`gmtime_r`) and C++11 `<random>` engines (`std::mt19937`).",
+      "false_positives": "Single-threaded CLI utilities or custom methods named identically.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "`strtok`, `localtime`, `gmtime`, `asctime`, `ctime` e `rand` usam buffers/estado estáticos globais compartilhados. Em aplicações multithread, duas threads sobrescrevem o resultado uma da outra silenciosamente (data race).",
+        "standard_ref": "ISO/IEC TS 17961 | CERT CON33-C & MSC30-C",
+        "before_example": "struct tm* t = localtime(&now);\nchar* tok = strtok(buf, \",\");",
+        "after_example": "struct tm t{}; localtime_s(&t, &now); // ou localtime_r(&now, &t)\n// Para random em C++: <random>"
+      }
+    },
+    {
+      "rule_id": "ISO-CERT-UNCHECKED-CONVERSION",
+      "title": "Unchecked String-to-Number Conversion atoi/atol/atof (CERT ERR34-C / MISRA C:2012 Rule 21.7)",
+      "description": "`atoi`, `atol`, `atoll`, and `atof` cannot report parse errors and invoke Undefined Behavior when input overflows the target type.",
+      "category": "compliance_misra_iso",
+      "owner_component": "plugin.misra_iso",
+      "origin_label": "MISRA / ISO CERT",
+      "default_severity": "Medium",
+      "default_confidence": "High",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".c",
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "(?<![.\\w>:])(?:atoi|atol|atoll|atof|_atoi64)\\s*\\(",
+      "message": "CERT ERR34-C / MISRA C:2012 Rule 21.7: unchecked `atoi`/`atol`/`atof` conversion detected.",
+      "investigation_guidance": "Replace with `strtol`/`strtod` checking `errno` + `endptr`, or in C++17+ with `std::from_chars` / checked `std::stoi`.",
+      "false_positives": "None.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "`atoi`, `atol` e `atof` não distinguem a string `\"0\"` de uma entrada inválida (`\"abc\"`) e invocam Comportamento Indefinido (UB) se o número exceder os limites do tipo.",
+        "standard_ref": "CERT ERR34-C | MISRA C:2012 Rule 21.7",
+        "before_example": "int port = atoi(input);",
+        "after_example": "// C++17: std::from_chars(begin, end, port)\n// C: strtol(input, &end, 10) verificando errno e end"
+      }
+    }
+  ]
+}

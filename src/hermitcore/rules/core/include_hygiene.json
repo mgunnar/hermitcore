@@ -1,0 +1,174 @@
+{
+  "schema_version": "2.0",
+  "domain": "include_hygiene",
+  "owner_component": "core.include_preprocessor",
+  "description": "Include Analysis v2 Rules",
+  "rules": [
+    {
+      "rule_id": "INC-MISSING-GUARD",
+      "title": "Header C/C++ sem include guard (#pragma once ou #ifndef)",
+      "description": "Arquivo de cabeçalho não possui `#pragma once` nem guarda tradicional `#ifndef MACRO / #define MACRO`, causando erros de redefinição quando incluído transitivamente mais de uma vez.",
+      "category": "include_hygiene",
+      "owner_component": "core.include_preprocessor",
+      "origin_label": "Includes",
+      "default_severity": "Medium",
+      "default_confidence": "High",
+      "effort_profile": "mechanical",
+      "applicable_extensions": [
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx"
+      ],
+      "detection_method": "structural",
+      "pattern": null,
+      "message": "Header sem proteção contra inclusão múltipla.",
+      "investigation_guidance": "Adicionar `#pragma once` (ou par `#ifndef NOME_H` / `#define NOME_H` / `#endif`) no topo do cabeçalho.",
+      "false_positives": "Headers X-macro projetados intencionalmente para inclusão múltipla repetida.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "Sem `#pragma once` nem guarda `#ifndef`/`#define`/`#endif`, incluir o mesmo cabeçalho por dois caminhos transitivos gera erros de redefinição de classes, structs, enums ou funções inline.",
+        "standard_ref": "C++ Core Guidelines SF.8 | ISO/IEC 14882 ODR",
+        "before_example": "// utils.h\nstruct Point { int x; int y; };",
+        "after_example": "#pragma once\n// ou #ifndef PROJ_UTILS_H / #define PROJ_UTILS_H ... #endif\nstruct Point { int x; int y; };"
+      }
+    },
+    {
+      "rule_id": "INC-CASE-MISMATCH",
+      "title": "Incompatibilidade de maiúsculas/minúsculas em #include (case-sensitivity)",
+      "description": "A grafia do caminho em `#include` diverge das maiúsculas/minúsculas reais do arquivo no disco. Compila no Windows (NTFS case-insensitive), mas falha imediatamente em Linux/macOS/CI case-sensitive.",
+      "category": "include_hygiene",
+      "owner_component": "core.include_preprocessor",
+      "origin_label": "Includes",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "mechanical",
+      "applicable_extensions": [
+        ".c",
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx"
+      ],
+      "detection_method": "structural",
+      "pattern": null,
+      "message": "Caminho de #include com diferença de capitalização em relação ao arquivo real.",
+      "investigation_guidance": "Ajustar a diretiva `#include` para corresponder exatamente à capitalização do arquivo no repositório.",
+      "false_positives": "Nenhum quando o arquivo resolvido reside dentro do repositório auditado.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "O Windows (NTFS) ignora maiúsculas/minúsculas em nomes de arquivos, mascarando `#include \"MyHeader.h\"` quando o arquivo real é `myheader.h`. Em Linux, macOS ou containers CI a compilação falha imediatamente.",
+        "standard_ref": "Portabilidade POSIX/Linux & Clang -Wnonportable-include-path",
+        "before_example": "#include \"Core/Config.h\" // arquivo no disco: core/config.h",
+        "after_example": "#include \"core/config.h\""
+      }
+    },
+    {
+      "rule_id": "INC-BACKSLASH-SEPARATOR",
+      "title": "Separador '\\' (Windows) em diretiva #include",
+      "description": "O uso de contrabarra (`\\`) em `#include` é comportamento específico de compiladores Windows e falha em GCC/Clang no Linux além de gerar alertas `-Wnonportable-include-path`.",
+      "category": "include_hygiene",
+      "owner_component": "core.include_preprocessor",
+      "origin_label": "Includes",
+      "default_severity": "Medium",
+      "default_confidence": "High",
+      "effort_profile": "mechanical",
+      "applicable_extensions": [
+        ".c",
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx"
+      ],
+      "detection_method": "structural",
+      "pattern": null,
+      "message": "Diretiva #include usa separador '\\' em vez de '/'.",
+      "investigation_guidance": "Substituir `\\` por `/` em todas as diretivas `#include` (suportado universalmente por MSVC, GCC e Clang).",
+      "false_positives": "Nenhum — `/` é válido em todos os compiladores C/C++ inclusive MSVC.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "O separador `\\` em `#include` é extensão legada do Windows e é interpretado literalmente ou rejeitado por GCC e Clang em sistemas Unix/Linux.",
+        "standard_ref": "ISO/IEC 14882 §15.2 | GCC/Clang -Wnonportable-include-path",
+        "before_example": "#include \"sub\\engine.h\"",
+        "after_example": "#include \"sub/engine.h\" // válido em MSVC, GCC e Clang"
+      }
+    },
+    {
+      "rule_id": "INC-BLOAT-HIGH-FANIN",
+      "title": "Header pesado com alto fan-in / acoplamento excessivo de includes",
+      "description": "Cabeçalho amplamente incluído no projeto agrega muitos outros headers ou excede limite saudável de tamanho, multiplicando tempo de compilação e raio de impacto (blast radius) a cada alteração.",
+      "category": "include_hygiene",
+      "owner_component": "core.include_preprocessor",
+      "origin_label": "Includes",
+      "default_severity": "Low",
+      "default_confidence": "Medium",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx"
+      ],
+      "detection_method": "structural",
+      "pattern": null,
+      "message": "Header centralizado com alto fan-in e carga elevada de includes transitivos.",
+      "investigation_guidance": "Substituir includes pesados por forward declarations quando possível, dividir o header por coesão ou isolar dependências em arquivos `.cpp` (PIMPL / IWYU).",
+      "false_positives": "Headers intencionalmente pré-compilados (`stdafx.h`/`pch.h`) ou bibliotecas single-header de terceiros.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "Um cabeçalho incluído por muitos arquivos que puxa dezenas de outros headers multiplica o tempo de build e faz qualquer alteração disparar recompilação e erros em cascata na base inteira.",
+        "standard_ref": "Include-What-You-Use (IWYU) | C++ Core Guidelines SF.10",
+        "before_example": "// common.h incluído em 50 arquivos puxando <iostream>, <regex>, <windows.h>...",
+        "after_example": "// Usar forward declarations no header e mover includes pesados para o .cpp"
+      }
+    },
+    {
+      "rule_id": "INC-SELF-CONTAINMENT-RISK",
+      "title": "Header depende de include transitivo (risco de falta de self-containment)",
+      "description": "O cabeçalho utiliza tipos padrão (`std::string`, `std::vector`, `uint32_t`, `std::unique_ptr` etc.) sem incluir diretamente o header padrão correspondente, dependendo da ordem de inclusão do chamador.",
+      "category": "include_hygiene",
+      "owner_component": "core.include_preprocessor",
+      "origin_label": "Includes",
+      "default_severity": "Medium",
+      "default_confidence": "Medium",
+      "effort_profile": "mechanical",
+      "applicable_extensions": [
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx"
+      ],
+      "detection_method": "structural",
+      "pattern": null,
+      "message": "Header usa tipos padrão sem incluir explicitamente o cabeçalho que os define (falha em GCC 13+/MSVC STL modernos).",
+      "investigation_guidance": "Incluir explicitamente o header padrão necessário no topo do arquivo (regra Include-What-You-Use).",
+      "false_positives": "Headers internos que incluem um cabeçalho comum do projeto (`common.h`/`pch.h`) garantindo a inclusão transitiva.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "Um header que usa `std::string`, `std::vector` ou `uint32_t` sem incluir o cabeçalho padrão correspondente só compila por acidente de inclusão transitiva. Atualizações de GCC 13/14, Clang ou MSVC STL quebram esses headers.",
+        "standard_ref": "C++ Core Guidelines SF.11 | GCC 13/14 Header Dependency Cleanup",
+        "before_example": "// user.h\nstruct User { std::string name; uint32_t id; };",
+        "after_example": "#pragma once\n#include <cstdint>\n#include <string>\nstruct User { std::string name; uint32_t id; };"
+      }
+    }
+  ]
+}

@@ -19,6 +19,7 @@ from hermitcore.core.registry import ComponentRegistry, build_default_registry
 from hermitcore.history import (
     compare_audits,
     export_preferences_json,
+    filter_comparable_runs,
     import_preferences_json,
     list_audit_runs,
     load_preferences,
@@ -355,6 +356,7 @@ class AuditBackendService:
                     path=r.path,
                     root_path=r.root_path,
                     project_name=r.project_name,
+                    project_slug=r.project_slug,
                     started_at_local=r.started_at_local,
                     completed_at_local=r.completed_at_local,
                     date_label=r.date_label,
@@ -367,6 +369,8 @@ class AuditBackendService:
                     partial=r.partial,
                     has_pdf=r.has_pdf,
                     migration_label=mig_lbl or r.migration_label,
+                    analysis_profile_hash=r.analysis_profile_hash,
+                    analysis_profile_label=r.analysis_profile_label,
                 )
             )
         return out
@@ -621,6 +625,11 @@ class AuditBackendService:
                 for fk in comp.resolved_findings
             ],
             persisting_count=len(comp.persisting_findings),
+            same_project=comp.same_project,
+            comparable=comp.comparable,
+            baseline_profile_hash=comp.baseline_profile_hash,
+            current_profile_hash=comp.current_profile_hash,
+            parameter_differences=list(comp.parameter_differences),
         )
 
     def validate_audit_dir(self, audit_dir: str) -> tuple[bool, list[str]]:
@@ -802,17 +811,44 @@ class AuditBackendService:
                 note=f"Não foi possível ler o arquivo no visualizador: {exc}",
             )
 
-    def get_project_progress(self, output_dir: str) -> ProjectProgressSummaryDTO:
-        runs_desc = self.list_history(output_dir)
-        if not runs_desc:
+    def get_project_progress(
+        self,
+        output_dir: str,
+        *,
+        project_slug: str = "",
+        profile_hash: str = "",
+    ) -> ProjectProgressSummaryDTO:
+        parent = Path(output_dir).resolve(strict=False)
+        raw_runs_desc = list_audit_runs(parent)
+        if not raw_runs_desc:
             return ProjectProgressSummaryDTO(output_dir=output_dir)
 
-        runs_asc = list(reversed(runs_desc))
+        available_projects = sorted({r.project_name or r.project_slug for r in raw_runs_desc if r.project_name or r.project_slug})
+        anchor = raw_runs_desc[0]
+        if project_slug:
+            for cand in raw_runs_desc:
+                if (cand.project_slug or cand.project_name).strip().lower() == project_slug.strip().lower():
+                    anchor = cand
+                    break
+
+        all_asc = list(reversed(raw_runs_desc))
+        comp_asc, other_prof_asc = filter_comparable_runs(
+            all_asc,
+            project_slug=project_slug or anchor.project_slug,
+            project_name=anchor.project_name,
+            root_path=anchor.root_path,
+            profile_hash=profile_hash or anchor.analysis_profile_hash,
+            fallback_config_hash=anchor.config_hash,
+        )
+        excluded_other_proj = max(0, len(all_asc) - len(comp_asc) - len(other_prof_asc))
+        if not comp_asc:
+            return ProjectProgressSummaryDTO(output_dir=output_dir, available_projects=available_projects)
+
         timeline: list[ProgressTimelinePointDTO] = []
         prev_path: str | None = None
         last_vs_prev: ComparisonDeltaDTO | None = None
 
-        for r in runs_asc:
+        for r in comp_asc:
             inv = _read_json_dict(Path(r.path) / "inventory" / "inventory.json")
             tasks = inv.get("roadmap_tasks", []) or []
             h_min = 0.0
@@ -852,7 +888,10 @@ class AuditBackendService:
                     path=r.path,
                     timestamp_label=ts_lbl,
                     project_name=r.project_name,
+                    project_slug=r.project_slug,
                     root_path=r.root_path,
+                    analysis_profile_hash=r.analysis_profile_hash,
+                    analysis_profile_label=r.analysis_profile_label,
                     findings_total=r.findings_total,
                     critical=r.by_severity.get("Critical", 0),
                     high=r.by_severity.get("High", 0),
@@ -886,11 +925,18 @@ class AuditBackendService:
             pct = 100.0 if latest.findings_total == 0 else 0.0
 
         hours_saved = max(0.0, round(first.hours_mid - latest.hours_mid, 1))
+        latest_run = comp_asc[-1]
         return ProjectProgressSummaryDTO(
             output_dir=output_dir,
             runs_count=len(timeline),
-            project_name=runs_desc[0].project_name,
-            latest_root_path=runs_desc[0].root_path,
+            project_name=latest_run.project_name,
+            project_slug=latest_run.project_slug,
+            latest_root_path=latest_run.root_path,
+            analysis_profile_hash=latest_run.analysis_profile_hash,
+            analysis_profile_label=latest_run.analysis_profile_label,
+            excluded_other_profile_count=len(other_prof_asc),
+            excluded_other_project_count=excluded_other_proj,
+            available_projects=available_projects,
             baseline_id=first.audit_id,
             latest_id=latest.audit_id,
             baseline_findings=first.findings_total,
@@ -1013,6 +1059,12 @@ class AuditBackendService:
             return "Linguagem C++"
         if rid.startswith("BUILD-") or rid.startswith("PROJ-") or "build" in cat or "inventory" in cat:
             return "Build & Projeto"
+        if rid.startswith("INC-") or "include" in cat:
+            return "Includes"
+        if rid.startswith("PP-") or "preprocessor" in cat:
+            return "Pré-processador"
+        if rid.startswith("COMP-") or "compiler_compat" in cat:
+            return "Compiladores"
         if rid.startswith("QT-") or "qt" in cat:
             return "Plugin Qt"
         if rid.startswith("BOOST-") or "boost" in cat:
@@ -1024,25 +1076,15 @@ class AuditBackendService:
         return origin_hint or "Core"
 
     def list_rule_definitions(self) -> list[RuleCatalogEntryDTO]:
-        """Collect all built-in + modular + custom rules with safe override state and rich explanations."""
+        """Collect all built-in (unified JSON catalog) + custom user rules with safe override state and explanations."""
+        from hermitcore.rules import list_all_builtin_rules
+
         prefs = load_preferences()
         overrides = prefs.rule_overrides or {}
-        cat = load_catalog(None)
-
-        collected: dict[str, tuple[Any, str]] = {}
-        for rid, rdef in cat.rules.items():
-            collected[rid] = (rdef, "Core")
-        for mod in self._registry.language_modules:
-            if hasattr(mod, "get_rules"):
-                for rdef in mod.get_rules():
-                    collected[rdef.rule_id] = (rdef, mod.display_name)
-        for plug in self._registry.technology_plugins:
-            if hasattr(plug, "get_rules"):
-                for rdef in plug.get_rules():
-                    collected[rdef.rule_id] = (rdef, plug.display_name)
 
         entries: list[RuleCatalogEntryDTO] = []
-        for rid, (rdef, origin_hint) in sorted(collected.items()):
+        for rdef in sorted(list_all_builtin_rules(), key=lambda r: r.rule_id):
+            rid = rdef.rule_id
             ov = overrides.get(rid, {}) if isinstance(overrides.get(rid), dict) else {}
             enabled = bool(ov.get("enabled", True))
             sev_ov = str(ov.get("severity_override") or "").strip()
@@ -1066,7 +1108,7 @@ class AuditBackendService:
                     display_name=disp_name,
                     default_title=rdef.title,
                     category=rdef.category,
-                    origin=self._origin_label(rid, rdef.category, origin_hint),
+                    origin=rdef.origin_label or self._origin_label(rid, rdef.category, "Core"),
                     default_severity=rdef.default_severity,
                     effective_severity=eff_sev,
                     enabled=enabled,

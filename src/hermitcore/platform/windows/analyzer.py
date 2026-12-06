@@ -15,70 +15,9 @@ from hermitcore.languages.common.rule_runner import evaluate_lexical_rules
 from hermitcore.models.audit import ComponentSection
 from hermitcore.models.finding import EvidenceItem, Finding
 from hermitcore.platform.windows.constants import STANDARD_WINDOWS_SDK_LIBS
-from hermitcore.rules import RuleDefinition
+from hermitcore.rules import RuleDefinition, get_rules_for_owner
 
-WINDOWS_PLATFORM_RULES: tuple[RuleDefinition, ...] = (
-    RuleDefinition(
-        rule_id="BIN-X86-IN-X64",
-        title="Proven x86 Binary Dependency Inside x64 Configuration",
-        description="An x64 target links or dynamically loads a verified 32-bit (x86) PE/COFF binary.",
-        category="binary_x64",
-        default_severity="Critical",
-        default_confidence="High",
-        applicable_extensions=(".exe", ".dll", ".ocx", ".lib"),
-        detection_method="binary_pe_coff",
-        pattern=None,
-        message="Verified 32-bit (x86) binary cannot be linked or loaded directly inside an x64 Windows process.",
-        investigation_guidance="Provide an x64 build of the dependency, or isolate the 32-bit binary in an out-of-process x86 helper communicating over IPC.",
-        false_positives="Conditional LoadLibrary path executed only in 32-bit builds.",
-        validation_status="validated",
-    ),
-    RuleDefinition(
-        rule_id="BIN-CANDIDATE-X86-ONLY",
-        title="External x86-Only Binary Dependency Candidate",
-        description="Project depends on an external 32-bit binary artifact with no matching workspace source project or x64 sibling.",
-        category="binary_x64",
-        default_severity="High",
-        default_confidence="High",
-        applicable_extensions=(".dll", ".ocx", ".lib"),
-        detection_method="binary_pe_coff",
-        pattern=None,
-        message="External 32-bit binary dependency candidate detected.",
-        investigation_guidance="Confirm whether x64 binaries or source code exist; otherwise plan out-of-process x86 IPC worker isolation or replacement.",
-        false_positives="Vendor SDK whose x64 directory lies outside the audited roots.",
-        validation_status="validated",
-    ),
-    RuleDefinition(
-        rule_id="X64-CONFIG-X86-MISMATCH",
-        title="x64 Configuration References x86 Linker Machine or Win32/x86 Library Path",
-        description="An x64 build configuration specifies /MACHINE:X86 or points AdditionalLibraryDirectories to Win32/x86 folders.",
-        category="x64_portability",
-        default_severity="High",
-        default_confidence="High",
-        applicable_extensions=(".vcproj", ".vcxproj"),
-        detection_method="structural",
-        pattern=None,
-        message="x64 configuration references x86 linker machine or Win32/x86 library path.",
-        investigation_guidance="Set TargetMachine to MachineX64 and update AdditionalLibraryDirectories to x64 binary directories.",
-        false_positives="Directory historically named Win32 containing architecture-neutral files.",
-        validation_status="validated",
-    ),
-    RuleDefinition(
-        rule_id="BIN-LEGACY-32BIT-HEADER",
-        title="Source File Includes Configured Legacy 32-Bit Library Header",
-        description="A C/C++ file directly includes a header configured under [legacy_32bit_library].headers.",
-        category="binary_x64",
-        default_severity="High",
-        default_confidence="High",
-        applicable_extensions=(".c", ".cc", ".cpp", ".cxx", ".h", ".hpp"),
-        detection_method="structural",
-        pattern=None,
-        message="Direct header coupling to configured 32-bit no-source library detected.",
-        investigation_guidance="Map every call site to plan an isolation boundary or IPC wrapper for x64 migration.",
-        false_positives="Unrelated header sharing the same basename.",
-        validation_status="validated",
-    ),
-)
+WINDOWS_PLATFORM_RULES: tuple[RuleDefinition, ...] = get_rules_for_owner("platform.windows")
 
 
 class WindowsPlatformAnalyzer:

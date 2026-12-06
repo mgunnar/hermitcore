@@ -1,0 +1,146 @@
+{
+  "schema_version": "2.0",
+  "domain": "preprocessor_risk",
+  "owner_component": "core.include_preprocessor",
+  "description": "Preprocessor Analysis Rules",
+  "rules": [
+    {
+      "rule_id": "PP-MACRO-POLLUTION",
+      "title": "Poluição de namespace global por macro perigosa em header",
+      "description": "Um cabeçalho define macro com nome curto/genérico ou colidente (`min`, `max`, `ERROR`, `near`, `far`, `yield`, `emit` etc.), quebrando código C++ moderno, STL (`std::min`/`std::numeric_limits::max`) ou bibliotecas de terceiros.",
+      "category": "preprocessor_risk",
+      "owner_component": "core.include_preprocessor",
+      "origin_label": "Pré-processador",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx"
+      ],
+      "detection_method": "structural",
+      "pattern": null,
+      "message": "Macro sem prefixo ou colidente definida em header pode corromper código de consumidores.",
+      "investigation_guidance": "Substituir por `constexpr` / `inline` em namespace dedicado ou adicionar prefixo único do projeto (ex.: `PROJ_MAX`); se inevitável, parear com `#undef`.",
+      "false_positives": "Macros protegidas por `#undef` no mesmo arquivo ou compatibilidade explícita de C legado.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "Macros sem prefixo em headers (`#define min`, `#define max`, `#define ERROR`, `#define near`) sofrem substituição textual cega antes da análise sintática, quebrando `std::min`, `std::numeric_limits<T>::max()` e bibliotecas modernas.",
+        "standard_ref": "C++ Core Guidelines ES.31 / ES.32 | CERT PRE00-C",
+        "before_example": "#define max(a, b) ((a) > (b) ? (a) : (b))",
+        "after_example": "// Usar std::max ou constexpr inline template em namespace próprio"
+      }
+    },
+    {
+      "rule_id": "PP-MACRO-REDEFINITION",
+      "title": "Macro redefinida com corpos conflitantes em múltiplos arquivos",
+      "description": "A mesma macro é definida com valores ou expansões diferentes em arquivos distintos do workspace, criando risco de warning/erro de redefinição e comportamento dependente da ordem de `#include`.",
+      "category": "preprocessor_risk",
+      "owner_component": "core.include_preprocessor",
+      "origin_label": "Pré-processador",
+      "default_severity": "Medium",
+      "default_confidence": "Medium",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".c",
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx"
+      ],
+      "detection_method": "structural",
+      "pattern": null,
+      "message": "Definições conflitantes para a mesma macro entre arquivos do projeto.",
+      "investigation_guidance": "Centralizar a definição em um único header de configuração ou usar nomes distintos por módulo.",
+      "false_positives": "Macros locais definidas em arquivos `.cpp` isolados que nunca compartilham unidade de tradução.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "Definir a mesma macro com valores diferentes em headers distintos gera warnings/erros de redefinição e muda silenciosamente o comportamento do código conforme a ordem de `#include`.",
+        "standard_ref": "ISO/IEC 14882 §15.5 | CERT PRE05-C",
+        "before_example": "// a.h: #define BUF_SIZE 256\n// b.h: #define BUF_SIZE 1024",
+        "after_example": "// Centralizar em config.h único ou usar constexpr por namespace (a::kBufSize)"
+      }
+    },
+    {
+      "rule_id": "PP-REACHABLE-ERROR-DIRECTIVE",
+      "title": "Diretiva #error potencialmente alcançável sob os defines do projeto",
+      "description": "Uma diretiva `#error` está ativa ou condicionada a macros compatíveis com o perfil de build detectado (ou sem a macro exigida nos defines do `TranslationUnitContext`), indicando bloqueio direto de compilação.",
+      "category": "preprocessor_risk",
+      "owner_component": "core.include_preprocessor",
+      "origin_label": "Pré-processador",
+      "default_severity": "High",
+      "default_confidence": "Medium",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".c",
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx"
+      ],
+      "detection_method": "structural",
+      "pattern": null,
+      "message": "Diretiva #error pode abortar a compilação na configuração atual/alvo.",
+      "investigation_guidance": "Verificar se o define/versão exigido pela guarda `#if` está configurado no build alvo ou atualizar o código legado.",
+      "false_positives": "Macros fornecidas implicitamente pelo compilador (ex.: `_MSC_VER`, `__GNUC__`, `__cplusplus`) não presentes em arquivos de projeto.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "A diretiva `#error` interrompe imediatamente a compilação quando o pré-processador entra nesse ramo. Os defines observados no build indicam que esse ramo pode ser ativado.",
+        "standard_ref": "ISO/IEC 14882 §15.7 (#error directive)",
+        "before_example": "#ifndef REQUIRED_API_V2\n#error API v2 nao configurada\n#endif",
+        "after_example": "// Configurar -DREQUIRED_API_V2 no build alvo ou atualizar a guarda condicional"
+      }
+    },
+    {
+      "rule_id": "PP-COMPLEX-IFDEF-NESTING",
+      "title": "Complexidade excessiva de pré-processador (#ifdef profundo ou bloco morto #if 0)",
+      "description": "Arquivo contém aninhamento profundo de diretivas `#if`/`#ifdef` (>= 5 níveis) ou blocos extensos desativados via `#if 0`, dificultando auditoria, portabilidade e modernização.",
+      "category": "preprocessor_risk",
+      "owner_component": "core.include_preprocessor",
+      "origin_label": "Pré-processador",
+      "default_severity": "Low",
+      "default_confidence": "High",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".c",
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx"
+      ],
+      "detection_method": "structural",
+      "pattern": null,
+      "message": "Alta complexidade condicional no pré-processador ou código morto em bloco `#if 0`.",
+      "investigation_guidance": "Isolar variações de plataforma em arquivos de implementação separados e remover blocos `#if 0` obsoletos (histórico fica no VCS).",
+      "false_positives": "Headers de detecção de plataforma/compilador de bibliotecas multiplataforma.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "Aninhamento profundo de `#if`/`#ifdef` e blocos extensos `#if 0` criam caminhos de compilação invisíveis que apodrecem silenciosamente e complicam migrações de compilador e arquitetura.",
+        "standard_ref": "C++ Core Guidelines SF.1 / Maintainability",
+        "before_example": "#ifdef A\n#ifdef B\n#ifdef C\n#ifdef D\n#ifdef E\n...\n#endif...",
+        "after_example": "// Separar implementações por plataforma em arquivos distintos e remover blocos #if 0"
+      }
+    }
+  ]
+}

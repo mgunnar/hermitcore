@@ -6,11 +6,16 @@ import logging
 from pathlib import Path
 from typing import Callable
 
+from hermitcore.analyzers.compiler_compat import run_compiler_compatibility_analysis
+from hermitcore.analyzers.include_preprocessor import run_include_and_preprocessor_analysis
+from hermitcore.analyzers.risk_readiness import compute_compile_risk_and_readiness
+from hermitcore.analyzers.translation_unit import build_translation_unit_contexts
 from hermitcore.config import AuditConfig
 from hermitcore.core.consolidator import AuditConsolidator
 from hermitcore.core.contracts import AnalysisContext
 from hermitcore.core.registry import ComponentRegistry, build_default_registry
 from hermitcore.graph.builder import recompute_graph_metrics_and_impact
+from hermitcore.languages.common.lexer import LexicalScanArtifacts, scan_c_family_workspace
 from hermitcore.models.audit import AuditResult
 from hermitcore.platform.windows.constants import LEGACY_MSVC_RUNTIMES, STANDARD_WINDOWS_SDK_LIBS
 from hermitcore.plugins.third_party_catalog import catalog_other_third_party_deps
@@ -46,6 +51,10 @@ def run_analyzers_stage(
 
     result.active_components = active_registry.active_summary(config)
 
+    # 0. Wave 1: Build TranslationUnitContext + ingest compile_commands.json (provides extra -I dirs before lexical scan)
+    _prog("tu_context", "Construindo TranslationUnitContext e lendo compile_commands.json...", 0.32)
+    build_artifacts = build_translation_unit_contexts(context, consolidator)
+
     # 1. Active language modules (C, C++, Ada, future languages)
     active_langs = active_registry.active_language_modules(config)
     for idx, lang_mod in enumerate(active_langs):
@@ -58,6 +67,15 @@ def run_analyzers_stage(
     for build_int in active_registry.build_integrations:
         logger.debug("Running build settings analyzer '%s'...", build_int.component_id)
         build_int.analyze_build_settings(context, consolidator)
+
+    # 2b. Wave 1: Include Analysis v2, Preprocessor Analysis, and Compiler Compatibility (Layer 1)
+    c_art = context.shared_artifacts.get("c_family_lexical")
+    if not isinstance(c_art, LexicalScanArtifacts):
+        c_art = scan_c_family_workspace(context, consolidator)
+    if c_art.scanned_files or build_artifacts.translation_units:
+        _prog("include_pp", "Analisando Includes v2, Pré-processador e Compatibilidade de Compiladores...", 0.56)
+        run_include_and_preprocessor_analysis(context, consolidator, c_art, build_artifacts)
+        run_compiler_compatibility_analysis(context, consolidator, c_art, build_artifacts)
 
     # 3. Platform & architecture analyzers (Windows API/PE-COFF/x64, future platforms)
     _prog("platform", "Analisando plataforma, ABI e binários PE/COFF...", 0.60)
@@ -79,7 +97,6 @@ def run_analyzers_stage(
     # 5b. Safe user-defined custom lexical rules (from unified JSON config, regex-validated)
     if config.custom_rules:
         import re as _re
-        from hermitcore.languages.common.lexer import LexicalScanArtifacts
         from hermitcore.languages.common.rule_runner import evaluate_lexical_rules
         from hermitcore.rules import RuleDefinition
 
@@ -142,6 +159,10 @@ def run_analyzers_stage(
     # 7. Final deterministic ordering and stable ID assignment
     _prog("consolidate", "Consolidando findings e calculando estimativas...", 0.82)
     consolidator.finalize()
+
+    # 8. Wave 1: Compile Risk Prediction (blocking findings x blast radius) & Modernization Readiness Matrix
+    _prog("risk_readiness", "Calculando Risco de Compilação e Matriz de Prontidão...", 0.85)
+    compute_compile_risk_and_readiness(context)
 
     result.coverage.files_discovered_only = sum(
         1 for f in result.discovered_files if f.status == "discovered_only"

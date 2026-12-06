@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from hermitcore.config import AuditConfig
-from hermitcore.history import list_audit_runs
+from hermitcore.history import filter_comparable_runs, list_audit_runs
 from hermitcore.models.audit import AuditResult
 from hermitcore.models.finding import VALID_FINDING_CONFIDENCES, VALID_SEVERITIES
 from hermitcore.reporting.stack_summary import summarize_detected_stack
@@ -854,7 +854,16 @@ def build_presentation_from_result(
         "findings_count": len(result.findings),
         "findings": [f.to_dict() for f in result.findings],
     }
-    hist = [r.to_dict() for r in list_audit_runs(output_parent)] if output_parent else []
+    hist_all = list(reversed(list_audit_runs(output_parent))) if output_parent else []
+    hist_comp, _ = filter_comparable_runs(
+        hist_all,
+        project_slug=result.metadata.project_slug,
+        project_name=result.metadata.project_name,
+        root_path=result.metadata.root_path,
+        profile_hash=result.metadata.analysis_profile_hash,
+        fallback_config_hash=result.metadata.config_hash,
+    )
+    hist = [r.to_dict() for r in reversed(hist_comp)]
     anonymize = bool(config.anonymize_paths) if config else bool(result.metadata.anonymize_paths)
     return build_presentation_from_data(
         meta=result.metadata.to_dict(),
@@ -871,12 +880,21 @@ def build_presentation_from_audit_dir(
     audit_dir: Path,
     view: str = "full",
 ) -> AuditReportDocument:
-    """Build `AuditReportDocument` from canonical JSON files inside an existing `audit_*` directory."""
+    """Build `AuditReportDocument` from canonical JSON files inside an existing `analysis-*` or `audit_*` directory."""
     meta = _read_json_safe(audit_dir / "metadata" / "audit_metadata.json")
     coverage = _read_json_safe(audit_dir / "metadata" / "coverage.json")
     inventory = _read_json_safe(audit_dir / "inventory" / "inventory.json")
     findings_payload = _read_json_safe(audit_dir / "findings" / "findings.json")
-    hist = [r.to_dict() for r in list_audit_runs(audit_dir.parent)] if audit_dir.parent.is_dir() else []
+    hist_all = list(reversed(list_audit_runs(audit_dir.parent))) if audit_dir.parent.is_dir() else []
+    hist_comp, _ = filter_comparable_runs(
+        hist_all,
+        project_slug=str(meta.get("project_slug", "")),
+        project_name=str(meta.get("project_name", "")),
+        root_path=str(meta.get("root_path", "")),
+        profile_hash=str(meta.get("analysis_profile_hash", "")),
+        fallback_config_hash=str(meta.get("config_hash", "")),
+    )
+    hist = [r.to_dict() for r in reversed(hist_comp)]
     anonymize = bool(meta.get("anonymize_paths", False))
     return build_presentation_from_data(
         meta=meta,

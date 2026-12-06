@@ -58,8 +58,9 @@ class TestPhaseACliAndModels(unittest.TestCase):
             # Root remains completely empty (strict read-only)
             self.assertEqual(list(root.iterdir()), [])
 
-            runs = list(out.glob("audit_*"))
+            runs = list((out / "empty_repo").glob("analysis-*"))
             self.assertEqual(len(runs), 1)
+            self.assertTrue((out / "empty_repo" / "project_history.json").is_file())
             ok, errors = validate_audit_directory(runs[0])
             self.assertTrue(ok, msg=f"Validation errors: {errors}")
             self.assertEqual(main(["validate", str(runs[0])]), EXIT_OK)

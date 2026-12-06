@@ -12,53 +12,6 @@ _RANGE_RE = re.compile(r"(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)\s*([hd])", re.IGN
 HOURS_PER_DAY = 8.0
 HOURS_PER_WEEK = 40.0
 
-# Explicit per-rule complexity profile overrides so trivial/mechanical edits
-# are never overestimated like deep semantic or architectural refactors.
-_MECHANICAL_RULES = frozenset(
-    {
-        "CPP-REGISTER-KEYWORD",
-        "CPP17-BOOL-INCREMENT",
-        "CPP17-TRIGRAPHS",
-        "CPP17-UNCAUGHT-EXCEPTION",
-        "CPP20-RESULT-OF",
-        "CPP20-IMPLICIT-THIS-CAPTURE",
-        "CPP20-NEW-KEYWORDS",
-        "CPP20-IS-POD-REMOVED",
-        "CPP20-U8PATH-DEPRECATED",
-        "CPP14-DEPRECATED-C-HEADERS",
-        "CPP23-GARBAGE-COLLECTION-ABI",
-        "CPP-POSIX-COMPAT",
-        "CPP-MSVC-VERSION-LOCK",
-        "C-NONSTANDARD-POSIX",
-        "C-MSVC-VERSION-LOCK",
-        "C-LEGACY-BSD-STRINGS",
-        "C23-NEW-KEYWORDS",
-        "C23-TRIGRAPHS",
-        "BUILD-DEPRECATED-SWITCH",
-    }
-)
-
-_SEMANTIC_RULES = frozenset(
-    {
-        "CPP-HASH-MAP",
-        "CPP-TR1",
-        "CPP-STRSTREAM",
-        "CPP-INLINE-ASM",
-        "CPP-THROW-IN-DESTRUCTOR",
-        "CPP-MSVC-EXTENSIONS",
-        "CPP-MEMSET-ON-OBJECT",
-        "CPP20-ALLOCATOR-REMOVED",
-        "CPP23-CODECVT-WSTRING-CONVERT",
-        "X64-PTR-TO-32BIT-CAST",
-        "X64-INT-TO-PTR-CAST",
-        "X64-PRAGMA-PACK",
-        "BUILD-RUNTIME-MISMATCH",
-        "BUILD-SHARED-PROJECT-CONFLICT",
-        "MISRA-C-21.3-DYNAMIC-MEMORY",
-        "MISRA-C-21.4-SETJMP",
-    }
-)
-
 _ARCHITECTURAL_CATEGORIES = frozenset(
     {
         "third_party_qt",
@@ -111,15 +64,17 @@ _PROFILE_PARAMS: dict[str, tuple[tuple[float, float], tuple[float, float], tuple
 
 
 def resolve_effort_profile(rule_id: str = "", category: str = "", explicit_profile: str = "") -> str:
-    """Determine realistic complexity profile for a rule/category."""
+    """Determine realistic complexity profile from explicit override, unified JSON rule catalog, or category fallback."""
     if explicit_profile in _PROFILE_PARAMS:
         return explicit_profile
-    rid = (rule_id or "").strip().upper()
+    rid = (rule_id or "").strip()
+    if rid:
+        from hermitcore.rules import get_builtin_rule
+
+        rdef = get_builtin_rule(rid)
+        if rdef is not None and rdef.effort_profile in _PROFILE_PARAMS:
+            return rdef.effort_profile
     cat = (category or "").strip().lower()
-    if rid in _MECHANICAL_RULES:
-        return "mechanical"
-    if rid in _SEMANTIC_RULES:
-        return "semantic"
     if cat in _ARCHITECTURAL_CATEGORIES:
         return "architectural"
     if cat in ("build_configuration", "inventory_identity"):

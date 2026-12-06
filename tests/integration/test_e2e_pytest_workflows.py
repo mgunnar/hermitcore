@@ -49,7 +49,7 @@ libs = ["Dongle32Only.lib"]
         )
         assert rc == EXIT_OK
 
-        run_dirs = list(out_dir.glob("audit_*"))
+        run_dirs = list((out_dir / synthetic_workspace.name).glob("analysis-*"))
         assert len(run_dirs) == 1
         run_dir = run_dirs[0]
 
@@ -171,7 +171,7 @@ libs = ["Dongle32Only.lib"]
             ]
         )
         assert rc == EXIT_OK
-        run_dir = next(out_dir.glob("audit_*"))
+        run_dir = next(out_dir.glob("*/analysis-*"))
         cov = json.loads((run_dir / "metadata/coverage.json").read_text(encoding="utf-8"))
         fnd = json.loads((run_dir / "findings/findings.json").read_text(encoding="utf-8"))
         # External include resolved cleanly and external x86 lib detected inside x64 config!

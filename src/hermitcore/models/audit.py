@@ -270,6 +270,11 @@ class AuditMetadata:
     migration_profile: dict[str, str] = field(default_factory=dict)
     detected_local_toolchains: dict[str, str] = field(default_factory=dict)
     exit_code: int = 0
+    project_name: str = ""
+    project_slug: str = ""
+    analysis_profile_hash: str = ""
+    analysis_profile_label: str = ""
+    scan_parameters: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

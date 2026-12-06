@@ -1,0 +1,79 @@
+{
+  "schema_version": "2.0",
+  "domain": "misra_cpp_2023",
+  "owner_component": "plugin.misra_iso",
+  "description": "MISRA C++:2023 Static Screening Rules",
+  "rules": [
+    {
+      "rule_id": "MISRA-CPP-8.2-REINTERPRET-CONST-CAST",
+      "title": "Unsafe Type Punning or Const Removal: reinterpret_cast / const_cast (MISRA C++:2023 Rule 8.2.3 & 8.2.5)",
+      "description": "`reinterpret_cast` risks strict-aliasing Undefined Behavior and ABI fragility; `const_cast` can cause UB if mutating genuinely `const` objects.",
+      "category": "compliance_misra_iso",
+      "owner_component": "plugin.misra_iso",
+      "origin_label": "MISRA / ISO CERT",
+      "default_severity": "Medium",
+      "default_confidence": "High",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "\\b(?:reinterpret_cast|const_cast)\\s*<",
+      "message": "MISRA C++:2023 Rule 8.2.3/8.2.5: `reinterpret_cast` or `const_cast` detected.",
+      "investigation_guidance": "Replace `reinterpret_cast` value punning with C++20 `std::bit_cast` or `std::memcpy`; eliminate `const_cast` by fixing const-correctness or `mutable` synchronization members.",
+      "false_positives": "Interop wrappers interfacing with legacy C/Win32 `LPARAM`/`void*` APIs.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "`reinterpret_cast` entre tipos não relacionados viola strict aliasing (UB — o otimizador pode gerar código quebrado). `const_cast` seguido de escrita em objeto originalmente `const` também é Comportamento Indefinido.",
+        "standard_ref": "MISRA C++:2023 Rule 8.2.3 & 8.2.5 | C++ Core Guidelines Pro.type.1/.3",
+        "before_example": "uint32_t bits = *reinterpret_cast<uint32_t*>(&f);",
+        "after_example": "auto bits = std::bit_cast<uint32_t>(f); // C++20 (ou std::memcpy em C++17)"
+      }
+    },
+    {
+      "rule_id": "MISRA-CPP-12.3-UNION-USAGE",
+      "title": "Untagged Union Declaration (MISRA C:2012 Rule 19.2 / MISRA C++:2023 Rule 12.3.1)",
+      "description": "Untagged `union` types permit reading an inactive member (Undefined Behavior / type confusion).",
+      "category": "compliance_misra_iso",
+      "owner_component": "plugin.misra_iso",
+      "origin_label": "MISRA / ISO CERT",
+      "default_severity": "Low",
+      "default_confidence": "Medium",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".c",
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "\\bunion\\s*(?:[A-Za-z_]\\w*\\s*)?\\{",
+      "message": "MISRA C:2012 Rule 19.2 / MISRA C++:2023 Rule 12.3.1: untagged `union` declaration detected.",
+      "investigation_guidance": "In C++17+, replace with type-safe `std::variant<...>`. In C, pair with an explicit discriminant enum tag and accessor functions.",
+      "false_positives": "Hardware register overlays documented with formal MISRA deviation.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "Em uma `union` sem discriminador checado, ler um membro diferente do último escrito causa Comportamento Indefinido ou confusão de tipos silenciosa.",
+        "standard_ref": "MISRA C:2012 Rule 19.2 | MISRA C++:2023 Rule 12.3.1",
+        "before_example": "union Value { int i; double d; };",
+        "after_example": "using Value = std::variant<int, double>; // C++17 type-safe"
+      }
+    }
+  ]
+}

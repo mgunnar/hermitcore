@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 import uuid
 from datetime import datetime
@@ -20,16 +21,44 @@ from hermitcore.models.audit import AuditMetadata, AuditResult, CoverageStats
 from hermitcore.reporting.writer import write_all_reports
 from hermitcore.rules import load_catalog
 from hermitcore.util.environment import detect_local_toolchains_passively
+from hermitcore.util.hashing import sha256_text
 from hermitcore.util.safe_paths import validate_output_outside_roots
 
+_SLUG_SANITIZE_RE = re.compile(r"[^A-Za-z0-9._-]+")
 
-def create_unique_run_dir(output_parent: Path, audited_roots: list[Path]) -> tuple[str, Path]:
-    """Create a unique, non-overwriting `audit_YYYYMMDD_HHMMSS_<id>` directory outside audited roots."""
+
+def derive_project_slug(root: Path, *, anonymize_paths: bool = False) -> str:
+    """Derive a safe, deterministic folder slug per audited project (anonymized when requested)."""
+    resolved = root.resolve(strict=False)
+    if anonymize_paths:
+        return f"project_{sha256_text(str(resolved).lower())[:8]}"
+    raw_name = resolved.name or "project"
+    cleaned = _SLUG_SANITIZE_RE.sub("_", raw_name).strip("._- ")
+    if not cleaned:
+        cleaned = f"project_{sha256_text(str(resolved).lower())[:8]}"
+    return cleaned[:48]
+
+
+def create_unique_run_dir(
+    output_parent: Path,
+    audited_roots: list[Path],
+    *,
+    project_slug: str = "",
+) -> tuple[str, Path]:
+    """Create a unique, non-overwriting `<project_slug>/analysis-YYYY-MM-DD-HHMMSS_<id>` directory outside audited roots."""
     validate_output_outside_roots(output_parent, audited_roots)
-    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    ts = datetime.now().strftime("%Y-%m-%d-%H%M%S")
     short_id = uuid.uuid4().hex[:8]
-    audit_id = f"audit_{ts}_{short_id}"
-    run_dir = output_parent / audit_id
+    audit_id = f"analysis-{ts}_{short_id}"
+    base_dir = output_parent
+    if project_slug:
+        # Avoid double-nesting when the caller already pointed `output_parent` directly to `<out>/<project_slug>`
+        already_project_dir = (
+            output_parent.name.lower() == project_slug.lower()
+            and (output_parent / "project_history.json").is_file()
+        )
+        base_dir = output_parent if already_project_dir else (output_parent / project_slug)
+    run_dir = base_dir / audit_id
     validate_output_outside_roots(run_dir, audited_roots)
     run_dir.mkdir(parents=True, exist_ok=False)
     return audit_id, run_dir
@@ -57,7 +86,13 @@ def run_audit_pipeline(
     authorized_roots = [root.resolve(strict=False)] + [
         Path(p).resolve(strict=False) for p in config.include_roots
     ]
-    audit_id, run_dir = create_unique_run_dir(output_parent, authorized_roots)
+    project_slug = derive_project_slug(root, anonymize_paths=config.anonymize_paths)
+    project_name = "<ROOT>" if config.anonymize_paths else (root.resolve(strict=False).name or project_slug)
+    audit_id, run_dir = create_unique_run_dir(
+        output_parent,
+        authorized_roots,
+        project_slug=project_slug,
+    )
     log_path = run_dir / "metadata" / "audit.log"
     active_logger = configure_logging(verbose=verbose, quiet=quiet, log_file=log_path)
     logger = active_logger
@@ -65,11 +100,30 @@ def run_audit_pipeline(
 
     try:
         catalog = load_catalog(config)
+        active_summary = active_registry.active_summary(config)
+        active_langs = active_summary.get("languages", [])
+        active_plugs = active_summary.get("technology_plugins", active_summary.get("plugins", []))
+        scan_params = config.analysis_parameters_snapshot(
+            active_languages=active_langs,
+            active_plugins=active_plugs,
+            ruleset_version=catalog.catalog_version,
+        )
+        profile_hash = config.analysis_profile_hash(
+            active_languages=active_langs,
+            active_plugins=active_plugs,
+            ruleset_version=catalog.catalog_version,
+        )
+        profile_label = config.describe_analysis_profile(
+            active_languages=active_langs,
+            active_plugins=active_plugs,
+        )
         logger.info(
-            "Starting %s v%s (audit_id=%s, ruleset=%s, root=%s)",
+            "Starting %s v%s (audit_id=%s, project=%s, profile=%s, ruleset=%s, root=%s)",
             __tool_name__,
             __version__,
             audit_id,
+            project_slug,
+            profile_hash,
             catalog.catalog_version,
             root,
         )
@@ -92,6 +146,11 @@ def run_audit_pipeline(
             migration_profile=config.migration.to_dict(),
             detected_local_toolchains=detect_local_toolchains_passively(),
             exit_code=0,
+            project_name=project_name,
+            project_slug=project_slug,
+            analysis_profile_hash=profile_hash,
+            analysis_profile_label=profile_label,
+            scan_parameters=scan_params,
         )
 
         result = AuditResult(metadata=metadata, coverage=coverage)

@@ -1,0 +1,649 @@
+{
+  "schema_version": "2.0",
+  "domain": "cpp_legacy_98_14",
+  "owner_component": "language.cpp",
+  "description": "C++ Legacy Compatibility Rules (C++98 -> C++14)",
+  "rules": [
+    {
+      "rule_id": "CPP-AUTO-PTR",
+      "title": "Removed C++98 std::auto_ptr Usage",
+      "description": "std::auto_ptr was deprecated in C++11 and removed in C++17 (unavailable in standard C++17/20/23 modes without compatibility macros).",
+      "category": "cpp_compatibility",
+      "owner_component": "language.cpp",
+      "origin_label": "Linguagem C++",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "\\b(?:std\\s*::\\s*)?auto_ptr\\s*<",
+      "message": "std::auto_ptr is removed in C++17 and C++23.",
+      "investigation_guidance": "Inspect copy/transfer ownership semantics before migrating to std::unique_ptr (or std::shared_ptr if shared); temporary _HAS_AUTO_PTR_ETC=1 only works in transitional MSVC modes, not clean C++23.",
+      "false_positives": "Custom non-std class template named auto_ptr in user namespace.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "O `std::auto_ptr` tinha semântica de transferência silenciosa de posse durante cópias (`a = b` deixava `b` nulo), causando bugs graves em containers da STL (como `std::vector` e `std::sort`). Por isso foi depreciado no C++11 e completamente REMOVIDO no C++17: o código deixa de compilar em modos `/std:c++17`, `/std:c++20` e `/std:c++23`.",
+        "standard_ref": "ISO/IEC 14882:2017 (C++17 — removido de <memory>)",
+        "before_example": "std::auto_ptr<Widget> p(new Widget());\nstd::auto_ptr<Widget> q = p; // zera p silenciosamente",
+        "after_example": "auto p = std::make_unique<Widget>();\nauto q = std::move(p); // transferência explícita"
+      }
+    },
+    {
+      "rule_id": "CPP-FUNC-ADAPTERS",
+      "title": "Removed C++98 Functional Binders and Adapters",
+      "description": "Legacy functional binders/adapters (bind1st, bind2nd, ptr_fun, mem_fun, mem_fun_ref, unary_function, binary_function) were removed in C++17.",
+      "category": "cpp_compatibility",
+      "owner_component": "language.cpp",
+      "origin_label": "Linguagem C++",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "\\b(?:std\\s*::\\s*)?(?:bind1st|bind2nd|ptr_fun|mem_fun|mem_fun_ref|unary_function|binary_function)\\b",
+      "message": "Legacy C++98 functional adapter/base class removed in C++17/C++23.",
+      "investigation_guidance": "Replace with lambdas, std::bind, or std::mem_fn during Phase 4 C++ standard upgrade.",
+      "false_positives": "Identifier with same name in unrelated domain namespace.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "Os adaptadores funcionais do C++98 (`bind1st`, `bind2nd`, `ptr_fun`, `mem_fun`, `unary_function`, `binary_function`) dependiam de typedefs rígidos e não suportavam referências/move semantics. Foram removidos no C++17, causando erro de compilação.",
+        "standard_ref": "ISO/IEC 14882:2017 (C++17 — removidos de <functional>)",
+        "before_example": "std::find_if(v.begin(), v.end(), std::bind2nd(std::greater<int>(), 10));",
+        "after_example": "std::find_if(v.begin(), v.end(), [](int x) { return x > 10; });"
+      }
+    },
+    {
+      "rule_id": "CPP-RANDOM-SHUFFLE",
+      "title": "Removed std::random_shuffle Algorithm",
+      "description": "std::random_shuffle was removed in C++17 in favor of std::shuffle with an explicit URBG.",
+      "category": "cpp_compatibility",
+      "owner_component": "language.cpp",
+      "origin_label": "Linguagem C++",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "\\b(?:std\\s*::\\s*)?random_shuffle\\s*\\(",
+      "message": "std::random_shuffle is removed in C++17/C++23.",
+      "investigation_guidance": "Replace with std::shuffle(first, last, rng) after verifying whether deterministic seeding is required.",
+      "false_positives": "Custom member function named random_shuffle.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "`std::random_shuffle` usava internamente `std::rand()` (gerador global de baixa qualidade e não thread-safe). Foi removido no C++17; compiladores em modo C++17/20/23 rejeitam a chamada.",
+        "standard_ref": "ISO/IEC 14882:2017 (C++17 — removido de <algorithm>)",
+        "before_example": "std::random_shuffle(v.begin(), v.end());",
+        "after_example": "std::mt19937 rng{std::random_device{}()};\nstd::shuffle(v.begin(), v.end(), rng);"
+      }
+    },
+    {
+      "rule_id": "CPP-TR1",
+      "title": "Legacy std::tr1 Namespace or TR1 Header",
+      "description": "References to std::tr1 or <tr1/...> headers, deprecated/removed in modern MSVC STL.",
+      "category": "cpp_compatibility",
+      "owner_component": "language.cpp",
+      "origin_label": "Linguagem C++",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "semantic",
+      "applicable_extensions": [
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "\\bstd\\s*::\\s*tr1\\b",
+      "message": "std::tr1 usage requires migration to standard std:: equivalents in modern MSVC.",
+      "investigation_guidance": "Check whether TR1 types (shared_ptr, regex, unordered_map, tuple, function) can map directly to C++11+ std:: equivalents.",
+      "false_positives": "Inactive #if _MSC_VER < 1600 branches.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "O namespace `std::tr1` foi um rascunho pré-C++11. Seus componentes foram padronizados diretamente em `std::` no C++11 e os headers `<tr1/...>` foram descontinuados/removidos das bibliotecas padrão modernas.",
+        "standard_ref": "ISO/IEC TR 19768 -> ISO/IEC 14882:2011 (C++11)",
+        "before_example": "#include <tr1/memory>\nstd::tr1::shared_ptr<Foo> ptr;",
+        "after_example": "#include <memory>\nstd::shared_ptr<Foo> ptr;"
+      }
+    },
+    {
+      "rule_id": "CPP-STRSTREAM",
+      "title": "Deprecated C++98 <strstream> Usage",
+      "description": "Use of <strstream>, istrstream, ostrstream, or strstream.",
+      "category": "cpp_compatibility",
+      "owner_component": "language.cpp",
+      "origin_label": "Linguagem C++",
+      "default_severity": "Medium",
+      "default_confidence": "High",
+      "effort_profile": "semantic",
+      "applicable_extensions": [
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "\\b(?:std\\s*::\\s*)?(?:i?ostrstream|istrstream|strstream|strstreambuf)\\b",
+      "message": "Deprecated <strstream> types detected (candidate for <sstream> or C++23 <spanstream>).",
+      "investigation_guidance": "Evaluate buffer ownership semantics (freeze/rdbuf) before migrating to std::stringstream or C++23 std::spanstream.",
+      "false_positives": "Custom wrapper typedefs.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "`<strstream>` exige controle manual de `freeze()`/`unfreeze()` e vazava memória facilmente se o chamador esquecesse de liberar o buffer interno. Foi depreciado desde o C++98 e removido no C++26.",
+        "standard_ref": "ISO/IEC 14882:1998 §D.7 (depreciado) / C++26 (removido)",
+        "before_example": "std::ostrstream oss;\noss << value << std::ends;\n// risco de vazamento sem freeze(false)",
+        "after_example": "std::ostringstream oss;\noss << value;\nstd::string text = oss.str();"
+      }
+    },
+    {
+      "rule_id": "CPP-HASH-MAP",
+      "title": "Non-Standard stdext::hash_map / hash_set Extension",
+      "description": "MSVC legacy stdext::hash_map / hash_set or <hash_map>/<hash_set> headers.",
+      "category": "cpp_compatibility",
+      "owner_component": "language.cpp",
+      "origin_label": "Linguagem C++",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "semantic",
+      "applicable_extensions": [
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "\\b(?:stdext\\s*::\\s*)?hash_(?:map|multimap|set|multiset|compare)\\b",
+      "message": "Non-standard hash container detected; deprecated/blocked without _SILENCE_STDEXT_HASH_DEPRECATION_WARNINGS in modern MSVC.",
+      "investigation_guidance": "Plan migration to std::unordered_map / std::unordered_set, accounting for custom hash_compare traits and iteration order assumptions.",
+      "false_positives": "Boost or custom hash_map implementation.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "`stdext::hash_map`/`hash_set` são extensões proprietárias do MSVC pré-C++11, incompatíveis com GCC/Clang e bloqueadas por erro de depreciação no MSVC moderno sem macros de supressão.",
+        "standard_ref": "ISO/IEC 14882:2011 (C++11 <unordered_map>)",
+        "before_example": "#include <hash_map>\nstdext::hash_map<int, std::string> cache;",
+        "after_example": "#include <unordered_map>\nstd::unordered_map<int, std::string> cache;"
+      }
+    },
+    {
+      "rule_id": "CPP-REGISTER-KEYWORD",
+      "title": "Removed register Storage Class Keyword",
+      "description": "The 'register' storage class specifier was removed in C++17.",
+      "category": "cpp_compatibility",
+      "owner_component": "language.cpp",
+      "origin_label": "Linguagem C++",
+      "default_severity": "Medium",
+      "default_confidence": "Medium",
+      "effort_profile": "mechanical",
+      "applicable_extensions": [
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "\\bregister\\s+(?:unsigned\\s+|signed\\s+|const\\s+)?(?:int|long|short|char|size_t|DWORD|UINT|BYTE|void\\s*\\*|\\w+\\s*\\*?)\\s+\\w+",
+      "message": "'register' storage class specifier is ill-formed in C++17/C++23 (still valid in pure .c files).",
+      "investigation_guidance": "Remove 'register' keyword in C++ translation units or headers included by C++.",
+      "false_positives": "Headers compiled exclusively as C (not C++).",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "A palavra-chave `register` já era ignorada pelos otimizadores modernos e foi oficialmente REMOVIDA no C++17 (permanecendo reservada). Em modo C++17/20/23, seu uso gera erro de compilação.",
+        "standard_ref": "ISO/IEC 14882:2017 (C++17 — P0001R1)",
+        "before_example": "for (register int i = 0; i < n; ++i) { ... }",
+        "after_example": "for (int i = 0; i < n; ++i) { ... }"
+      }
+    },
+    {
+      "rule_id": "CPP-DYNAMIC-EXCEPT-SPEC",
+      "title": "Removed Dynamic Exception Specification throw(...)",
+      "description": "Dynamic exception specifications throw(Type) were removed in C++17, and throw() was removed in C++20.",
+      "category": "cpp_compatibility",
+      "owner_component": "language.cpp",
+      "origin_label": "Linguagem C++",
+      "default_severity": "High",
+      "default_confidence": "Medium",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "\\)\\s*(?:const\\s*)?throw\\s*\\([^)]*\\)\\s*(?:;|\\{|override|=\\s*0)",
+      "message": "Dynamic exception specification throw(...) / throw() is removed in C++17/C++20/C++23.",
+      "investigation_guidance": "Replace throw() with noexcept only after confirming no exceptions propagate; remove non-empty throw(Type) specifications carefully.",
+      "false_positives": "Macros expanding near function declarations.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "Especificações dinâmicas `throw(Tipo)` foram removidas no C++17 e `throw()` vazio foi removido no C++20. Elas exigiam verificação em tempo de execução e chamavam `std::unexpected()` em vez de permitir otimização estática.",
+        "standard_ref": "ISO/IEC 14882:2017 (C++17 P0003R5) & C++20",
+        "before_example": "void parse() throw(std::runtime_error);\nvoid close() throw();",
+        "after_example": "void parse();\nvoid close() noexcept;"
+      }
+    },
+    {
+      "rule_id": "CPP-REMOVED-C-GETS",
+      "title": "Removed C Standard Function gets()",
+      "description": "gets() was removed in C11 and C++14.",
+      "category": "cpp_compatibility",
+      "owner_component": "language.cpp",
+      "origin_label": "Linguagem C++",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".c",
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "(?<![.\\w>])gets\\s*\\(",
+      "message": "gets() is removed from modern C/C++ standard libraries and CRT headers.",
+      "investigation_guidance": "Replace with fgets() or gets_s() with explicit buffer bounds.",
+      "false_positives": "Custom member function accessed implicitly inside a class.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "`gets()` lê caracteres sem conhecer o tamanho do buffer de destino, tornando buffer overflow inevitável. Foi REMOVIDA no ISO C11 e no ISO C++14.",
+        "standard_ref": "ISO/IEC 9899:2011 (C11) & ISO/IEC 14882:2014 (C++14)",
+        "before_example": "char buf[128];\ngets(buf);",
+        "after_example": "std::string line;\nstd::getline(std::cin, line); // ou fgets(buf, sizeof(buf), stdin);"
+      }
+    },
+    {
+      "rule_id": "CPP-MSVC-VERSION-LOCK",
+      "title": "Hardcoded _MSC_VER Compiler Version Check",
+      "description": "Preprocessor check compares _MSC_VER against legacy Visual Studio versions (e.g. 1400 for VS2005).",
+      "category": "cpp_compatibility",
+      "owner_component": "language.cpp",
+      "origin_label": "Linguagem C++",
+      "default_severity": "Medium",
+      "default_confidence": "Medium",
+      "effort_profile": "mechanical",
+      "applicable_extensions": [
+        ".c",
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl"
+      ],
+      "detection_method": "regex_raw",
+      "pattern": "\\b_MSC_VER\\s*(?:==|<=|<|>=|>|!=)\\s*1[2-8]\\d\\d\\b",
+      "message": "Conditional compilation checks legacy _MSC_VER range (VS2005 is 1400; VS2022 is 1930-1949+).",
+      "investigation_guidance": "Inspect #else / #error branches to verify that _MSC_VER >= 1930 selects valid code rather than triggering an unsupported-compiler #error.",
+      "false_positives": "Third-party compatibility headers that properly handle newer _MSC_VER in #else.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "Checagens hardcoded de `_MSC_VER` contra versões antigas (ex.: VS2005 = 1400, VS2013 = 1800) frequentemente caem em ramos `#error` ou ativam workarounds obsoletos ao compilar no VS2022 (`_MSC_VER >= 1930`).",
+        "standard_ref": "MSVC Predefined Macros (_MSC_VER)",
+        "before_example": "#if _MSC_VER == 1400\n  ...\n#else\n  #error Unsupported MSVC\n#endif",
+        "after_example": "#if defined(_MSC_VER) && _MSC_VER >= 1900\n  // código moderno conforme ISO\n#endif"
+      }
+    },
+    {
+      "rule_id": "CPP-MSVC-EXTENSIONS",
+      "title": "Non-Standard MSVC Language Extensions (__if_exists, __super)",
+      "description": "MSVC-specific keywords (__if_exists, __if_not_exists, __super) may break under strict conformance (/permissive- implied by /std:c++20 and /std:c++latest).",
+      "category": "cpp_compatibility",
+      "owner_component": "language.cpp",
+      "origin_label": "Linguagem C++",
+      "default_severity": "Medium",
+      "default_confidence": "High",
+      "effort_profile": "semantic",
+      "applicable_extensions": [
+        ".c",
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "\\b(?:__if_exists|__if_not_exists|__super)\\b",
+      "message": "MSVC extension keyword detected; verify compatibility with /permissive- enabled by default in C++20/C++23 modes.",
+      "investigation_guidance": "Test under /permissive- or refactor __if_exists to SFINAE/constexpr-if and __super to explicit base class typedefs.",
+      "false_positives": "ATL/MFC internal macros when SDK headers are updated.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "Extensões proprietárias do MSVC como `__if_exists` e `__super` não fazem parte do padrão ISO C++ e falham sob `/permissive-` (ativado automaticamente em `/std:c++20` e `/std:c++latest`) além de impedirem portabilidade para Clang/GCC.",
+        "standard_ref": "MSVC /permissive- & ISO C++ Conformance",
+        "before_example": "__super::OnInitDialog();",
+        "after_example": "using Base = CDialogEx;\nBase::OnInitDialog();"
+      }
+    },
+    {
+      "rule_id": "CPP-POSIX-COMPAT",
+      "title": "POSIX Headers or Non-ISO POSIX Function Names on Windows",
+      "description": "POSIX headers (<unistd.h>, <pthread.h>, <sys/time.h>) or deprecated non-underscore POSIX CRT names.",
+      "category": "cpp_compatibility",
+      "owner_component": "language.cpp",
+      "origin_label": "Linguagem C++",
+      "default_severity": "Low",
+      "default_confidence": "Medium",
+      "effort_profile": "mechanical",
+      "applicable_extensions": [
+        ".c",
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "(?<![.\\w>:])(?:stricmp|strnicmp|strdup|itoa|ltoa)\\s*\\(",
+      "message": "Deprecated non-underscore POSIX/CRT function detected (triggers C4996 in modern MSVC).",
+      "investigation_guidance": "Prefer ISO/MSVC _stricmp, _strnicmp, _strdup, or standard C++ alternatives instead of globally suppressing CRT warnings.",
+      "false_positives": "Member functions or wrapper namespaces with identical names.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "Nomes POSIX sem underscore (`stricmp`, `strdup`, `itoa`) não pertencem ao padrão ISO C/C++ e geram avisos/erros C4996 no MSVC moderno além de divergências entre Windows e Linux.",
+        "standard_ref": "ISO/IEC 9899 / MSVC C4996",
+        "before_example": "if (stricmp(a, b) == 0) { char* c = strdup(a); }",
+        "after_example": "// Em C++: std::string / std::equal; ou wrapper portável (_stricmp / strcasecmp)"
+      }
+    },
+    {
+      "rule_id": "CPP-MODERNIZATION-NULL",
+      "title": "Legacy NULL / Raw Ownership Modernization Opportunity",
+      "description": "Informational inventory of legacy C++98 pointer idioms (NULL, raw new/delete) that may benefit from gradual modernization after VS2022 stabilization.",
+      "category": "modernization_candidate",
+      "owner_component": "language.cpp",
+      "origin_label": "Linguagem C++",
+      "default_severity": "Informational",
+      "default_confidence": "Medium",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "\\bdelete\\s*(?:\\[\\s*\\])?\\s*\\w+",
+      "message": "Manual delete expression detected (valid C++23, candidate for gradual RAII/smart-pointer review after baseline migration).",
+      "investigation_guidance": "Do NOT rewrite broadly during initial VS2022 conversion; retain valid C++98 code first and modernize incrementally under test coverage.",
+      "false_positives": "Custom allocators, COM Release wrappers, or well-encapsulated RAII destructors.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "Gerenciamento manual com `delete`/`NULL` continua válido em C++23, mas eleva risco de vazamento de memória em caminhos de exceção; é candidato para modernização incremental com RAII após a estabilização.",
+        "standard_ref": "C++ Core Guidelines R.11 / ES.47 (RAII & nullptr)",
+        "before_example": "Widget* w = new Widget();\n// ... risco de leak em return/throw\ndelete w;",
+        "after_example": "auto w = std::make_unique<Widget>(); // liberação determinística via RAII"
+      }
+    },
+    {
+      "rule_id": "CPP-USING-NAMESPACE-HEADER",
+      "title": "Global 'using namespace' Directive Inside Header File (ISO C++ Core Guidelines SF.7)",
+      "description": "A `using namespace` directive at global scope in a header pollutes every including translation unit, frequently causing ambiguous symbol collisions (e.g. `std::byte`, `std::span`, `std::size`) when upgrading to C++17/C++20/C++23.",
+      "category": "cpp_compatibility",
+      "owner_component": "language.cpp",
+      "origin_label": "Linguagem C++",
+      "default_severity": "Medium",
+      "default_confidence": "High",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "^[ \\t]*using\\s+namespace\\s+[A-Za-z_][A-Za-z0-9_:]*\\s*;",
+      "message": "Global `using namespace` directive inside header file risks C++17/20/23 name collisions (e.g. std::byte).",
+      "investigation_guidance": "Remove `using namespace` from header files and qualify types explicitly (`std::string`, `std::vector`) per ISO C++ Core Guidelines SF.7.",
+      "false_positives": "Scoped `using namespace` inside an inline function body (indented).",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "`using namespace` no escopo global de um header injeta centenas de símbolos em TODOS os arquivos `.cpp` que o incluírem. Ao atualizar para C++17/20/23, novos símbolos da STL (`std::byte`, `std::span`, `std::size`, `std::data`) colidem com tipos do projeto.",
+        "standard_ref": "ISO C++ Core Guidelines SF.7",
+        "before_example": "// header.h\nusing namespace std;\nvoid log(string msg);",
+        "after_example": "// header.h\nvoid log(std::string_view msg);"
+      }
+    },
+    {
+      "rule_id": "CPP-THROW-IN-DESTRUCTOR",
+      "title": "Potentially Throwing Destructor (Implicitly noexcept Since ISO C++11)",
+      "description": "Since C++11, destructors are implicitly `noexcept(true)`. Executing `throw` inside a destructor invokes `std::terminate()` immediately, breaking legacy C++98 code that relied on throwing destructors.",
+      "category": "cpp_compatibility",
+      "owner_component": "language.cpp",
+      "origin_label": "Linguagem C++",
+      "default_severity": "High",
+      "default_confidence": "Medium",
+      "effort_profile": "semantic",
+      "applicable_extensions": [
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "~\\s*[A-Za-z_]\\w*\\s*\\(\\s*\\)\\s*\\{[^{}]{0,400}\\bthrow\\b",
+      "message": "Destructor body contains a `throw` expression (triggers `std::terminate()` in C++11+).",
+      "investigation_guidance": "Move fallible teardown into an explicit `close()`/`flush()` method and log/swallow errors inside the destructor.",
+      "false_positives": "Throw caught internally by a local try/catch block inside the destructor.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "Desde o C++11, todo destrutor é implicitamente `noexcept(true)`. Se uma exceção escapar de um destrutor, o runtime chama `std::terminate()` encerrando o processo abruptamente.",
+        "standard_ref": "ISO/IEC 14882:2011 §12.4 / C++ Core Guidelines E.16",
+        "before_example": "~FileWriter() { if (!flush()) throw std::runtime_error(\"err\"); }",
+        "after_example": "~FileWriter() noexcept { try { flush(); } catch (...) { log_error(); } }"
+      }
+    },
+    {
+      "rule_id": "CPP11-STRING-LITERAL-TO-CHAR-PTR",
+      "title": "Deprecated/Invalid String Literal Conversion to Non-Const char* (C++11 / /permissive-)",
+      "description": "Implicit conversion from string literal (`const char[N]`) to non-const `char*` was removed in C++11 and fails under `/permissive-` and GCC/Clang.",
+      "category": "cpp_compatibility",
+      "owner_component": "language.cpp",
+      "origin_label": "Linguagem C++",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_raw",
+      "pattern": "^[ \\t]*(?:static[ \\t]+)?char[ \\t]*\\*[ \\t]*[A-Za-z_]\\w*[ \\t]*=[ \\t]*\"",
+      "message": "String literal assigned to non-const `char*` (ill-formed since C++11 and under MSVC `/permissive-`).",
+      "investigation_guidance": "Change declaration to `const char*` or `std::string_view` (C++17+).",
+      "false_positives": "Rare macro definitions that expand before `char*`.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "Literais de string (`\"texto\"`) residem em memória somente leitura (`const char[N]`). A conversão implícita para `char*` não-const foi removida no C++11; escrever através desse ponteiro causa crash (Access Violation/UB) e falha sob `/permissive-`.",
+        "standard_ref": "ISO/IEC 14882:2011 (C++11 §2.14.5 / C++20 /permissive-)",
+        "before_example": "char* msg = \"hello\";",
+        "after_example": "const char* msg = \"hello\"; // ou std::string_view"
+      }
+    },
+    {
+      "rule_id": "CPP14-DEPRECATED-C-HEADERS",
+      "title": "Removed C++20 Compatibility Headers (<ccomplex>, <cstdalign>, <cstdbool>, <ctgmath>, <ciso646>)",
+      "description": "These compatibility C headers were deprecated in C++17 and removed in C++20.",
+      "category": "cpp_compatibility",
+      "owner_component": "language.cpp",
+      "origin_label": "Linguagem C++",
+      "default_severity": "Medium",
+      "default_confidence": "High",
+      "effort_profile": "mechanical",
+      "applicable_extensions": [
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_raw",
+      "pattern": "^[ \\t]*#[ \\t]*include[ \\t]*<(?:ccomplex|cstdalign|cstdbool|ctgmath|ciso646)>",
+      "message": "Header deprecated in C++17 and removed in C++20 detected.",
+      "investigation_guidance": "Remove `<cstdbool>`/`<ciso646>`/`<cstdalign>` (native in C++) and replace `<ccomplex>`/`<ctgmath>` with `<complex>`/`<cmath>`.",
+      "false_positives": "None.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "Os headers `<ccomplex>`, `<cstdalign>`, `<cstdbool>`, `<ctgmath>` e `<ciso646>` eram wrappers redundantes no C++ (pois `bool`, `alignas`, `<complex>` já são nativos). Foram depreciados no C++17 e REMOVIDOS no C++20.",
+        "standard_ref": "ISO/IEC 14882:2020 (C++20 — P0619R4)",
+        "before_example": "#include <cstdbool>\n#include <ciso646>",
+        "after_example": "// Remova o include: bool/true/false e operadores alternativos já são nativos em C++"
+      }
+    },
+    {
+      "rule_id": "CPP-MEMSET-ON-OBJECT",
+      "title": "Raw memset/memcpy/ZeroMemory on C++ Object 'this' (CERT OOP57-CPP)",
+      "description": "Calling `memset(this, ...)` or `ZeroMemory(this, ...)` corrupts vtable pointers and non-trivial C++ members (Undefined Behavior).",
+      "category": "cpp_compatibility",
+      "owner_component": "language.cpp",
+      "origin_label": "Linguagem C++",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "semantic",
+      "applicable_extensions": [
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "\\b(?:std\\s*::\\s*)?(?:memset|memcpy|memmove|ZeroMemory|SecureZeroMemory)\\s*\\(\\s*this\\b",
+      "message": "Raw memory overwrite (`memset`/`ZeroMemory`) applied directly to C++ object `this`.",
+      "investigation_guidance": "Replace with member initializer list or in-class default member initializers (`int count_ = 0;`).",
+      "false_positives": "Strictly trivially-copyable C-style POD structs verified with `static_assert(std::is_trivially_copyable_v<T>)`.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "Executar `memset(this, 0, sizeof(*this))` ou `ZeroMemory(this, ...)` em uma classe C++ sobrescreve o ponteiro de vtable (em classes polimórficas) e corrompe membros não-triviais (`std::string`, `std::vector`), causando crash imediato ou UB.",
+        "standard_ref": "ISO/IEC 14882 (TriviallyCopyable) / CERT OOP57-CPP",
+        "before_example": "MyClass::MyClass() { memset(this, 0, sizeof(*this)); }",
+        "after_example": "MyClass::MyClass() : count_(0), active_(false) {} // ou inicializadores in-class (= 0)"
+      }
+    }
+  ]
+}

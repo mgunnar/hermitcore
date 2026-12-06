@@ -7,6 +7,7 @@ from pathlib import Path
 
 from hermitcore.config import AuditConfig
 from hermitcore.graph.exporters import write_graph_exports
+from hermitcore.history import summarize_audit_dir, update_project_history_json
 from hermitcore.models.audit import AuditResult
 from hermitcore.reporting.csv_report import write_csv_reports
 from hermitcore.reporting.html_report import export_html_for_audit_dir
@@ -27,6 +28,16 @@ def write_all_reports(
     synthesize_roadmap_and_questions(config=config, result=result)
     logger.debug("Writing canonical JSON artifacts...")
     write_json_reports(run_dir, audited_roots, config, catalog, result)
+    logger.debug("Updating project-level history JSON...")
+    try:
+        proj_hist = update_project_history_json(
+            run_dir.parent,
+            audited_roots,
+            summarize_audit_dir(run_dir),
+        )
+        logger.debug("Updated project history JSON at %s", proj_hist)
+    except Exception as exc:
+        logger.warning("Could not update project_history.json: %s", exc)
     logger.debug("Writing CSV inventories...")
     write_csv_reports(run_dir, audited_roots, result)
     logger.debug("Writing DOT and Mermaid dependency graphs...")

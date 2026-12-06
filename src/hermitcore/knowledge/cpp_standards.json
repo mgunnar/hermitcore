@@ -1,13 +1,36 @@
 {
   "knowledge_base_version": "1.0.0",
   "language": "cpp",
-  "standards": ["c++98", "c++03", "c++11", "c++14", "c++17", "c++20", "c++23"],
+  "standards": [
+    "c++98",
+    "c++03",
+    "c++11",
+    "c++14",
+    "c++17",
+    "c++20",
+    "c++23"
+  ],
   "compiler_switches": {
-    "c++11": { "msvc": "(default in VS2015+)", "gcc_clang": "-std=c++11" },
-    "c++14": { "msvc": "/std:c++14", "gcc_clang": "-std=c++14" },
-    "c++17": { "msvc": "/std:c++17", "gcc_clang": "-std=c++17" },
-    "c++20": { "msvc": "/std:c++20", "gcc_clang": "-std=c++20" },
-    "c++23": { "msvc": "/std:c++23preview ou /std:c++latest", "gcc_clang": "-std=c++23" }
+    "c++11": {
+      "msvc": "(default in VS2015+)",
+      "gcc_clang": "-std=c++11"
+    },
+    "c++14": {
+      "msvc": "/std:c++14",
+      "gcc_clang": "-std=c++14"
+    },
+    "c++17": {
+      "msvc": "/std:c++17",
+      "gcc_clang": "-std=c++17"
+    },
+    "c++20": {
+      "msvc": "/std:c++20",
+      "gcc_clang": "-std=c++20"
+    },
+    "c++23": {
+      "msvc": "/std:c++23preview ou /std:c++latest",
+      "gcc_clang": "-std=c++23"
+    }
   },
   "rule_standard_metadata": {
     "CPP-REMOVED-C-GETS": {

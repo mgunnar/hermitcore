@@ -2,19 +2,18 @@
 
 from __future__ import annotations
 
-import json
 import re
-from importlib import resources
 from pathlib import Path
 from typing import Any
 
 from hermitcore.analyzers.effort import estimate_rule_effort
 from hermitcore.core.consolidator import AuditConsolidator
 from hermitcore.core.contracts import AnalysisContext
+from hermitcore.knowledge import load_knowledge
 from hermitcore.languages.common.lexer import LexicalScanArtifacts
 from hermitcore.models.audit import CodejockUsage, ComponentSection
 from hermitcore.models.finding import EvidenceItem, Finding
-from hermitcore.rules import RuleDefinition
+from hermitcore.rules import RuleDefinition, get_rules_for_owner
 from hermitcore.util.encoding import read_text_safely
 
 _CXTP_SYMBOL_RE = re.compile(r"\b(?:CXTP[A-Za-z0-9_]+|XTP[A-Z][A-Za-z0-9_]+)\b")
@@ -30,29 +29,12 @@ _XTP_VER_MAJOR_RE = re.compile(r"#\s*define\s+_XTPLIB_VERSION_MAJOR\s+(\d+)")
 _XTP_VER_MINOR_RE = re.compile(r"#\s*define\s+_XTPLIB_VERSION_MINOR\s+(\d+)")
 _XTP_VER_REV_RE = re.compile(r"#\s*define\s+_XTPLIB_VERSION_REVISION\s+(\d+)")
 
-CODEJOCK_RULES: tuple[RuleDefinition, ...] = (
-    RuleDefinition(
-        rule_id="DEP-CODEJOCK-TOOLKITPRO",
-        title="Codejock Xtreme ToolkitPro Usage Requires Target Toolset/MFC/x64 Verification",
-        description="Codejock Xtreme ToolkitPro UI components detected; compatibility with target MSVC toolset and x64 requires licensed source/package verification.",
-        category="third_party_codejock",
-        default_severity="High",
-        default_confidence="High",
-        applicable_extensions=(".cpp", ".h", ".rc", ".rc2", ".vcproj", ".vcxproj"),
-        detection_method="plugin",
-        pattern=None,
-        message="Codejock Xtreme ToolkitPro usage detected; compatibility remains unverified until local package/source is inspected.",
-        investigation_guidance="Locate internal Codejock installation/source package; verify v143 Win32/x64 build support matching MFC linkage and CharacterSet.",
-        false_positives="Internal classes prefixed CXTP unrelated to Codejock.",
-        validation_status="validated",
-    ),
-)
+CODEJOCK_RULES: tuple[RuleDefinition, ...] = get_rules_for_owner("plugin.codejock")
 
 
 def load_codejock_knowledge() -> dict[str, dict[str, Any]]:
-    """Load offline Codejock module catalog embedded with this plugin."""
-    pkg = resources.files("hermitcore.plugins.codejock")
-    raw = json.loads((pkg / "knowledge.json").read_text(encoding="utf-8"))
+    """Load centralized offline Codejock module catalog."""
+    raw = load_knowledge("codejock")
     mods = raw.get("codejock_modules", {})
     return mods if isinstance(mods, dict) else {}
 

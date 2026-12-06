@@ -1,0 +1,40 @@
+{
+  "schema_version": "2.0",
+  "domain": "codejock",
+  "owner_component": "plugin.codejock",
+  "description": "Codejock Xtreme ToolkitPro Migration Rules",
+  "rules": [
+    {
+      "rule_id": "DEP-CODEJOCK-TOOLKITPRO",
+      "title": "Codejock Xtreme ToolkitPro Usage Requires Target Toolset/MFC/x64 Verification",
+      "description": "Codejock Xtreme ToolkitPro UI components detected; compatibility with target MSVC toolset and x64 requires licensed source/package verification.",
+      "category": "third_party_codejock",
+      "owner_component": "plugin.codejock",
+      "origin_label": "Plugin Codejock",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "architectural",
+      "applicable_extensions": [
+        ".cpp",
+        ".h",
+        ".rc",
+        ".rc2",
+        ".vcproj",
+        ".vcxproj"
+      ],
+      "detection_method": "plugin",
+      "pattern": null,
+      "message": "Codejock Xtreme ToolkitPro usage detected; compatibility remains unverified until local package/source is inspected.",
+      "investigation_guidance": "Locate internal Codejock installation/source package; verify v143 Win32/x64 build support matching MFC linkage and CharacterSet.",
+      "false_positives": "Internal classes prefixed CXTP unrelated to Codejock.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "Codejock Xtreme ToolkitPro acopla-se fortemente à versão do MSVC, ao modo MFC (Static vs Shared, Unicode vs MBCS) e à arquitetura (x86 vs x64), exigindo pacote compatível para VS2022/x64.",
+        "standard_ref": "Codejock Xtreme ToolkitPro / MFC Binary Compatibility",
+        "before_example": "ToolkitPro1113vc80.lib (VS2005 / x86)",
+        "after_example": "Validar atualização licenciada do Codejock para VS2022/x64 ou planejar substituição gradual da camada de UI."
+      }
+    }
+  ]
+}

@@ -231,6 +231,10 @@ def scan_c_family_workspace(
         proj_inc_dirs[proj.id] = dirs
 
     ext_inc_dirs = [Path(p) for p in config.include_roots]
+    for tu_dir in context.shared_artifacts.get("tu_include_dirs", []) or []:
+        p_dir = Path(tu_dir)
+        if p_dir not in ext_inc_dirs:
+            ext_inc_dirs.append(p_dir)
     include_file_adj: dict[str, set[str]] = {}
 
     c_family_files: list[DiscoveredFile] = [

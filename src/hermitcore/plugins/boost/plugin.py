@@ -2,19 +2,18 @@
 
 from __future__ import annotations
 
-import json
 import re
-from importlib import resources
 from pathlib import Path
 from typing import Any
 
 from hermitcore.analyzers.effort import estimate_rule_effort
 from hermitcore.core.consolidator import AuditConsolidator
 from hermitcore.core.contracts import AnalysisContext
+from hermitcore.knowledge import load_knowledge
 from hermitcore.languages.common.lexer import LexicalScanArtifacts
 from hermitcore.models.audit import BoostComponentUsage, ComponentSection
 from hermitcore.models.finding import EvidenceItem, Finding
-from hermitcore.rules import RuleDefinition
+from hermitcore.rules import RuleDefinition, get_rules_for_owner
 from hermitcore.util.encoding import read_text_safely
 
 _BOOST_VERSION_NUM_RE = re.compile(r"^[ \t]*#[ \t]*define[ \t]+BOOST_VERSION[ \t]+(\d+)", re.MULTILINE)
@@ -23,104 +22,12 @@ _BOOST_LIB_NAME_RE = re.compile(
     re.IGNORECASE,
 )
 
-BOOST_RULES: tuple[RuleDefinition, ...] = (
-    RuleDefinition(
-        rule_id="DEP-BOOST-SIGNALS",
-        title="Boost.Signals (v1) Removed in Modern Boost Releases",
-        description="Original Boost.Signals was removed in Boost 1.69 and must migrate to Boost.Signals2.",
-        category="third_party_boost",
-        default_severity="High",
-        default_confidence="High",
-        applicable_extensions=(".cpp", ".h", ".hpp"),
-        detection_method="plugin",
-        pattern=None,
-        message="Boost.Signals v1 usage detected.",
-        investigation_guidance="Migrate from Boost.Signals v1 to header-only Boost.Signals2.",
-        false_positives="Conditional legacy branches no longer compiled.",
-        validation_status="validated",
-    ),
-    RuleDefinition(
-        rule_id="DEP-BOOST-FILESYSTEM",
-        title="Boost.Filesystem v2 Breaking API Changes",
-        description="Boost 1.42 defaulted to Filesystem v2 (removed in Boost 1.50+); requires API adaptation.",
-        category="third_party_boost",
-        default_severity="High",
-        default_confidence="High",
-        applicable_extensions=(".cpp", ".h", ".hpp"),
-        detection_method="plugin",
-        pattern=None,
-        message="Boost.Filesystem usage detected.",
-        investigation_guidance="Audit v2 APIs (leaf/branch_path/complete/native_file_string) before upgrading Boost or adopting std::filesystem.",
-        false_positives="Code already using Boost.Filesystem v3 APIs.",
-        validation_status="validated",
-    ),
-    RuleDefinition(
-        rule_id="DEP-BOOST-ASIO",
-        title="Boost.Asio Legacy API Compatibility Risk",
-        description="Boost.Asio underwent major API changes between Boost 1.42 and modern releases (io_service -> io_context).",
-        category="third_party_boost",
-        default_severity="Medium",
-        default_confidence="High",
-        applicable_extensions=(".cpp", ".h", ".hpp"),
-        detection_method="plugin",
-        pattern=None,
-        message="Boost.Asio usage detected.",
-        investigation_guidance="Plan API adaptation when upgrading Boost and verify _WIN32_WINNT definitions.",
-        false_positives="Conditional legacy branches no longer compiled.",
-        validation_status="validated",
-    ),
-    RuleDefinition(
-        rule_id="DEP-BOOST-SERIALIZATION",
-        title="Boost.Serialization Archive Compatibility Risk",
-        description="Persisted Boost.Serialization binary/text/XML archives require backward-compatibility validation across Boost and x64 upgrades.",
-        category="third_party_boost",
-        default_severity="Medium",
-        default_confidence="High",
-        applicable_extensions=(".cpp", ".h", ".hpp"),
-        detection_method="plugin",
-        pattern=None,
-        message="Boost.Serialization usage detected.",
-        investigation_guidance="Test reading existing persisted archives across target Boost version and 32/64-bit builds.",
-        false_positives="Transient in-memory serialization only.",
-        validation_status="validated",
-    ),
-    RuleDefinition(
-        rule_id="DEP-BOOST-TOOLSET-LIB",
-        title="Explicit Boost Binary Library Coupled to Legacy Compiler Toolset Tag",
-        description="Project explicitly references Boost .lib filename coupled to a legacy MSVC toolset tag (e.g. vc80).",
-        category="third_party_boost",
-        default_severity="High",
-        default_confidence="High",
-        applicable_extensions=(".vcproj", ".vcxproj", ".cpp", ".h"),
-        detection_method="plugin",
-        pattern=None,
-        message="Explicit Boost .lib reference coupled to legacy compiler toolset tag.",
-        investigation_guidance="Rebuild required Boost compiled libraries for the target toolset (Win32 and x64) and remove hardcoded legacy vc80 lib filenames.",
-        false_positives="None when migrating compiler toolset.",
-        validation_status="validated",
-    ),
-    RuleDefinition(
-        rule_id="DEP-BOOST-MULTI-VERSION",
-        title="Multiple Boost Versions Coexisting in Audited Roots",
-        description="Distinct boost/version.hpp headers declare different BOOST_VERSION values in the audited roots.",
-        category="third_party_boost",
-        default_severity="High",
-        default_confidence="High",
-        applicable_extensions=(".hpp",),
-        detection_method="plugin",
-        pattern=None,
-        message="Multiple Boost versions detected across audited roots.",
-        investigation_guidance="Standardize all projects onto a single verified Boost distribution per migration phase.",
-        false_positives="Unused archived Boost folder not referenced in any include path.",
-        validation_status="validated",
-    ),
-)
+BOOST_RULES: tuple[RuleDefinition, ...] = get_rules_for_owner("plugin.boost")
 
 
 def load_boost_knowledge() -> dict[str, dict[str, Any]]:
-    """Load offline Boost component knowledge embedded with this plugin."""
-    pkg = resources.files("hermitcore.plugins.boost")
-    raw = json.loads((pkg / "knowledge.json").read_text(encoding="utf-8"))
+    """Load centralized offline Boost component knowledge."""
+    raw = load_knowledge("boost")
     comps = raw.get("boost_components", {})
     return comps if isinstance(comps, dict) else {}
 

@@ -1,0 +1,408 @@
+{
+  "schema_version": "2.0",
+  "domain": "c_compatibility",
+  "owner_component": "language.c",
+  "description": "ISO C Compatibility Rules (C89 -> C23)",
+  "rules": [
+    {
+      "rule_id": "C-REMOVED-GETS",
+      "title": "Removed C Standard Function gets() in C Code (ISO C11)",
+      "description": "gets() was removed in ISO/IEC 9899:2011 (C11) due to unbounded buffer overflow vulnerability.",
+      "category": "c_compatibility",
+      "owner_component": "language.c",
+      "origin_label": "Linguagem C",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".c",
+        ".h"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "(?<![.\\w>])gets\\s*\\(",
+      "message": "gets() was removed in ISO C11 and modern CRT headers.",
+      "investigation_guidance": "Replace gets() with fgets() or gets_s() with explicit buffer length.",
+      "false_positives": "Custom function pointer field named gets accessed via macro.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "`gets()` não aceita o tamanho do buffer e permite escrita arbitrária na stack (vulnerabilidade crítica de segurança). Foi completamente REMOVIDA no padrão ISO C11.",
+        "standard_ref": "ISO/IEC 9899:2011 (C11) / CERT MSC24-C",
+        "before_example": "char line[256];\ngets(line);",
+        "after_example": "char line[256];\nif (fgets(line, sizeof(line), stdin) != NULL) { ... }"
+      }
+    },
+    {
+      "rule_id": "C-UNBOUNDED-STRING-IO",
+      "title": "Unbounded Legacy C String/Format Function (strcpy/strcat/sprintf)",
+      "description": "Unbounded C string copy/concat/format calls carry buffer-overflow (CERT STR31-C) and C4996 deprecation risks in modern C toolchains.",
+      "category": "c_modernization",
+      "owner_component": "language.c",
+      "origin_label": "Linguagem C",
+      "default_severity": "Low",
+      "default_confidence": "Medium",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".c",
+        ".h"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "(?<![.\\w>])(?:strcpy|strcat|sprintf|vsprintf)\\s*\\(",
+      "message": "Unbounded legacy C string function detected; candidate for bounded ISO C alternatives (snprintf/strncpy/strcpy_s).",
+      "investigation_guidance": "Review buffer bounds and prefer ISO C99 snprintf or safe bounded copy helpers incrementally.",
+      "false_positives": "Call sites where buffer capacity is statically proven before calling strcpy/sprintf.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "`strcpy`, `strcat`, `sprintf` e `vsprintf` não verificam a capacidade do buffer de destino. Se a entrada crescer, corrompem memória adjacente (buffer overflow) e geram avisos C4996 no MSVC.",
+        "standard_ref": "ISO/IEC 9899:1999 (snprintf) / CERT STR31-C",
+        "before_example": "sprintf(buf, \"%s:%d\", host, port);",
+        "after_example": "snprintf(buf, sizeof(buf), \"%s:%d\", host, port);"
+      }
+    },
+    {
+      "rule_id": "C-SCANF-UNBOUNDED",
+      "title": "Unbounded %s Format Specifier in scanf/sscanf/fscanf (CERT STR31-C)",
+      "description": "Using `%s` without a maximum field width in scanf-family functions permits unbounded stack/heap buffer writes.",
+      "category": "c_modernization",
+      "owner_component": "language.c",
+      "origin_label": "Linguagem C",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".c",
+        ".h"
+      ],
+      "detection_method": "regex_raw",
+      "pattern": "\\b(?:s|f|v|vs|vf)?scanf\\s*\\([^;\\n]*\\\"[^\\\"\\n]*%s",
+      "message": "scanf-family call uses unbounded `%s` format specifier.",
+      "investigation_guidance": "Specify explicit width limit (e.g. `%63s` for a 64-byte buffer) or switch to fgets() + explicit parsing.",
+      "false_positives": "Comments or custom wrapper functions with non-standard format strings.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "Usar `%s` sem limite de largura em `scanf`/`sscanf`/`fscanf` tem exatamente o mesmo risco de `gets()`: qualquer entrada maior que o array sobrescreve a stack/heap.",
+        "standard_ref": "ISO/IEC TS 17961 / CERT STR31-C",
+        "before_example": "char name[64];\nscanf(\"%s\", name);",
+        "after_example": "char name[64];\nscanf(\"%63s\", name); // largura = sizeof(name) - 1"
+      }
+    },
+    {
+      "rule_id": "C-UNSAFE-TEMP-FILE",
+      "title": "Insecure Legacy Temp File Function tmpnam() / mktemp() (CERT FIO21-C)",
+      "description": "tmpnam() and mktemp() create predictable temporary file names vulnerable to TOCTOU race conditions.",
+      "category": "c_modernization",
+      "owner_component": "language.c",
+      "origin_label": "Linguagem C",
+      "default_severity": "Medium",
+      "default_confidence": "High",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".c",
+        ".h"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "(?<![.\\w>])(?:tmpnam|tempnam|mktemp|_mktemp)\\s*\\(",
+      "message": "Insecure temporary file name generator detected (TOCTOU race risk).",
+      "investigation_guidance": "Replace with tmpfile()/tmpfile_s() (ISO C11 Annex K) or OS atomic temp-file creation APIs.",
+      "false_positives": "User-defined helper with identical name.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "`tmpnam()` e `mktemp()` apenas geram um nome previsível sem criar o arquivo atomicamente, abrindo brecha de condição de corrida (TOCTOU / symlink attack) entre gerar o nome e abrir o arquivo.",
+        "standard_ref": "CERT FIO21-C / ISO C11 Annex K",
+        "before_example": "char* path = tmpnam(NULL);\nFILE* f = fopen(path, \"w\");",
+        "after_example": "FILE* f = tmpfile(); // cria e abre atomicamente (ou mkstemp em POSIX)"
+      }
+    },
+    {
+      "rule_id": "C-ALLOCA-STACK-OVERFLOW",
+      "title": "Non-Standard Stack Allocation alloca() / _alloca() (CERT MEM05-C)",
+      "description": "alloca()/_alloca() is non-ISO and allocates unbounded stack memory without failure reporting, risking stack overflow.",
+      "category": "c_compatibility",
+      "owner_component": "language.c",
+      "origin_label": "Linguagem C",
+      "default_severity": "Medium",
+      "default_confidence": "High",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".c",
+        ".h"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "(?<![.\\w>])_?alloca\\s*\\(",
+      "message": "Non-ISO stack allocation alloca()/_alloca() detected.",
+      "investigation_guidance": "Replace with bounded fixed-size buffer or checked heap allocation (with explicit cleanup).",
+      "false_positives": "Small constant-size internal scratch allocations with strict upper bound.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "`alloca()` não pertence ao padrão ISO C, não retorna `NULL` em caso de falha e pode estourar a stack silenciosamente (crash imediato) se o tamanho vier de entrada dinâmica.",
+        "standard_ref": "Non-ISO extension / CERT MEM05-C",
+        "before_example": "void* tmp = alloca(len);",
+        "after_example": "void* tmp = malloc(len);\nif (!tmp) return ERR_OOM;\n/* ... */\nfree(tmp);"
+      }
+    },
+    {
+      "rule_id": "C-NONSTANDARD-POSIX",
+      "title": "Deprecated Non-Underscore POSIX CRT Function in C Code",
+      "description": "Legacy POSIX aliases (stricmp, strnicmp, strdup, itoa, ltoa) trigger C4996 or portability issues in ISO C.",
+      "category": "c_compatibility",
+      "owner_component": "language.c",
+      "origin_label": "Linguagem C",
+      "default_severity": "Low",
+      "default_confidence": "Medium",
+      "effort_profile": "mechanical",
+      "applicable_extensions": [
+        ".c",
+        ".h"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "(?<![.\\w>:])(?:stricmp|strnicmp|strdup|itoa|ltoa)\\s*\\(",
+      "message": "Deprecated non-ISO POSIX/CRT function detected in C code.",
+      "investigation_guidance": "Prefer ISO C equivalents or MSVC-conforming _stricmp/_strdup wrappers behind a portability header.",
+      "false_positives": "Local static helper with identical name.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "Funções como `stricmp`, `strdup` e `itoa` não fazem parte do ISO C (antes do C23 para `strdup`) e geram incompatibilidades entre MSVC (`/W4`, C4996) e GCC/Clang com `-std=c17`.",
+        "standard_ref": "ISO/IEC 9899 Portability",
+        "before_example": "itoa(val, buf, 10);",
+        "after_example": "snprintf(buf, sizeof(buf), \"%d\", val);"
+      }
+    },
+    {
+      "rule_id": "C-MSVC-VERSION-LOCK",
+      "title": "Hardcoded Legacy _MSC_VER Check in C Code",
+      "description": "Preprocessor directive compares _MSC_VER against legacy compiler versions (e.g. VS2005 = 1400).",
+      "category": "c_compatibility",
+      "owner_component": "language.c",
+      "origin_label": "Linguagem C",
+      "default_severity": "Medium",
+      "default_confidence": "Medium",
+      "effort_profile": "mechanical",
+      "applicable_extensions": [
+        ".c",
+        ".h"
+      ],
+      "detection_method": "regex_raw",
+      "pattern": "\\b_MSC_VER\\s*(?:==|<=|<|>=|>|!=)\\s*1[2-8]\\d\\d\\b",
+      "message": "Conditional compilation in C checks a legacy _MSC_VER range.",
+      "investigation_guidance": "Verify that modern compiler versions select valid fallback branches instead of #error.",
+      "false_positives": "Cross-compiler headers that properly support newer _MSC_VER in #else.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "Comparações hardcoded de `_MSC_VER` contra compiladores legados (VS2005–VS2013) podem desabilitar recursos modernos do ISO C11/C17 ou acionar `#error` indevido no compilador atual.",
+        "standard_ref": "MSVC _MSC_VER Portability",
+        "before_example": "#if _MSC_VER <= 1400",
+        "after_example": "#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L"
+      }
+    },
+    {
+      "rule_id": "C23-NEW-KEYWORDS",
+      "title": "Identifier Colliding with ISO C23 Reserved Keywords (bool/nullptr/constexpr/typeof)",
+      "description": "ISO C23 elevates bool, true, false, nullptr, constexpr, static_assert, thread_local, and typeof to primary keywords.",
+      "category": "c_compatibility",
+      "owner_component": "language.c",
+      "origin_label": "Linguagem C",
+      "default_severity": "High",
+      "default_confidence": "Medium",
+      "effort_profile": "mechanical",
+      "applicable_extensions": [
+        ".c",
+        ".h"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "\\b(?:int|char|long|short|double|float|void|struct|enum|typedef)\\s+(?:nullptr|constexpr|static_assert|thread_local|typeof)\\b",
+      "message": "Declaration uses an identifier colliding with an ISO C23 keyword.",
+      "investigation_guidance": "Rename the colliding identifier before enabling `-std=c23` / `/std:clatest`.",
+      "false_positives": "Code already written in C23.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "O ISO C23 promoveu `bool`, `true`, `false`, `nullptr`, `constexpr`, `static_assert`, `thread_local`, `alignas`, `alignof` e `typeof` a palavras reservadas primárias. Identificadores com esses nomes quebram a compilação em `-std=c23`.",
+        "standard_ref": "ISO/IEC 9899:2024 (C23 §6.4.1)",
+        "before_example": "int constexpr = 42;\nvoid* nullptr = NULL;",
+        "after_example": "int const_val = 42;\nvoid* null_handle = NULL;"
+      }
+    },
+    {
+      "rule_id": "C23-KR-FUNCTION-DEF",
+      "title": "Removed K&R Style Function Definition (ISO C23)",
+      "description": "Old-style K&R function definitions (parameters typed after the parenthesis list) were removed in ISO/IEC 9899:2024 (C23).",
+      "category": "c_compatibility",
+      "owner_component": "language.c",
+      "origin_label": "Linguagem C",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".c",
+        ".h"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "^[ \\t]*(?:static[ \\t]+)?(?:int|void|char|long|short|double|float|unsigned|size_t)[ \\t]+\\*?[A-Za-z_]\\w*[ \\t]*\\([ \\t]*[A-Za-z_]\\w*(?:[ \\t]*,[ \\t]*[A-Za-z_]\\w*)*[ \\t]*\\)[ \\t]*\\n[ \\t]*(?:int|char|long|short|double|float|unsigned|signed|struct|const|register)[ \\t]+[^;\\n]+;",
+      "message": "K&R function definition detected (removed in ISO C23).",
+      "investigation_guidance": "Convert to standard ANSI/ISO C prototype syntax with typed parameter lists.",
+      "false_positives": "None.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "Definições de função no estilo K&R (parâmetros declarados após os parênteses) impedem verificação de tipos pelo compilador e foram REMOVIDAS definitivamente no ISO C23 (erro de sintaxe em `-std=c23`).",
+        "standard_ref": "ISO/IEC 9899:2024 (C23 — N2841)",
+        "before_example": "int add(a, b)\n  int a;\n  int b;\n{ return a + b; }",
+        "after_example": "int add(int a, int b) { return a + b; }"
+      }
+    },
+    {
+      "rule_id": "C23-REALLOC-ZERO-UB",
+      "title": "Undefined Behavior realloc(ptr, 0) in ISO C23",
+      "description": "Calling `realloc(ptr, 0)` became explicit Undefined Behavior in ISO/IEC 9899:2024 (C23 §7.24.3.7).",
+      "category": "c_compatibility",
+      "owner_component": "language.c",
+      "origin_label": "Linguagem C",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".c",
+        ".h"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "(?<![.\\w>])realloc\\s*\\([^,\\n;]+,\\s*0\\s*\\)",
+      "message": "`realloc(ptr, 0)` is Undefined Behavior in ISO C23.",
+      "investigation_guidance": "Replace `realloc(ptr, 0)` with explicit `free(ptr); ptr = NULL;`.",
+      "false_positives": "None.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "Chamar `realloc(ptr, 0)` tinha comportamento divergente entre sistemas (alguns liberavam e retornavam NULL, outros retornavam ponteiro mínimo). No ISO C23 isso passou a ser oficialmente Comportamento Indefinido (UB).",
+        "standard_ref": "ISO/IEC 9899:2024 (C23 §7.24.3.7 — N2464)",
+        "before_example": "ptr = realloc(ptr, 0);",
+        "after_example": "free(ptr);\nptr = NULL;"
+      }
+    },
+    {
+      "rule_id": "C23-TRIGRAPHS",
+      "title": "Removed ISO C23 Trigraph Sequence",
+      "description": "Trigraph sequences (??=, ??/, ??', ??(, ??), ??!, ??<, ??>, ??-) were removed in ISO C23.",
+      "category": "c_compatibility",
+      "owner_component": "language.c",
+      "origin_label": "Linguagem C",
+      "default_severity": "Medium",
+      "default_confidence": "Medium",
+      "effort_profile": "mechanical",
+      "applicable_extensions": [
+        ".c",
+        ".h"
+      ],
+      "detection_method": "regex_raw",
+      "pattern": "\\?\\?[=/'()!<>-]",
+      "message": "Trigraph sequence detected (removed in ISO C23).",
+      "investigation_guidance": "Replace trigraphs with normal characters or escape `?` inside string literals.",
+      "false_positives": "String literals intentionally containing `??!`.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "Sequências trigraph (`??=`, `??/`, `??!`, etc.) foram REMOVIDAS no ISO C23. Código ou literais que dependiam delas podem falhar ao compilar ou alterar strings silenciosamente.",
+        "standard_ref": "ISO/IEC 9899:2024 (C23 — N2940)",
+        "before_example": "const char* s = \"Atenção??!\";",
+        "after_example": "const char* s = \"Atenção\\?\\?!\";"
+      }
+    },
+    {
+      "rule_id": "C11-VLA-STACK-RISK",
+      "title": "Variable Length Array (VLA) Portability & Stack Overflow Risk (ISO C11 Optional / CERT ARR32-C)",
+      "description": "VLAs are optional since ISO C11 (unsupported by MSVC), invalid in ISO C++, and risk silent stack overflow.",
+      "category": "c_modernization",
+      "owner_component": "language.c",
+      "origin_label": "Linguagem C",
+      "default_severity": "Medium",
+      "default_confidence": "Medium",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".c",
+        ".h"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "^[ \\t]+(?:int|char|long|short|double|float|unsigned|signed|uint\\d+_t|int\\d+_t|size_t)[ \\t]+[A-Za-z_]\\w*[ \\t]*\\[[ \\t]*(?![0-9]+|sizeof\\b|[A-Z_][A-Z0-9_]*[ \\t]*\\])[a-z_][A-Za-z0-9_]*[ \\t]*\\][ \\t]*;",
+      "message": "Suspected Variable Length Array (VLA) with runtime length variable.",
+      "investigation_guidance": "Replace with a fixed-size upper-bound array (validated against max size) or checked heap allocation (`calloc`/`malloc` + `free`).",
+      "false_positives": "Lowercase enum constant or `constexpr` variable used as array dimension.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "Variable Length Arrays (VLAs) tornaram-se opcionais no C11 (MSVC não os suporta), não existem em C++ padrão e causam stack overflow sem aviso caso o tamanho em tempo de execução seja grande ou negativo.",
+        "standard_ref": "ISO/IEC 9899:2011 (§6.7.6.2 opcional) / MISRA C:2012 Rule 18.8 / CERT ARR32-C",
+        "before_example": "void process(size_t n) { int tmp[n]; ... }",
+        "after_example": "void process(size_t n) { int* tmp = calloc(n, sizeof(int)); ... free(tmp); }"
+      }
+    },
+    {
+      "rule_id": "C-LEGACY-BSD-STRINGS",
+      "title": "Removed Legacy BSD String/Memory Functions (bzero/bcopy/bcmp/rindex)",
+      "description": "`bzero`, `bcopy`, `bcmp`, and `rindex` were removed in POSIX.1-2008 and are non-ISO C.",
+      "category": "c_compatibility",
+      "owner_component": "language.c",
+      "origin_label": "Linguagem C",
+      "default_severity": "Medium",
+      "default_confidence": "High",
+      "effort_profile": "mechanical",
+      "applicable_extensions": [
+        ".c",
+        ".h"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "(?<![.\\w>:])(?:bzero|bcopy|bcmp|rindex)\\s*\\(",
+      "message": "Removed non-ISO BSD string/memory function detected.",
+      "investigation_guidance": "Replace with ISO C `<string.h>` equivalents: `memset`, `memmove`, `memcmp`, `strrchr`.",
+      "false_positives": "Custom static helper with identical name.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "Funções BSD antigas (`bzero`, `bcopy`, `bcmp`, `index`, `rindex`) não pertencem ao ISO C e foram REMOVIDAS no POSIX.1-2008, quebrando compilação no Windows/MSVC e em toolchains estritos.",
+        "standard_ref": "POSIX.1-2008 (removed) / ISO/IEC 9899 (<string.h>)",
+        "before_example": "bzero(buf, sizeof(buf));\nbcopy(src, dst, n);",
+        "after_example": "memset(buf, 0, sizeof(buf));\nmemmove(dst, src, n);"
+      }
+    },
+    {
+      "rule_id": "C-FORMAT-STRING-NONLITERAL",
+      "title": "Non-Literal Format String in printf/fprintf/sprintf (CERT FIO30-C)",
+      "description": "Passing a non-literal variable directly as the format string permits Format String vulnerabilities (CWE-134).",
+      "category": "c_modernization",
+      "owner_component": "language.c",
+      "origin_label": "Linguagem C",
+      "default_severity": "High",
+      "default_confidence": "Medium",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".c",
+        ".h"
+      ],
+      "detection_method": "regex_raw",
+      "pattern": "(?<![.\\w>:])(?:printf|wprintf)\\s*\\(\\s*[A-Za-z_]\\w*\\s*\\)|(?<![.\\w>:])(?:fprintf|sprintf)\\s*\\([^,\\n;]+,\\s*[A-Za-z_]\\w*\\s*\\)",
+      "message": "Format function invoked with a variable instead of a string literal format.",
+      "investigation_guidance": "Use `printf(\"%s\", msg)` or `fputs(msg, fp)` so user-controlled `%` tokens cannot be interpreted as format specifiers.",
+      "false_positives": "Variable pointing to a compile-time constant format table.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "Passar uma variável não-literal diretamente como string de formato em `printf(msg)` permite ataques de Format String (leitura/escrita arbitrária na stack via `%s`/`%n`) e crash se o texto contiver `%`.",
+        "standard_ref": "CERT FIO30-C / CWE-134",
+        "before_example": "printf(user_msg);\nfprintf(fp, err_text);",
+        "after_example": "printf(\"%s\", user_msg);\nfputs(err_text, fp);"
+      }
+    }
+  ]
+}

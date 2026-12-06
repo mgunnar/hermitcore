@@ -32,7 +32,7 @@ def build_history_view(
     TEXT_MUTED = pal.text_muted
     TEXT_PRIMARY = pal.text_primary
     hist_tf = ft.TextField(
-        label="Pasta de Histórico do Projeto (contendo execuções audit_*)",
+        label="Pasta de Histórico (raiz de saída ou pasta do projeto com analysis-* / audit_*)",
         value=state.history_dir or state.output_dir,
         expand=True,
         border_color=BORDER_SUBTLE,
@@ -160,11 +160,34 @@ def build_history_view(
                 )
             )
 
+        scope_notes: list[ft.Control] = []
+        if prog.excluded_other_project_count > 0:
+            scope_notes.append(
+                info_banner(
+                    f"Série isolada apenas para o projeto '{prog.project_name}' "
+                    f"({prog.excluded_other_project_count} execução(ões) de outro(s) projeto(s) na mesma pasta de saída foram separadas).",
+                    "info",
+                )
+            )
+        if prog.excluded_other_profile_count > 0:
+            scope_notes.append(
+                info_banner(
+                    f"Comparabilidade preservada: {prog.excluded_other_profile_count} execução(ões) deste projeto usaram "
+                    "parâmetros diferentes (ex.: ISO/MISRA ou padrão alvo) e foram separadas para evitar distorção da evolução "
+                    "(veja detalhes em project_history.json).",
+                    "warning",
+                )
+            )
+        prof_sub = (
+            f"Raiz: {prog.latest_root_path}  •  {prog.runs_count} execução(ões) comparável(is)"
+            + (f"  •  Perfil: {prog.analysis_profile_label}" if prog.analysis_profile_label else "")
+        )
         progress_area.controls = [
             kpis,
+            *scope_notes,
             surface_card(
                 f"Progresso Geral — {prog.project_name or 'Projeto'} ({pct_str} concluído desde o baseline)",
-                subtitle=f"Raiz: {prog.latest_root_path}  •  {prog.runs_count} execução(ões) registrada(s)",
+                subtitle=prof_sub,
                 content=ft.Column(
                     spacing=10,
                     controls=[
@@ -236,7 +259,11 @@ def build_history_view(
                                         f"ID: {r.audit_id}  •  Issues: {r.findings_total} "
                                         f"(Crit:{crit_c} High:{high_c} Med:{med_c} Low:{low_c})  •  "
                                         f"Esforço: {r.hours_friendly or '-'}  •  PDF: {'Sim' if r.has_pdf else 'Não'}"
-                                        + (f"  •  {r.migration_label}" if r.migration_label else ""),
+                                        + (
+                                            f"  •  Perfil: {r.analysis_profile_label}"
+                                            if r.analysis_profile_label
+                                            else (f"  •  {r.migration_label}" if r.migration_label else "")
+                                        ),
                                         size=11,
                                         color=TEXT_MUTED,
                                     ),
@@ -391,12 +418,23 @@ def build_history_view(
                 ft.Row(spacing=8, controls=[severity_badge(f["severity"]), ft.Text(f"{f['rule_id']} ({f['scope']})", size=12, color=ACCENT_DANGER)])
                 for f in delta.new_findings[:20]
             ]
+            warn_banners: list[ft.Control] = []
+            if not delta.comparable:
+                diff_txt = "; ".join(delta.parameter_differences) or "Parâmetros de análise distintos."
+                warn_banners.append(
+                    info_banner(
+                        f"Atenção — Comparação com parâmetros/projetos distintos ({diff_txt}). "
+                        "A diferença de achados pode não refletir alteração no código-fonte.",
+                        "warning",
+                    )
+                )
             compare_box.controls = [
+                *warn_banners,
                 info_banner(
                     f"Delta {delta.baseline_id} → {delta.current_id}: "
                     f"Resolvidos={len(delta.resolved_findings)}, Novos={len(delta.new_findings)}, "
                     f"Persistentes={delta.persisting_count}.",
-                    "success" if len(delta.resolved_findings) >= len(delta.new_findings) else "warning",
+                    "success" if (delta.comparable and len(delta.resolved_findings) >= len(delta.new_findings)) else "warning",
                 ),
                 ft.Row(wrap=True, spacing=8, controls=sev_chips),
                 *(

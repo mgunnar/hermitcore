@@ -1,0 +1,600 @@
+{
+  "schema_version": "2.0",
+  "domain": "cpp_modern_17_23",
+  "owner_component": "language.cpp",
+  "description": "C++ Modern Evolution Rules (C++17 -> C++23)",
+  "rules": [
+    {
+      "rule_id": "CPP17-TRIGRAPHS",
+      "title": "Removed C++17 Trigraph Sequence",
+      "description": "Trigraph sequences (??=, ??/, ??', ??(, ??), ??!, ??<, ??>, ??-) were removed in C++17.",
+      "category": "cpp_compatibility",
+      "owner_component": "language.cpp",
+      "origin_label": "Linguagem C++",
+      "default_severity": "Medium",
+      "default_confidence": "Medium",
+      "effort_profile": "mechanical",
+      "applicable_extensions": [
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_raw",
+      "pattern": "\\?\\?[=/'()!<>-]",
+      "message": "Trigraph sequence detected (removed in C++17).",
+      "investigation_guidance": "Replace trigraphs with standard characters or escape '?' inside string literals ('\\?\\?').",
+      "false_positives": "Literal strings intentionally containing '??!' or '??-' (which change meaning when trigraphs are removed).",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "Sequências trigraph (`??=`, `??/`, `??!`, etc.) eram traduzidas antes mesmo da análise léxica em C++98–14. Foram removidas no C++17; strings contendo `??!` ou `??/` podem mudar de conteúdo silenciosamente.",
+        "standard_ref": "ISO/IEC 14882:2017 (C++17 — N4086)",
+        "before_example": "const char* s = \"Erro??!\";",
+        "after_example": "const char* s = \"Erro\\?\\?!\";"
+      }
+    },
+    {
+      "rule_id": "CPP17-UNCAUGHT-EXCEPTION",
+      "title": "Deprecated/Removed std::uncaught_exception() (C++17 -> C++20)",
+      "description": "std::uncaught_exception() was deprecated in C++17 and removed in C++20 in favor of std::uncaught_exceptions().",
+      "category": "cpp_compatibility",
+      "owner_component": "language.cpp",
+      "origin_label": "Linguagem C++",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "mechanical",
+      "applicable_extensions": [
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "\\b(?:std\\s*::\\s*)?uncaught_exception\\s*\\(",
+      "message": "std::uncaught_exception() is deprecated in C++17 and removed in C++20.",
+      "investigation_guidance": "Replace with std::uncaught_exceptions() > 0 (or compare entry/exit counts in RAII scope guards).",
+      "false_positives": "Custom member function named uncaught_exception.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "`std::uncaught_exception()` retornava apenas `bool` e falhava quando um destrutor rodava durante outro stack unwinding. Foi depreciada em C++17 e REMOVIDA no C++20.",
+        "standard_ref": "ISO/IEC 14882:2020 (C++20 — P0005R4)",
+        "before_example": "if (!std::uncaught_exception()) { commit(); }",
+        "after_example": "if (std::uncaught_exceptions() == entry_count_) { commit(); }"
+      }
+    },
+    {
+      "rule_id": "CPP20-RESULT-OF",
+      "title": "Removed std::result_of / result_of_t (C++20)",
+      "description": "std::result_of and std::result_of_t were deprecated in C++17 and removed in C++20.",
+      "category": "cpp_compatibility",
+      "owner_component": "language.cpp",
+      "origin_label": "Linguagem C++",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "mechanical",
+      "applicable_extensions": [
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "\\b(?:std\\s*::\\s*)?result_of(?:_t)?\\s*<",
+      "message": "std::result_of / result_of_t is removed in C++20.",
+      "investigation_guidance": "Migrate std::result_of<F(Args...)>::type to std::invoke_result<F, Args...>::type (or std::invoke_result_t<F, Args...> in C++17+).",
+      "false_positives": "Custom non-std trait template named result_of.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "`std::result_of<F(Args...)>` tinha sintaxe confusa de tipo de função que falhava com arrays/funções retornadas. Foi depreciado no C++17 e REMOVIDO no C++20.",
+        "standard_ref": "ISO/IEC 14882:2020 (C++20 — P0619R4)",
+        "before_example": "typename std::result_of<Fn(int, double)>::type r;",
+        "after_example": "std::invoke_result_t<Fn, int, double> r;"
+      }
+    },
+    {
+      "rule_id": "CPP20-REMOVED-MEMORY-TRAITS",
+      "title": "Removed C++20 Memory/Type-Trait Utilities (raw_storage_iterator / temporary_buffer / is_literal_type)",
+      "description": "std::raw_storage_iterator, std::get_temporary_buffer, std::return_temporary_buffer, and std::is_literal_type were removed in C++20.",
+      "category": "cpp_compatibility",
+      "owner_component": "language.cpp",
+      "origin_label": "Linguagem C++",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "\\b(?:std\\s*::\\s*)?(?:raw_storage_iterator|get_temporary_buffer|return_temporary_buffer|is_literal_type(?:_v)?)\\b",
+      "message": "C++17-deprecated memory/trait utility removed in C++20 detected.",
+      "investigation_guidance": "Replace raw_storage_iterator with std::uninitialized_copy/construct_at, temporary buffers with std::vector/unique_ptr, and is_literal_type with constexpr concepts/constraints.",
+      "false_positives": "User-defined symbols with identical names outside namespace std.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "`std::raw_storage_iterator`, `std::get_temporary_buffer` e `std::is_literal_type` apresentavam falhas de design (sem garantia de segurança de exceção ou utilidade real em código genérico) e foram REMOVIDOS no C++20.",
+        "standard_ref": "ISO/IEC 14882:2020 (C++20 — P0619R4)",
+        "before_example": "auto buf = std::get_temporary_buffer<int>(n);",
+        "after_example": "std::vector<int> buf(n); // ou std::uninitialized_copy / std::construct_at"
+      }
+    },
+    {
+      "rule_id": "CPP20-U8-STRING-LITERAL",
+      "title": "Breaking C++20 u8\"...\" Literal Type Change (const char[] -> const char8_t[])",
+      "description": "In C++20, UTF-8 string/char literals (u8\"...\" / u8'x') changed type from char to char8_t, breaking implicit conversion to const char* and std::string.",
+      "category": "cpp_compatibility",
+      "owner_component": "language.cpp",
+      "origin_label": "Linguagem C++",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_raw",
+      "pattern": "(?<![\\w])u8(?:\"(?:\\\\.|[^\"\\\\])*\"|\\'(?:\\\\.|[^\\'\\\\])*\\')",
+      "message": "u8 string/char literal changes type to char8_t in C++20, breaking const char* / std::string assignments.",
+      "investigation_guidance": "Audit u8 literal call sites: either adopt char8_t/std::u8string, use explicit conversion helpers, or evaluate transitional /Zc:char8_t- (-fno-char8_t).",
+      "false_positives": "Code already updated to consume const char8_t* / std::u8string.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "No C++20, o tipo de `u8\"texto\"` mudou de `const char[N]` para `const char8_t[N]`. Qualquer código que passe `u8\"...\"` para `const char*`, `std::string` ou APIs C falha ao compilar em C++20+.",
+        "standard_ref": "ISO/IEC 14882:2020 (C++20 — P0482R6)",
+        "before_example": "std::string s = u8\"Olá\"; // erro de tipo em C++20",
+        "after_example": "std::u8string s = u8\"Olá\"; // ou helper explícito UTF-8 para std::string"
+      }
+    },
+    {
+      "rule_id": "CPP20-IMPLICIT-THIS-CAPTURE",
+      "title": "Deprecated C++20 Implicit Capture of 'this' via [=] Lambda",
+      "description": "Implicitly capturing 'this' via [=] in a lambda is deprecated in C++20 (warning C5233 / -Wdeprecated-this-capture).",
+      "category": "cpp_compatibility",
+      "owner_component": "language.cpp",
+      "origin_label": "Linguagem C++",
+      "default_severity": "Medium",
+      "default_confidence": "Medium",
+      "effort_profile": "mechanical",
+      "applicable_extensions": [
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "\\[\\s*=\\s*\\]\\s*(?:\\([^)]*\\))?\\s*(?:mutable\\s*)?(?:->\\s*[^{]+)?\\{[^{}]{0,400}\\bthis\\b",
+      "message": "Lambda with [=] capture references 'this' implicitly (deprecated in C++20).",
+      "investigation_guidance": "Change [=] to [=, this] (or [=, *this] when value copy of enclosing object is desired).",
+      "false_positives": "Nested lambda or comment-stripped span matching an unrelated 'this' in a long block.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "Capturar `this` implicitamente com `[=]` enganava o desenvolvedor fazendo parecer que o objeto foi copiado por valor, quando na verdade apenas o ponteiro `this` era capturado (risco de dangling pointer). Depreciado no C++20.",
+        "standard_ref": "ISO/IEC 14882:2020 (C++20 — P0806R2)",
+        "before_example": "auto fn = [=]() { return this->value_; };",
+        "after_example": "auto fn = [=, this]() { return this->value_; }; // ou [=, *this] para cópia"
+      }
+    },
+    {
+      "rule_id": "CPP20-NEW-KEYWORDS",
+      "title": "Identifier Colliding with C++20 Reserved Keywords (concept/requires/co_await/char8_t/consteval/constinit)",
+      "description": "Identifiers named concept, requires, co_await, co_return, co_yield, consteval, constinit, or char8_t become hard syntax errors in C++20.",
+      "category": "cpp_compatibility",
+      "owner_component": "language.cpp",
+      "origin_label": "Linguagem C++",
+      "default_severity": "High",
+      "default_confidence": "Medium",
+      "effort_profile": "mechanical",
+      "applicable_extensions": [
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "\\b(?:int|bool|void|double|float|char|long|short|auto|struct|class|enum|typedef|using)\\s+(?:concept|requires|co_await|co_return|co_yield|consteval|constinit|char8_t)\\b",
+      "message": "Declaration uses an identifier that became a reserved keyword in C++20.",
+      "investigation_guidance": "Rename the colliding variable, type, or function identifier before enabling C++20.",
+      "false_positives": "C++20 template/concept code if source_standard is already C++20+.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "O C++20 introduziu novas palavras reservadas (`concept`, `requires`, `co_await`, `co_return`, `co_yield`, `consteval`, `constinit`, `char8_t`). Variáveis, funções ou tipos com esses nomes causam erro de sintaxe imediato.",
+        "standard_ref": "ISO/IEC 14882:2020 (C++20 §5.11)",
+        "before_example": "int requires = 0;\nstruct concept { ... };",
+        "after_example": "int required_count = 0;\nstruct domain_concept { ... };"
+      }
+    },
+    {
+      "rule_id": "CPP23-CODECVT-WSTRING-CONVERT",
+      "title": "Deprecated/Removed <codecvt> and std::wstring_convert (C++17 -> C++23/26)",
+      "description": "<codecvt>, std::codecvt_utf8/16, std::wstring_convert, and std::wbuffer_convert were deprecated in C++17 and removed in C++26 (hard warnings/errors in modern C++23 toolchains).",
+      "category": "cpp_compatibility",
+      "owner_component": "language.cpp",
+      "origin_label": "Linguagem C++",
+      "default_severity": "Medium",
+      "default_confidence": "High",
+      "effort_profile": "semantic",
+      "applicable_extensions": [
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "\\b(?:std\\s*::\\s*)?(?:codecvt_utf8(?:_utf16)?|codecvt_utf16|wstring_convert|wbuffer_convert)\\b",
+      "message": "Deprecated <codecvt> / std::wstring_convert usage detected.",
+      "investigation_guidance": "Replace with explicit UTF-8/UTF-16 conversion helpers (e.g. Win32 MultiByteToWideChar/WideCharToMultiByte, ICU, or vetted pure C++ UTF codec).",
+      "false_positives": "Temporary compatibility macro _SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "`<codecvt>` e `std::wstring_convert` tinham tratamento de erro inseguro para sequências UTF inválidas (risco de segurança), foram depreciados no C++17 e removidos no C++26.",
+        "standard_ref": "ISO/IEC 14882:2017 (depreciado) / C++26 (removido)",
+        "before_example": "std::wstring_convert<std::codecvt_utf8_utf16<wchar_t>> conv;",
+        "after_example": "// Windows: MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, ...) ou biblioteca UTF dedicada"
+      }
+    },
+    {
+      "rule_id": "CPP23-ALIGNED-STORAGE",
+      "title": "Deprecated std::aligned_storage / std::aligned_union (C++23)",
+      "description": "std::aligned_storage and std::aligned_union were deprecated in C++23 due to subtle UB/aliasing pitfalls.",
+      "category": "cpp_compatibility",
+      "owner_component": "language.cpp",
+      "origin_label": "Linguagem C++",
+      "default_severity": "Medium",
+      "default_confidence": "High",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "\\b(?:std\\s*::\\s*)?(?:aligned_storage(?:_t)?|aligned_union(?:_t)?)\\s*<",
+      "message": "std::aligned_storage / std::aligned_union is deprecated in C++23.",
+      "investigation_guidance": "Replace with `alignas(T) std::byte storage[sizeof(T)];` (or `alignas(Ts...) std::byte storage[std::max({sizeof(Ts)...})];`).",
+      "false_positives": "Custom template named aligned_storage outside std.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "`std::aligned_storage` tinha armadilhas sutis de tamanho/alinhamento padrão e violações de estrito aliasing (UB), sendo depreciado oficialmente no C++23.",
+        "standard_ref": "ISO/IEC 14882:2023 (C++23 — P1413R3)",
+        "before_example": "std::aligned_storage_t<sizeof(T), alignof(T)> buf;",
+        "after_example": "alignas(T) std::byte buf[sizeof(T)];"
+      }
+    },
+    {
+      "rule_id": "CPP23-GARBAGE-COLLECTION-ABI",
+      "title": "Removed C++23 Garbage Collection Support ABI",
+      "description": "std::declare_reachable, undeclare_reachable, declare_no_pointers, undeclare_no_pointers, and get_pointer_safety were removed in C++23.",
+      "category": "cpp_compatibility",
+      "owner_component": "language.cpp",
+      "origin_label": "Linguagem C++",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "mechanical",
+      "applicable_extensions": [
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "\\b(?:std\\s*::\\s*)?(?:un)?declare_(?:reachable|no_pointers)\\s*\\(|\\b(?:std\\s*::\\s*)?get_pointer_safety\\s*\\(",
+      "message": "C++11 garbage collection ABI removed in C++23 detected.",
+      "investigation_guidance": "Remove calls to the removed C++11 GC support functions (they were no-ops on mainstream compilers).",
+      "false_positives": "Custom user-defined functions with identical names.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "A ABI de suporte a Garbage Collection do C++11 nunca foi adotada pelos compiladores (era no-op) e foi REMOVIDA no C++23.",
+        "standard_ref": "ISO/IEC 14882:2023 (C++23 — P2186R2)",
+        "before_example": "std::declare_reachable(ptr);",
+        "after_example": "// Remova a chamada: não tinha efeito em compiladores mainstream"
+      }
+    },
+    {
+      "rule_id": "CPP17-BOOL-INCREMENT",
+      "title": "Removed Increment Operator (++) on bool Variable (C++17)",
+      "description": "Applying `++` to a `bool` operand was deprecated in C++98 and removed in C++17 (hard compile error).",
+      "category": "cpp_compatibility",
+      "owner_component": "language.cpp",
+      "origin_label": "Linguagem C++",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "mechanical",
+      "applicable_extensions": [
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "\\bbool[ \\t]+([A-Za-z_]\\w*)(?:[ \\t]*=[^;\\n]+)?;\\s*(?:\\+\\+[ \\t]*\\1|\\1[ \\t]*\\+\\+)",
+      "message": "Increment (`++`) on a `bool` variable is ill-formed in C++17 and later.",
+      "investigation_guidance": "Replace `b++` / `++b` with explicit `b = true;`.",
+      "false_positives": "None.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "Incrementar uma variável booleana com `++b` ou `b++` apenas atribuía `true` de forma obscura. Foi depreciado em C++98 e REMOVIDO no C++17, resultando em erro de compilação.",
+        "standard_ref": "ISO/IEC 14882:2017 (C++17 — P0002R1)",
+        "before_example": "bool flag = false;\nflag++;",
+        "after_example": "bool flag = false;\nflag = true;"
+      }
+    },
+    {
+      "rule_id": "CPP17-STD-ITERATOR-BASE",
+      "title": "Deprecated Inheritance from std::iterator<...> (C++17)",
+      "description": "Inheriting from `std::iterator` was deprecated in C++17 and triggers warnings/errors in modern STL headers.",
+      "category": "cpp_compatibility",
+      "owner_component": "language.cpp",
+      "origin_label": "Linguagem C++",
+      "default_severity": "Low",
+      "default_confidence": "High",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_code",
+      "pattern": ":\\s*(?:public\\s+)?std\\s*::\\s*iterator\\s*<",
+      "message": "Class inherits from deprecated `std::iterator<...>` base template (C++17).",
+      "investigation_guidance": "Remove base class and declare the 5 member typedefs (`iterator_category`, `value_type`, `difference_type`, `pointer`, `reference`) directly.",
+      "false_positives": "None.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "Herdar de `std::iterator<Category, T, ...>` foi depreciado no C++17 por gerar ambiguidade e problemas com EBO (Empty Base Optimization), emitindo alertas/erros em compiladores modernos.",
+        "standard_ref": "ISO/IEC 14882:2017 (C++17 — P0174R2)",
+        "before_example": "struct MyIter : std::iterator<std::forward_iterator_tag, int> { ... };",
+        "after_example": "struct MyIter {\n  using iterator_category = std::forward_iterator_tag;\n  using value_type = int;\n  using difference_type = std::ptrdiff_t;\n  using pointer = int*;\n  using reference = int&;\n};"
+      }
+    },
+    {
+      "rule_id": "CPP20-ALLOCATOR-REMOVED",
+      "title": "Removed std::allocator<T> Legacy Members (C++20)",
+      "description": "Legacy `std::allocator<T>` members (`construct`, `destroy`, `address`, `max_size`, `rebind`, `pointer`, `reference`) were removed in C++20.",
+      "category": "cpp_compatibility",
+      "owner_component": "language.cpp",
+      "origin_label": "Linguagem C++",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "semantic",
+      "applicable_extensions": [
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "\\bstd\\s*::\\s*allocator\\s*<[^>\\n]{1,80}>\\s*::\\s*(?:pointer|const_pointer|reference|const_reference|rebind|address|construct|destroy|max_size)\\b",
+      "message": "Removed C++20 `std::allocator<T>` member accessed directly.",
+      "investigation_guidance": "Migrate to `std::allocator_traits<Alloc>::...` (e.g. `rebind_alloc`, `construct`, `destroy`, `max_size`).",
+      "false_positives": "None.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "Membros legados de `std::allocator<T>` (`construct`, `destroy`, `address`, `max_size`, `rebind`, `pointer`) foram depreciados no C++17 e REMOVIDOS no C++20 para unificar o uso via `std::allocator_traits`.",
+        "standard_ref": "ISO/IEC 14882:2020 (C++20 — P0619R4)",
+        "before_example": "alloc.construct(ptr, val);\nalloc.destroy(ptr);",
+        "after_example": "std::allocator_traits<Alloc>::construct(alloc, ptr, val);\nstd::allocator_traits<Alloc>::destroy(alloc, ptr);"
+      }
+    },
+    {
+      "rule_id": "CPP20-VOLATILE-DEPRECATED",
+      "title": "Deprecated Compound/Increment Operation on volatile Object (C++20)",
+      "description": "Compound assignment (`+=`, `|=`, etc.) and `++`/`--` on `volatile` variables were deprecated in C++20 (P1152R4).",
+      "category": "cpp_compatibility",
+      "owner_component": "language.cpp",
+      "origin_label": "Linguagem C++",
+      "default_severity": "Medium",
+      "default_confidence": "Medium",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "\\bvolatile\\s+(?:unsigned\\s+|signed\\s+)?(?:int|long|short|char|bool|size_t|uint\\d+_t|int\\d+_t)\\s+([A-Za-z_]\\w*)[^;\\n]*;[\\s\\S]{0,120}?(?:\\+\\+[ \\t]*\\1|\\1[ \\t]*\\+\\+|--[ \\t]*\\1|\\1[ \\t]*--|\\b\\1[ \\t]*(?:\\+=|-=|\\|=|&=|\\^=))",
+      "message": "Deprecated C++20 compound/increment operation on a `volatile` scalar.",
+      "investigation_guidance": "Use `std::atomic<T>` for thread synchronization, or explicit `v = v + 1;` for hardware MMIO registers.",
+      "false_positives": "Shadowed local identifier with the same name within 120 characters.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "Operações compostas (`++`, `--`, `+=`, `|=`) em variáveis `volatile` sugerem erroneamente atomicidade, mas não são atômicas e geram leituras/escritas ambíguas. Foram depreciadas no C++20.",
+        "standard_ref": "ISO/IEC 14882:2020 (C++20 — P1152R4)",
+        "before_example": "volatile int counter = 0;\ncounter++;",
+        "after_example": "std::atomic<int> counter{0}; // para concorrência\n// ou para MMIO: reg = reg + 1;"
+      }
+    },
+    {
+      "rule_id": "CPP20-IS-POD-REMOVED",
+      "title": "Deprecated std::is_pod / std::is_pod_v Type Trait (C++20)",
+      "description": "`std::is_pod` and `std::is_pod_v` were deprecated in C++20 in favor of `std::is_trivial` and `std::is_standard_layout`.",
+      "category": "cpp_compatibility",
+      "owner_component": "language.cpp",
+      "origin_label": "Linguagem C++",
+      "default_severity": "Low",
+      "default_confidence": "High",
+      "effort_profile": "mechanical",
+      "applicable_extensions": [
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "\\bstd\\s*::\\s*is_pod(?:_v)?\\s*<",
+      "message": "`std::is_pod` / `std::is_pod_v` is deprecated in C++20.",
+      "investigation_guidance": "Replace with `std::is_trivial_v<T> && std::is_standard_layout_v<T>` (or only the specific trait actually required).",
+      "false_positives": "None.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "`std::is_pod` misturava dois conceitos distintos (trivialidade e layout padrão) e foi depreciado no C++20.",
+        "standard_ref": "ISO/IEC 14882:2020 (C++20 — P0767R1)",
+        "before_example": "static_assert(std::is_pod<Packet>::value, \"\");",
+        "after_example": "static_assert(std::is_trivial_v<Packet> && std::is_standard_layout_v<Packet>);"
+      }
+    },
+    {
+      "rule_id": "CPP20-U8PATH-DEPRECATED",
+      "title": "Deprecated std::filesystem::u8path (C++20)",
+      "description": "`std::filesystem::u8path` was deprecated in C++20 in favor of constructing `std::filesystem::path` from `std::u8string_view`.",
+      "category": "cpp_compatibility",
+      "owner_component": "language.cpp",
+      "origin_label": "Linguagem C++",
+      "default_severity": "Low",
+      "default_confidence": "High",
+      "effort_profile": "mechanical",
+      "applicable_extensions": [
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "\\b(?:std\\s*::\\s*)?(?:filesystem|fs)\\s*::\\s*u8path\\s*\\(",
+      "message": "`std::filesystem::u8path` is deprecated in C++20.",
+      "investigation_guidance": "Replace with `std::filesystem::path(std::u8string_view(...))` or an explicit UTF-8 path helper.",
+      "false_positives": "None.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "`std::filesystem::u8path` foi substituído pelo construtor padrão de `std::filesystem::path` com `std::u8string_view` e foi depreciado no C++20.",
+        "standard_ref": "ISO/IEC 14882:2020 (C++20 — P0482R6)",
+        "before_example": "auto p = std::filesystem::u8path(utf8_str);",
+        "after_example": "auto p = std::filesystem::path(std::u8string_view(u8_str));"
+      }
+    }
+  ]
+}

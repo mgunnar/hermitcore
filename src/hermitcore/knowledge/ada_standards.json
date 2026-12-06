@@ -1,7 +1,13 @@
 {
   "knowledge_base_version": "1.0.0",
   "language": "ada",
-  "standards": ["ada83", "ada95", "ada2005", "ada2012", "ada2022"],
+  "standards": [
+    "ada83",
+    "ada95",
+    "ada2005",
+    "ada2012",
+    "ada2022"
+  ],
   "compiler_switches": {
     "ada83": "-gnat83",
     "ada95": "-gnat95",
@@ -10,9 +16,22 @@
     "ada2022": "-gnat2022"
   },
   "reserved_words_by_standard": {
-    "ada95": ["abstract", "aliased", "protected", "requeue", "tagged", "until"],
-    "ada2005": ["interface", "overriding", "synchronized"],
-    "ada2012": ["some"]
+    "ada95": [
+      "abstract",
+      "aliased",
+      "protected",
+      "requeue",
+      "tagged",
+      "until"
+    ],
+    "ada2005": [
+      "interface",
+      "overriding",
+      "synchronized"
+    ],
+    "ada2012": [
+      "some"
+    ]
   },
   "ada_to_cpp_mapping": {
     "PackagesAndChildUnits": {

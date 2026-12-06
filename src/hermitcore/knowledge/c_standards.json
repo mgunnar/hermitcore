@@ -1,13 +1,34 @@
 {
   "knowledge_base_version": "1.0.0",
   "language": "c",
-  "standards": ["c89", "c99", "c11", "c17", "c23"],
+  "standards": [
+    "c89",
+    "c99",
+    "c11",
+    "c17",
+    "c23"
+  ],
   "compiler_switches": {
-    "c89": { "msvc": "(legacy C)", "gcc_clang": "-std=c89" },
-    "c99": { "msvc": "(partial)", "gcc_clang": "-std=c99" },
-    "c11": { "msvc": "/std:c11", "gcc_clang": "-std=c11" },
-    "c17": { "msvc": "/std:c17", "gcc_clang": "-std=c17" },
-    "c23": { "msvc": "/std:clatest", "gcc_clang": "-std=c23" }
+    "c89": {
+      "msvc": "(legacy C)",
+      "gcc_clang": "-std=c89"
+    },
+    "c99": {
+      "msvc": "(partial)",
+      "gcc_clang": "-std=c99"
+    },
+    "c11": {
+      "msvc": "/std:c11",
+      "gcc_clang": "-std=c11"
+    },
+    "c17": {
+      "msvc": "/std:c17",
+      "gcc_clang": "-std=c17"
+    },
+    "c23": {
+      "msvc": "/std:clatest",
+      "gcc_clang": "-std=c23"
+    }
   },
   "iso_rule_references": {
     "C-REMOVED-GETS": {

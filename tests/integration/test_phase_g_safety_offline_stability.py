@@ -145,7 +145,7 @@ class TestPhaseGSafetyOfflineAndStability(unittest.TestCase):
             ):
                 rc = main(["scan", str(root), "--output", str(out), "--quiet"])
                 self.assertEqual(rc, EXIT_OK)
-                runs = list(out.glob("audit_*"))
+                runs = list(out.glob("*/analysis-*"))
                 self.assertEqual(len(runs), 1)
                 ok, errors = validate_audit_directory(runs[0])
                 self.assertTrue(ok, msg=f"Offline audit output invalid: {errors}")

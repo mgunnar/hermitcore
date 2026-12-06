@@ -1,0 +1,148 @@
+{
+  "schema_version": "2.0",
+  "domain": "compiler_compatibility",
+  "owner_component": "core.compiler_compat",
+  "description": "Cross-Compiler Compatibility Rules (Layer 1)",
+  "rules": [
+    {
+      "rule_id": "COMP-MSVC-SPECIFIC-DIRECTIVES",
+      "title": "Extensões/diretivas proprietárias do MSVC sem guarda portátil",
+      "description": "Uso de diretivas ou extensões específicas do MSVC (`__forceinline`, `#pragma warning(disable:...)`, `#pragma region`, `__interface`, `__try`/`__except`, `#import`) sem proteção condicional `#ifdef _MSC_VER`.",
+      "category": "compiler_compatibility",
+      "owner_component": "core.compiler_compat",
+      "origin_label": "Compiladores",
+      "default_severity": "Medium",
+      "default_confidence": "High",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".c",
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx"
+      ],
+      "detection_method": "lexical",
+      "pattern": null,
+      "message": "Construção específica do MSVC reduz portabilidade para GCC/Clang.",
+      "investigation_guidance": "Encapsular via macros de portabilidade (ex.: `PROJ_FORCEINLINE` usando `_MSC_VER` vs `__GNUC__`) ou substituir por equivalentes ISO C/C++.",
+      "false_positives": "Código exclusivamente Windows que não pretende migrar para GCC/Clang.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "Diretivas exclusivas do MSVC (`__forceinline`, `#pragma warning`, `__try`/`__except`, `__interface`) sem guarda `#ifdef _MSC_VER` falham ou geram erros sob GCC e Clang.",
+        "standard_ref": "Portabilidade Cross-Compiler (MSVC vs GCC/Clang)",
+        "before_example": "__forceinline int fast_add(int a, int b) { return a + b; }",
+        "after_example": "#if defined(_MSC_VER)\n#define PROJ_FORCEINLINE __forceinline\n#elif defined(__GNUC__) || defined(__clang__)\n#define PROJ_FORCEINLINE inline __attribute__((always_inline))\n#else\n#define PROJ_FORCEINLINE inline\n#endif"
+      }
+    },
+    {
+      "rule_id": "COMP-GCC-SPECIFIC-EXTENSIONS",
+      "title": "Extensões proprietárias GNU/GCC sem guarda portátil",
+      "description": "Uso de extensões GNU/GCC (`__attribute__((...))`, `#include_next`, `__typeof__`, `__builtin_expect`, `case A ... B:`) sem proteção `#ifdef __GNUC__`, que falham no MSVC.",
+      "category": "compiler_compatibility",
+      "owner_component": "core.compiler_compat",
+      "origin_label": "Compiladores",
+      "default_severity": "Medium",
+      "default_confidence": "High",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".c",
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx"
+      ],
+      "detection_method": "lexical",
+      "pattern": null,
+      "message": "Extensão GNU/GCC incompatível com MSVC sem guarda condicional.",
+      "investigation_guidance": "Usar atributos padrão C++11/17/20 (`[[nodiscard]]`, `[[maybe_unused]]`, `[[likely]]`) ou proteger extensões com `#if defined(__GNUC__) || defined(__clang__)`.",
+      "false_positives": "Código voltado estritamente a Linux/GCC sem alvo MSVC.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "Extensões GNU/GCC (`__attribute__((...))`, `#include_next`, `__typeof__`, case ranges) sem guarda `#ifdef __GNUC__` causam erro de sintaxe ao compilar no MSVC (`cl.exe`).",
+        "standard_ref": "ISO C++11/17 Attributes & Cross-Compiler Portability",
+        "before_example": "int compute() __attribute__((warn_unused_result));",
+        "after_example": "[[nodiscard]] int compute(); // padrão ISO C++17 portátil"
+      }
+    },
+    {
+      "rule_id": "COMP-LEGACY-BUILD-FLAGS",
+      "title": "Flags de compilação obsoletas, removidas ou permissivas no build",
+      "description": "Foram detectadas flags obsoletas/removidas (`/GX`, `/Gm`, `/Yd`, `/Wp64`, `/Zc:forScope-`, `/Zc:wchar_t-`, `-std=c++0x`, `-std=c++1y`, `-std=c++1z`) ou permissivas (`-fpermissive`) que quebram ou mascaram incompatibilidades em compiladores modernos.",
+      "category": "compiler_compatibility",
+      "owner_component": "core.compiler_compat",
+      "origin_label": "Compiladores",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "mechanical",
+      "applicable_extensions": [
+        ".vcproj",
+        ".vcxproj",
+        ".txt",
+        ".json"
+      ],
+      "detection_method": "structural",
+      "pattern": null,
+      "message": "Flag de compilação legada/permissiva detectada no build.",
+      "investigation_guidance": "Atualizar flags removidas (`/GX` -> `/EHsc`, remover `/Gm`/`/Wp64`, habilitar `/permissive-` no MSVC ou remover `-fpermissive` e atualizar `-std=c++17`/`c++20` no GCC/Clang).",
+      "false_positives": "Nenhum para flags comprovadamente removidas em toolchains modernos.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "Switches removidos (`/GX`, `/Gm`, `/Yd`, `/Wp64`) ou permissivos (`-fpermissive`, `/Zc:forScope-`, `/Zc:wchar_t-`) quebram em toolchains modernos ou escondem violações que impedem migração para C++20/23.",
+        "standard_ref": "MSVC Compiler Options Deprecation & GCC/Clang Strict Standards",
+        "before_example": "cl.exe /GX /Gm /Wp64 /Zc:wchar_t- main.cpp",
+        "after_example": "cl.exe /EHsc /permissive- /std:c++20 /W4 main.cpp"
+      }
+    },
+    {
+      "rule_id": "COMP-STRICT-CONFORMANCE-RISK",
+      "title": "Construção rejeitada por modo estrito de conformidade (/permissive- / GCC / Clang)",
+      "description": "Padrão não conforme com o padrão ISO (`void main(...)`, `#import` COM, `for` com escopo legado ou qualificadores MSVC `sealed`/`abstract`) que falha sob `/permissive-` (padrão no C++20 MSVC) e em GCC/Clang.",
+      "category": "compiler_compatibility",
+      "owner_component": "core.compiler_compat",
+      "origin_label": "Compiladores",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".c",
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx"
+      ],
+      "detection_method": "lexical",
+      "pattern": null,
+      "message": "Construção não conforme com ISO C/C++ rejeitada em compiladores modernos estritos.",
+      "investigation_guidance": "Corrigir assinatura para `int main(...)`, usar `final`/`override` padrão C++11+ no lugar de `sealed`, e revisar diretivas `#import` na migração.",
+      "false_positives": "Definições de funções membro chamadas `main` em classes (mitigado por regex conservadora).",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "Construções não-padrão como `void main()`, `class X sealed` e `#import` falham quando `/permissive-` está ativo (padrão no C++20/23 do MSVC) ou ao compilar em GCC/Clang.",
+        "standard_ref": "ISO/IEC 14882 §6.9.3.1 (main) & MSVC /permissive-",
+        "before_example": "void main() { ... }\nclass Impl sealed : public Base {};",
+        "after_example": "int main() { return 0; }\nclass Impl final : public Base {};"
+      }
+    }
+  ]
+}

@@ -101,6 +101,7 @@ class AuditRunOverview:
     path: str
     root_path: str = ""
     project_name: str = ""
+    project_slug: str = ""
     started_at_local: str = ""
     completed_at_local: str = ""
     date_label: str = ""
@@ -113,6 +114,8 @@ class AuditRunOverview:
     partial: bool = False
     has_pdf: bool = False
     migration_label: str = ""
+    analysis_profile_hash: str = ""
+    analysis_profile_label: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -231,7 +234,10 @@ class ProgressTimelinePointDTO:
     path: str
     timestamp_label: str
     project_name: str = ""
+    project_slug: str = ""
     root_path: str = ""
+    analysis_profile_hash: str = ""
+    analysis_profile_label: str = ""
     findings_total: int = 0
     critical: int = 0
     high: int = 0
@@ -250,12 +256,18 @@ class ProgressTimelinePointDTO:
 
 @dataclass
 class ProjectProgressSummaryDTO:
-    """Aggregated remediation progress across chronological runs in an output folder."""
+    """Aggregated remediation progress across chronological comparable runs of one project and profile."""
 
     output_dir: str
     runs_count: int = 0
     project_name: str = ""
+    project_slug: str = ""
     latest_root_path: str = ""
+    analysis_profile_hash: str = ""
+    analysis_profile_label: str = ""
+    excluded_other_profile_count: int = 0
+    excluded_other_project_count: int = 0
+    available_projects: list[str] = field(default_factory=list)
     baseline_id: str = ""
     latest_id: str = ""
     baseline_findings: int = 0
@@ -393,6 +405,11 @@ class ComparisonDeltaDTO:
     new_findings: list[dict[str, str]] = field(default_factory=list)
     resolved_findings: list[dict[str, str]] = field(default_factory=list)
     persisting_count: int = 0
+    same_project: bool = True
+    comparable: bool = True
+    baseline_profile_hash: str = ""
+    current_profile_hash: str = ""
+    parameter_differences: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

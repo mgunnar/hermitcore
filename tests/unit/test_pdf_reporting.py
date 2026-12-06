@@ -78,7 +78,7 @@ def test_full_synthetic_ecosystem_pdfs_all_views_modes_and_cli(
         ]
     )
     assert rc1 == EXIT_OK
-    run1 = next(out.glob("audit_*"))
+    run1 = next((out / synthetic_workspace.name).glob("analysis-*"))
     exec_pdf = run1 / "pdf" / "audit_report_executive.pdf"
     assert exec_pdf.is_file()
     exec_bytes = exec_pdf.read_bytes()
@@ -88,7 +88,7 @@ def test_full_synthetic_ecosystem_pdfs_all_views_modes_and_cli(
     # Run 2 to create >= 2 runs for historical evolution chart, then export full + individual PDFs via CLI
     rc2 = main(["scan", str(synthetic_workspace), "--output", str(out), "--quiet"])
     assert rc2 == EXIT_OK
-    run2 = sorted(p for p in out.glob("audit_*") if p != run1)[0]
+    run2 = sorted(p for p in (out / synthetic_workspace.name).glob("analysis-*") if p != run1)[0]
 
     rc_exp = main(["export-pdf", str(run2), "--mode", "all", "--view", "full"])
     assert rc_exp == EXIT_OK

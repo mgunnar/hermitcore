@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import json
 import re
-from importlib import resources
 from pathlib import Path
 from typing import Any
 
 from hermitcore.analyzers.effort import estimate_rule_effort
 from hermitcore.core.consolidator import AuditConsolidator
 from hermitcore.core.contracts import AnalysisContext
+from hermitcore.knowledge import load_knowledge
 from hermitcore.languages.ada.lexer import (
     extract_ada_unit_name,
     extract_ada_with_clauses,
@@ -23,7 +22,7 @@ from hermitcore.languages.common.standards import (
 )
 from hermitcore.models.audit import ComponentSection, DiscoveredFile
 from hermitcore.models.finding import EvidenceItem, Finding
-from hermitcore.rules import RuleDefinition
+from hermitcore.rules import RuleDefinition, get_rules_for_owner
 from hermitcore.util.encoding import read_text_safely
 
 ADA_ANALYTICAL_LIMITATION = (
@@ -33,152 +32,12 @@ ADA_ANALYTICAL_LIMITATION = (
 
 _ADA_EXTS = (".ads", ".adb", ".ada")
 
-ADA_RULES: tuple[RuleDefinition, ...] = (
-    # --- Same-language Ada upgrade rules (Ada 83/95/2005/2012 -> newer Ada) ---
-    RuleDefinition(
-        rule_id="ADA-RESERVED-WORD-COLLISION",
-        title="Identifier Colliding with Reserved Word Introduced in Target Ada Standard",
-        description="Identifier name matches a reserved word added in Ada 95, Ada 2005, or Ada 2012 (e.g. protected, tagged, interface, overriding, some).",
-        category="ada_upgrade",
-        default_severity="High",
-        default_confidence="Medium",
-        applicable_extensions=_ADA_EXTS,
-        detection_method="lexical_ada",
-        pattern=None,
-        message="Identifier collides with a reserved word introduced in the target Ada standard.",
-        investigation_guidance="Rename the conflicting identifier before switching GNAT compiler flag to the target Ada standard.",
-        false_positives="Code already written in the newer Ada standard where the keyword is used legitimately.",
-        validation_status="validated",
-    ),
-    RuleDefinition(
-        rule_id="ADA-OBSOLESCENT-FEATURES",
-        title="Obsolescent Ada Annex J Feature (pragma Interface / Ascii / Legacy Clause)",
-        description="Code uses Annex J obsolescent Ada features such as `pragma Interface` or package `Ascii` (replaced by `Ada.Characters.Latin_1` and `pragma Import`/aspect `Import`).",
-        category="ada_upgrade",
-        default_severity="Medium",
-        default_confidence="High",
-        applicable_extensions=_ADA_EXTS,
-        detection_method="lexical_ada",
-        pattern=r"\bpragma\s+Interface\b|\bAscii\s*\.",
-        message="Obsolescent Ada Annex J construct detected.",
-        investigation_guidance="Replace `Ascii.*` with `Ada.Characters.Latin_1.*` and `pragma Interface` with `pragma Import` or Ada 2012+ `with Import => True, Convention => ...`.",
-        false_positives="User-defined package explicitly named Ascii.",
-        validation_status="validated",
-    ),
-    RuleDefinition(
-        rule_id="ADA-UNCHECKED-LOWLEVEL",
-        title="Unchecked Low-Level Ada Construct (Unchecked_Conversion / Unchecked_Deallocation / Address)",
-        description="Code uses `Unchecked_Conversion`, `Unchecked_Deallocation`, `'Unchecked_Access`, or `System.Address_To_Access_Conversions`, bypassing Ada type/memory safety.",
-        category="ada_upgrade",
-        default_severity="High",
-        default_confidence="High",
-        applicable_extensions=_ADA_EXTS,
-        detection_method="lexical_ada",
-        pattern=r"\b(?:Ada\.)?Unchecked_(?:Conversion|Deallocation)\b|'Unchecked_Access\b|\bAddress_To_Access_Conversions\b",
-        message="Unchecked low-level Ada type/memory conversion detected.",
-        investigation_guidance="Audit alignment, size, lifetime, and aliasing assumptions during Ada upgrade or when mapping to C++ (`std::bit_cast` / `std::unique_ptr`).",
-        false_positives="Vetted hardware driver or FFI marshaling layers.",
-        validation_status="validated",
-    ),
-    RuleDefinition(
-        rule_id="ADA-LEGACY-PRAGMA-ASPECT",
-        title="Legacy Ada Pragma Candidate for Ada 2012/2022 Aspect Syntax",
-        description="Legacy representation/concurrency pragmas (`pragma Priority`, `pragma Volatile`, `pragma Atomic`, `pragma Pack`, `pragma Inline`) can be modernized to Ada 2012/2022 aspect clauses (`with ... => ...`).",
-        category="ada_upgrade",
-        default_severity="Low",
-        default_confidence="High",
-        applicable_extensions=_ADA_EXTS,
-        detection_method="lexical_ada",
-        pattern=r"\bpragma\s+(?:Priority|Interrupt_Priority|Volatile|Atomic|Pack|Inline|Import|Export)\s*\(",
-        message="Legacy Ada pragma detected (candidate for Ada 2012/2022 aspect syntax).",
-        investigation_guidance="Optionally migrate to aspect specification syntax (`with Volatile, Atomic`) when targeting Ada 2012/2022.",
-        false_positives="Pragmas intentionally retained for dual Ada 95 / Ada 2012 compilation.",
-        validation_status="validated",
-    ),
-    # --- Cross-language Ada -> C++ migration rules ---
-    RuleDefinition(
-        rule_id="ADA-CPP-TASKING-RENDEZVOUS",
-        title="Ada Tasking / Rendezvous / Protected Object Without Direct C++ Equivalent",
-        description="Unit uses Ada built-in concurrency (`task`, `entry`, `accept`, `select`, `protected`, `requeue`), which has no 1:1 equivalent in the C++ Standard Library.",
-        category="ada_to_cpp",
-        default_severity="High",
-        default_confidence="High",
-        applicable_extensions=_ADA_EXTS,
-        detection_method="lexical_ada",
-        pattern=r"\b(?:task\s+(?:type|body)|protected\s+(?:type|body)|accept\s+[A-Za-z_]\w*|requeue\s+[A-Za-z_]\w*)\b|^[ \t]*(?:task|protected|entry|select)\b",
-        message="Ada tasking/rendezvous/protected concurrency construct detected (Tier 3 for Ada -> C++).",
-        investigation_guidance="Design an explicit C++ concurrency architecture (`std::jthread`, `std::mutex`, `std::condition_variable`, or message queue/actor pattern) preserving scheduling and entry guard semantics.",
-        false_positives="Identifier named `entry` or `select` in rare non-tasking contexts.",
-        validation_status="validated",
-    ),
-    RuleDefinition(
-        rule_id="ADA-CPP-REPRESENTATION-CLAUSE",
-        title="Ada Bit-Level Representation Clause or Hardware Address Overlay",
-        description="Unit defines exact memory/bit layout (`for T use record ... at ... range ...` or `for X'Address use`), which cannot be blindly translated to C++ structs due to padding/endianness/UB.",
-        category="ada_to_cpp",
-        default_severity="High",
-        default_confidence="High",
-        applicable_extensions=_ADA_EXTS,
-        detection_method="lexical_ada",
-        pattern=r"\bfor\s+[A-Za-z_][A-Za-z0-9_.]*\s+use\s+record\b|\bfor\s+[A-Za-z_][A-Za-z0-9_.]*'Address\s+use\b|\bwith\s+Address\s*=>",
-        message="Ada hardware/bit-level representation clause detected (Tier 3 for Ada -> C++).",
-        investigation_guidance="Translate to explicit byte/bit serialization/deserialization helpers with endianness handling and `std::bit_cast`, never raw `#pragma pack` pointer casts.",
-        false_positives="None for explicit `for ... use record` / `'Address` clauses.",
-        validation_status="validated",
-    ),
-    RuleDefinition(
-        rule_id="ADA-CPP-CONSTRAINED-FIXED-TYPES",
-        title="Ada Constrained Range, Modular, or Fixed-Point Types (Runtime Bounds Semantics)",
-        description="Unit defines constrained scalar ranges (`range A .. B`), modular wrap-around types (`mod N`), or fixed-point types (`delta D`), which carry implicit semantics absent in built-in C++ scalars.",
-        category="ada_to_cpp",
-        default_severity="Medium",
-        default_confidence="High",
-        applicable_extensions=_ADA_EXTS,
-        detection_method="lexical_ada",
-        pattern=r"\b(?:sub)?type\s+[A-Za-z_]\w*\s+is\s+(?:new\s+[A-Za-z_][A-Za-z0-9_.]*\s+)?(?:range\s+[^;]+\.\.|mod\s+[^;]+|delta\s+[^;]+)",
-        message="Ada constrained range, modular, or fixed-point type definition detected (Tier 2 for Ada -> C++).",
-        investigation_guidance="Introduce strong-type C++ wrappers enforcing explicit bounds checks (throwing/handling out-of-range) or vetted fixed-point classes instead of raw `int`/`double`.",
-        false_positives="Simple loop ranges are not matched; only explicit `type`/`subtype` declarations.",
-        validation_status="validated",
-    ),
-    RuleDefinition(
-        rule_id="ADA-CPP-VARIANT-RECORD",
-        title="Ada Discriminated Variant Record (Candidate for C++17 std::variant)",
-        description="Unit declares a discriminated record with `case <discriminant> is when ...` variant parts.",
-        category="ada_to_cpp",
-        default_severity="Medium",
-        default_confidence="Medium",
-        applicable_extensions=_ADA_EXTS,
-        detection_method="lexical_ada",
-        pattern=r"\brecord\b[\s\S]{0,600}?\bcase\s+[A-Za-z_]\w*\s+is\s+when\b",
-        message="Ada discriminated variant record detected (Tier 2 for Ada -> C++).",
-        investigation_guidance="Map to C++17 `std::variant<...>` with `std::visit` and verify whether discriminants are mutable at runtime.",
-        false_positives="Records with very large bodies or nested blocks outside variant definitions.",
-        validation_status="validated",
-    ),
-    RuleDefinition(
-        rule_id="ADA-CPP-GENERICS-SEPARATE",
-        title="Ada Generic Unit or Separate Subunit Structure",
-        description="Unit uses `generic` parameterization or `separate (...)` subunits, requiring translation to C++ templates/concepts and namespace/module boundaries.",
-        category="ada_to_cpp",
-        default_severity="Low",
-        default_confidence="High",
-        applicable_extensions=_ADA_EXTS,
-        detection_method="lexical_ada",
-        pattern=r"^[ \t]*generic\b|^[ \t]*separate[ \t]*\([^)]+\)",
-        message="Ada generic unit or `separate` subunit detected (Tier 1/2 for Ada -> C++).",
-        investigation_guidance="Translate Ada generics to C++20 templates constrained with `concept`/`requires`, and consolidate `separate` subunits into cohesive `.hpp`/`.cpp` translation units.",
-        false_positives="None.",
-        validation_status="validated",
-    ),
-)
+ADA_RULES: tuple[RuleDefinition, ...] = get_rules_for_owner("language.ada")
 
 
 def load_ada_knowledge() -> dict[str, Any]:
-    """Load offline Ada standard timeline and Ada->C++ construct mapping knowledge."""
-    pkg = resources.files("hermitcore.languages.ada")
-    raw = json.loads((pkg / "knowledge.json").read_text(encoding="utf-8"))
-    return raw if isinstance(raw, dict) else {}
+    """Load centralized offline Ada standard timeline and Ada->C++ construct mapping knowledge."""
+    return load_knowledge("ada_standards")
 
 
 class AdaLanguageModule:

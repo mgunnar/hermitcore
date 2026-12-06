@@ -62,8 +62,9 @@ class TestReportingAndValidator:
         assert "<AUDIT_ROOT>/f1.cpp:1" in fmt_str
         assert "+2 ocorrência(s)" in fmt_str
 
-        audit_id, run_dir = create_unique_run_dir(out, [root])
-        assert audit_id.startswith("audit_")
+        audit_id, run_dir = create_unique_run_dir(out, [root], project_slug="ws")
+        assert audit_id.startswith("analysis-")
+        assert run_dir.parent == out / "ws"
         cfg = AuditConfig()
         cat = load_catalog(cfg)
         res = AuditResult(

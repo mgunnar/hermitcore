@@ -2,19 +2,18 @@
 
 from __future__ import annotations
 
-import json
 import re
-from importlib import resources
 from pathlib import Path
 from typing import Any
 
 from hermitcore.analyzers.effort import estimate_rule_effort
 from hermitcore.core.consolidator import AuditConsolidator
 from hermitcore.core.contracts import AnalysisContext
+from hermitcore.knowledge import load_knowledge
 from hermitcore.languages.common.lexer import LexicalScanArtifacts
 from hermitcore.models.audit import ComponentSection
 from hermitcore.models.finding import EvidenceItem, Finding
-from hermitcore.rules import RuleDefinition
+from hermitcore.rules import RuleDefinition, get_rules_for_owner
 from hermitcore.util.encoding import read_text_safely
 
 VALID_QT_STRATEGIES = ("remove_framework", "upgrade", "audit_only")
@@ -43,169 +42,12 @@ _QT_INCLUDE_RE = re.compile(
 _QT_HEADER_EXTS = frozenset({".h", ".hh", ".hpp", ".hxx", ".inl", ".ipp"})
 _QT_ARTIFACT_EXTS = frozenset({".pro", ".pri", ".ui", ".qrc", ".qml"})
 
-QT_RULES: tuple[RuleDefinition, ...] = (
-    RuleDefinition(
-        rule_id="QT-STD-REPLACEABLE",
-        title="Qt Core Utility/Container/Concurrency APIs Replaceable by C++ Standard Library",
-        description=(
-            "Project uses Qt utility types (QString, QVector/QList/QMap/QHash, QFile/QDir, "
-            "QThread/QMutex, QSharedPointer, QRegularExpression, QDateTime, QVariant) that have "
-            "direct C++11/17/20 Standard Library equivalents."
-        ),
-        category="third_party_qt",
-        default_severity="Medium",
-        default_confidence="High",
-        applicable_extensions=(".cpp", ".cc", ".cxx", ".h", ".hpp", ".hxx"),
-        detection_method="plugin",
-        pattern=None,
-        message="Qt APIs replaceable by C++ Standard Library detected.",
-        investigation_guidance=(
-            "Migrate leaf projects (Tier 1) first using the Qt -> std:: replacement map, verifying "
-            "UTF-8/UTF-16 string boundaries and copy-on-write vs move semantics."
-        ),
-        false_positives="Code inside a Qt-only UI adapter layer where QString avoids repeated conversions.",
-        validation_status="validated",
-    ),
-    RuleDefinition(
-        rule_id="QT-HEADER-LEAKAGE",
-        title="Qt Types or Headers Exposed in Project Header Files (Coupling Leakage)",
-        description=(
-            "Header files (.h/.hpp) directly include Qt headers or expose Qt types, propagating "
-            "Qt build and ABI dependencies to every downstream consumer project."
-        ),
-        category="third_party_qt",
-        default_severity="High",
-        default_confidence="High",
-        applicable_extensions=(".h", ".hh", ".hpp", ".hxx"),
-        detection_method="plugin",
-        pattern=None,
-        message="Qt dependency leaks through header file(s) into downstream consumers.",
-        investigation_guidance=(
-            "Replace Qt types in public headers with standard C++ types (std::string, std::vector, "
-            "std::filesystem::path) or hide Qt behind PIMPL/interfaces before removing Qt from consumers."
-        ),
-        false_positives="Private internal UI headers (.h) never included outside the GUI module.",
-        validation_status="validated",
-    ),
-    RuleDefinition(
-        rule_id="QT-MOC-COUPLING",
-        title="Qt Meta-Object System (Q_OBJECT / Signals & Slots) Coupling",
-        description=(
-            "Project relies on Qt Meta-Object Compiler (moc) macros (Q_OBJECT, Q_GADGET, Q_PROPERTY, "
-            "signals/slots), which cannot be replaced directly by the C++ Standard Library."
-        ),
-        category="third_party_qt",
-        default_severity="High",
-        default_confidence="High",
-        applicable_extensions=(".cpp", ".cc", ".cxx", ".h", ".hpp", ".hxx"),
-        detection_method="plugin",
-        pattern=None,
-        message="Qt Meta-Object System (MOC) coupling detected.",
-        investigation_guidance=(
-            "Decouple non-UI classes from QObject by replacing signals/slots with callbacks "
-            "(std::function), a lightweight observer/signal library, or explicit interfaces, then remove moc build steps."
-        ),
-        false_positives="None when Q_OBJECT/Q_GADGET is actively compiled with moc.",
-        validation_status="validated",
-    ),
-    RuleDefinition(
-        rule_id="QT-UI-NO-STD-EQUIVALENT",
-        title="Qt UI / QML / Resources / Network / SQL Without C++ Standard Library Equivalent",
-        description=(
-            "Project depends on Qt subsystems without C++ Standard Library equivalents "
-            "(QtWidgets, QtGui, QtQuick/QML, .ui, .qrc, QtNetwork, QtSql, QtXml, QtWebEngine/WebKit)."
-        ),
-        category="third_party_qt",
-        default_severity="High",
-        default_confidence="High",
-        applicable_extensions=(".cpp", ".h", ".hpp", ".ui", ".qrc", ".qml", ".pro"),
-        detection_method="plugin",
-        pattern=None,
-        message="Non-standard-replaceable Qt UI/subsystem dependency detected.",
-        investigation_guidance=(
-            "Separate domain logic from UI/IO behind pure C++ interfaces first; then evaluate targeted "
-            "replacements per subsystem (e.g., native/ImGui/wxWidgets for UI, Asio/libcurl for HTTP, SQLite/ODBC for SQL)."
-        ),
-        false_positives="Test or prototype UI projects that are out of removal scope.",
-        validation_status="validated",
-    ),
-    RuleDefinition(
-        rule_id="QT-LEGACY-STRING-CONNECT",
-        title="String-Based Qt SIGNAL() / SLOT() Macro Connection",
-        description=(
-            "Legacy SIGNAL(...)/SLOT(...) macro syntax resolves method signatures dynamically at runtime "
-            "instead of compile time, hindering safe refactoring and static verification."
-        ),
-        category="third_party_qt",
-        default_severity="Medium",
-        default_confidence="High",
-        applicable_extensions=(".cpp", ".cc", ".cxx", ".h", ".hpp"),
-        detection_method="plugin",
-        pattern=None,
-        message="Legacy string-based SIGNAL()/SLOT() connection detected.",
-        investigation_guidance=(
-            "Convert to compile-time checked function-pointer connect() or lambdas/std::function callbacks "
-            "before decoupling or upgrading Qt."
-        ),
-        false_positives="Dynamic QML/meta-object connections where signature is only known at runtime.",
-        validation_status="validated",
-    ),
-    RuleDefinition(
-        rule_id="QT-UPGRADE-BREAKING-API",
-        title="Qt API or Module Removed/Deprecated Across Major Versions (Qt 4/5 -> Qt 6)",
-        description=(
-            "Code uses Qt APIs or modules removed or moved to Qt5Compat in Qt 6 "
-            "(e.g., QRegExp, QTextCodec, QDesktopWidget, QLinkedList, QStringRef, QMatrix, QtWebKit, QtScript)."
-        ),
-        category="third_party_qt",
-        default_severity="High",
-        default_confidence="High",
-        applicable_extensions=(".cpp", ".cc", ".cxx", ".h", ".hpp"),
-        detection_method="plugin",
-        pattern=None,
-        message="Qt major-version breaking/deprecated API detected.",
-        investigation_guidance="Migrate each legacy API to its Qt 6 or C++ Standard Library replacement before upgrading.",
-        false_positives="Inactive #if QT_VERSION < QT_VERSION_CHECK(...) compatibility branches.",
-        validation_status="validated",
-    ),
-    RuleDefinition(
-        rule_id="DEP-QT-MULTI-VERSION",
-        title="Multiple Qt Major Versions Coexisting in Audited Workspace",
-        description="Distinct Qt major versions (e.g. Qt 4, Qt 5, Qt 6) were detected across headers, build files, or linked libraries.",
-        category="third_party_qt",
-        default_severity="High",
-        default_confidence="High",
-        applicable_extensions=(".h", ".vcproj", ".vcxproj", ".pro", ".txt"),
-        detection_method="plugin",
-        pattern=None,
-        message="Multiple Qt major versions detected in the same workspace.",
-        investigation_guidance="Audit which projects depend on each Qt major version and avoid linking incompatible Qt ABIs in one binary.",
-        false_positives="Archived third_party Qt folders not referenced by active builds.",
-        validation_status="validated",
-    ),
-    RuleDefinition(
-        rule_id="QT-DEBUG-RELEASE-LIB-MISMATCH",
-        title="Qt Debug/Release Library Linkage Mismatch",
-        description="Build configuration links a Qt Debug library (*d.lib) in Release or a Release library in Debug.",
-        category="third_party_qt",
-        default_severity="High",
-        default_confidence="High",
-        applicable_extensions=(".vcproj", ".vcxproj"),
-        detection_method="plugin",
-        pattern=None,
-        message="Qt library Debug/Release suffix mismatches build configuration.",
-        investigation_guidance="Align Qt *d.lib libraries strictly with Debug configurations and non-d libraries with Release to avoid heap/CRT crashes.",
-        false_positives="Custom configuration names that do not indicate Debug/Release semantics.",
-        validation_status="validated",
-    ),
-)
+QT_RULES: tuple[RuleDefinition, ...] = get_rules_for_owner("plugin.qt")
 
 
 def load_qt_knowledge() -> dict[str, Any]:
-    """Load offline Qt module, std:: migration, and breaking-API knowledge bundled with this plugin."""
-    pkg = resources.files("hermitcore.plugins.qt")
-    raw = json.loads((pkg / "knowledge.json").read_text(encoding="utf-8"))
-    return raw if isinstance(raw, dict) else {}
+    """Load centralized offline Qt module, std:: migration, and breaking-API knowledge."""
+    return load_knowledge("qt")
 
 
 def _decode_qt_hex_version(hex_str: str) -> str:

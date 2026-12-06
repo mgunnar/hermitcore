@@ -15,7 +15,13 @@ from pathlib import Path
 from typing import Any
 
 from hermitcore.analyzers.effort import format_hours_friendly, parse_range_to_hours
-from hermitcore.history import derive_project_name, format_audit_timestamp, list_audit_runs
+from hermitcore.history import (
+    derive_project_name,
+    diff_scan_parameters,
+    filter_comparable_runs,
+    format_audit_timestamp,
+    list_audit_runs,
+)
 from hermitcore.models.finding import VALID_SEVERITIES
 from hermitcore.reporting.stack_summary import summarize_detected_stack
 from hermitcore.rules.explanations import get_rule_explanation
@@ -332,25 +338,46 @@ def _collect_html_payload(audit_dir: Path) -> dict[str, Any]:
             except OSError:
                 pass
 
-    # Collect chronological execution history from parent output directory (for Overview trend chart)
+    # Collect chronological execution history strictly for THIS project & SAME analysis profile
     current_aid = str(meta.get("audit_id", audit_dir.name))
-    current_proj_name = derive_project_name(root_raw, inv)
+    anon = bool(meta.get("anonymize_paths", False))
+    current_proj_slug = str(meta.get("project_slug", ""))
+    current_proj_name = (
+        "<ROOT>"
+        if anon
+        else (str(meta.get("project_name", "")).strip() or derive_project_name(root_raw, inv))
+    )
+    current_profile_hash = str(meta.get("analysis_profile_hash", ""))
+    current_profile_label = str(meta.get("analysis_profile_label", ""))
+    current_config_hash = str(meta.get("config_hash", ""))
+    current_scan_params = dict(meta.get("scan_parameters", {}) or {}) if isinstance(meta.get("scan_parameters"), dict) else {}
     current_date_lbl = format_audit_timestamp(
         str(meta.get("completed_at_local", meta.get("started_at_local", ""))),
         fallback=current_aid,
     )
     history_out: list[dict[str, Any]] = []
+    other_profile_out: list[dict[str, Any]] = []
     if audit_dir.parent.is_dir():
-        past_runs = list(reversed(list_audit_runs(audit_dir.parent)))  # oldest -> newest
+        past_runs_all = list(reversed(list_audit_runs(audit_dir.parent)))  # oldest -> newest
+        past_comp, past_other = filter_comparable_runs(
+            past_runs_all,
+            project_slug=current_proj_slug,
+            project_name=current_proj_name,
+            root_path=root_raw,
+            profile_hash=current_profile_hash,
+            fallback_config_hash=current_config_hash,
+        )
         seen_ids: set[str] = set()
-        for r in past_runs:
+        for r in past_comp:
             seen_ids.add(r.audit_id)
             history_out.append(
                 {
                     "audit_id": r.audit_id,
-                    "project_name": r.project_name or current_proj_name,
-                    "root_path": r.root_path,
+                    "project_name": "<ROOT>" if anon else (r.project_name or current_proj_name),
+                    "root_path": "<ROOT>" if anon else r.root_path,
                     "date_label": r.date_label,
+                    "analysis_profile_hash": r.analysis_profile_hash or current_profile_hash,
+                    "analysis_profile_label": r.analysis_profile_label or current_profile_label,
                     "findings_total": r.findings_total,
                     "critical": r.by_severity.get("Critical", 0),
                     "high": r.by_severity.get("High", 0),
@@ -366,8 +393,10 @@ def _collect_html_payload(audit_dir: Path) -> dict[str, Any]:
                 {
                     "audit_id": current_aid,
                     "project_name": current_proj_name,
-                    "root_path": root_raw,
+                    "root_path": "<ROOT>" if anon else root_raw,
                     "date_label": current_date_lbl,
+                    "analysis_profile_hash": current_profile_hash,
+                    "analysis_profile_label": current_profile_label,
                     "findings_total": len(issues_out),
                     "critical": sev_counts.get("Critical", 0),
                     "high": sev_counts.get("High", 0),
@@ -380,7 +409,18 @@ def _collect_html_payload(audit_dir: Path) -> dict[str, Any]:
                     "is_current": True,
                 }
             )
-    # Compute delta & trend status for each chronological point
+        for r in reversed(past_other):
+            other_profile_out.append(
+                {
+                    "audit_id": r.audit_id,
+                    "date_label": r.date_label,
+                    "analysis_profile_hash": r.analysis_profile_hash or r.config_hash,
+                    "analysis_profile_label": r.analysis_profile_label or r.migration_label or "Perfil distinto",
+                    "findings_total": r.findings_total,
+                    "differences": diff_scan_parameters(r.scan_parameters, current_scan_params),
+                }
+            )
+    # Compute delta & trend status for each chronological point (strictly comparable series)
     for idx_h, pt in enumerate(history_out):
         if idx_h == 0:
             pt["delta_vs_previous"] = 0
@@ -395,10 +435,14 @@ def _collect_html_payload(audit_dir: Path) -> dict[str, Any]:
         "meta": {
             "audit_id": current_aid,
             "project_name": current_proj_name,
+            "project_slug": current_proj_slug,
             "date_label": current_date_lbl,
+            "analysis_profile_hash": current_profile_hash,
+            "analysis_profile_label": current_profile_label,
+            "scan_parameters": current_scan_params,
             "tool_name": str(meta.get("tool_name", "hermitcore")),
             "tool_version": str(meta.get("tool_version", "0.1.0")),
-            "root_path": root_raw,
+            "root_path": "<ROOT>" if anon else root_raw,
             "completed_at": str(meta.get("completed_at_local", meta.get("started_at_local", ""))),
             "duration_seconds": float(meta.get("duration_seconds", 0.0) or 0.0),
             "partial_audit": bool(cov.get("partial_audit", False)),
@@ -416,6 +460,7 @@ def _collect_html_payload(audit_dir: Path) -> dict[str, Any]:
             "total_hours_friendly": format_hours_friendly(total_h_min, total_h_max) if total_h_max > 0 else "0h",
         },
         "history": history_out,
+        "other_profile_runs": other_profile_out,
         "issues": issues_out,
         "files": files_out,
         "tasks": tasks_out,
@@ -988,6 +1033,21 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         </tr>`;
     }).join("");
 
+    const otherRuns = DATA.other_profile_runs || [];
+    const profileLine = M.analysis_profile_label
+      ? `<div style="font-size:11px;color:#93c5fd;margin-top:4px;"><strong>Perfil de an&aacute;lise:</strong> ${esc(M.analysis_profile_label)} <code>(${esc(M.analysis_profile_hash || "")})</code></div>`
+      : "";
+    const otherProfileNotice = otherRuns.length
+      ? `<div style="margin-top:10px;padding:10px 12px;border-radius:8px;background:#78350f33;border:1px solid #b45309;font-size:12px;color:#fde68a;">
+           <strong>Comparabilidade preservada:</strong> ${otherRuns.length} execu&ccedil;&atilde;o(&otilde;es) anterior(es) deste projeto usaram par&acirc;metros diferentes (ex.: ISO/MISRA, plugins ou padr&atilde;o alvo) e foram separadas deste gr&aacute;fico para evitar falsas varia&ccedil;&otilde;es (registradas em <code>project_history.json</code>).
+           <details style="margin-top:6px;"><summary style="cursor:pointer;color:#fcd34d;">Ver execu&ccedil;&otilde;es com outros par&acirc;metros</summary>
+             <ul style="margin:6px 0 0 18px;padding:0;">
+               ${otherRuns.slice(0, 8).map(o => `<li><code>${esc(o.date_label)}</code> &mdash; <strong>${o.findings_total}</strong> issues &mdash; ${esc(o.analysis_profile_label)}${(o.differences && o.differences.length) ? ` <span style="color:#fbbf24;">(${esc(o.differences.join("; "))})</span>` : ""}</li>`).join("")}
+             </ul>
+           </details>
+         </div>`
+      : "";
+
     ovEl.innerHTML = `
       <div class="card" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
         <div>
@@ -997,6 +1057,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
             <strong>Caminho:</strong> ${esc(M.root_path)} &nbsp;&bull;&nbsp;
             <strong>Esfor&ccedil;o estimado:</strong> ${esc(M.total_hours_friendly || fmtHours(M.total_hours_min, M.total_hours_max))}
           </div>
+          ${profileLine}
         </div>
         <div>${trendBadge}</div>
       </div>
@@ -1006,15 +1067,16 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
       </div>
 
       <div class="card">
-        <h3>Evolu&ccedil;&atilde;o de Issues a Cada Execu&ccedil;&atilde;o (${hist.length} execu&ccedil;&atilde;o(&otilde;es) registrada(s))</h3>
+        <h3>Evolu&ccedil;&atilde;o de Issues &mdash; ${esc(M.project_name || "Projeto")} (${hist.length} execu&ccedil;&atilde;o(&otilde;es) compar&aacute;vel(is))</h3>
         <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">
-          Acompanhe se a quantidade de apontamentos <strong>Critical / High / Medium / Low</strong> melhorou ou piorou a cada nova an&aacute;lise do projeto.
+          S&eacute;rie isolada apenas para este projeto e com a <strong>mesma configura&ccedil;&atilde;o de an&aacute;lise</strong>, garantindo que a curva reflita mudan&ccedil;as reais no c&oacute;digo-fonte.
         </div>
         ${svgHtml}
+        ${otherProfileNotice}
       </div>
 
       <div class="card">
-        <h3>Hist&oacute;rico Detalhado de Execu&ccedil;&otilde;es</h3>
+        <h3>Hist&oacute;rico Detalhado de Execu&ccedil;&otilde;es Compar&aacute;veis</h3>
         <table>
           <thead>
             <tr>

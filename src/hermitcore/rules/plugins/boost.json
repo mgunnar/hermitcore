@@ -1,0 +1,181 @@
+{
+  "schema_version": "2.0",
+  "domain": "boost",
+  "owner_component": "plugin.boost",
+  "description": "Boost C++ Libraries Migration Rules",
+  "rules": [
+    {
+      "rule_id": "DEP-BOOST-SIGNALS",
+      "title": "Boost.Signals (v1) Removed in Modern Boost Releases",
+      "description": "Original Boost.Signals was removed in Boost 1.69 and must migrate to Boost.Signals2.",
+      "category": "third_party_boost",
+      "owner_component": "plugin.boost",
+      "origin_label": "Plugin Boost",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "architectural",
+      "applicable_extensions": [
+        ".cpp",
+        ".h",
+        ".hpp"
+      ],
+      "detection_method": "plugin",
+      "pattern": null,
+      "message": "Boost.Signals v1 usage detected.",
+      "investigation_guidance": "Migrate from Boost.Signals v1 to header-only Boost.Signals2.",
+      "false_positives": "Conditional legacy branches no longer compiled.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "Boost.Signals (v1) foi depreciado e completamente REMOVIDO no Boost 1.69, impedindo atualização para versões modernas do Boost.",
+        "standard_ref": "Boost 1.69 Release Notes (Boost.Signals Removal)",
+        "before_example": "#include <boost/signals.hpp>\nboost::signal<void(int)> sig;",
+        "after_example": "#include <boost/signals2.hpp>\nboost::signals2::signal<void(int)> sig;"
+      }
+    },
+    {
+      "rule_id": "DEP-BOOST-FILESYSTEM",
+      "title": "Boost.Filesystem v2 Breaking API Changes",
+      "description": "Boost 1.42 defaulted to Filesystem v2 (removed in Boost 1.50+); requires API adaptation.",
+      "category": "third_party_boost",
+      "owner_component": "plugin.boost",
+      "origin_label": "Plugin Boost",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "architectural",
+      "applicable_extensions": [
+        ".cpp",
+        ".h",
+        ".hpp"
+      ],
+      "detection_method": "plugin",
+      "pattern": null,
+      "message": "Boost.Filesystem usage detected.",
+      "investigation_guidance": "Audit v2 APIs (leaf/branch_path/complete/native_file_string) before upgrading Boost or adopting std::filesystem.",
+      "false_positives": "Code already using Boost.Filesystem v3 APIs.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "Boost 1.42 usava Boost.Filesystem v2 (removida no Boost 1.50+), com APIs incompatíveis (`leaf()`, `branch_path()`, `complete()`) frente ao Boost moderno e `std::filesystem`.",
+        "standard_ref": "Boost.Filesystem v2 -> v3/v4 | C++17 std::filesystem",
+        "before_example": "std::string name = p.leaf();\nauto dir = p.branch_path();",
+        "after_example": "auto name = p.filename();\nauto dir = p.parent_path(); // Boost.Filesystem v3+ ou std::filesystem"
+      }
+    },
+    {
+      "rule_id": "DEP-BOOST-ASIO",
+      "title": "Boost.Asio Legacy API Compatibility Risk",
+      "description": "Boost.Asio underwent major API changes between Boost 1.42 and modern releases (io_service -> io_context).",
+      "category": "third_party_boost",
+      "owner_component": "plugin.boost",
+      "origin_label": "Plugin Boost",
+      "default_severity": "Medium",
+      "default_confidence": "High",
+      "effort_profile": "architectural",
+      "applicable_extensions": [
+        ".cpp",
+        ".h",
+        ".hpp"
+      ],
+      "detection_method": "plugin",
+      "pattern": null,
+      "message": "Boost.Asio usage detected.",
+      "investigation_guidance": "Plan API adaptation when upgrading Boost and verify _WIN32_WINNT definitions.",
+      "false_positives": "Conditional legacy branches no longer compiled.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "Boost.Asio sofreu mudanças estruturais desde 1.42 (`io_service` → `io_context`, `post`, `strand`, `resolver`) que quebram compilação ao atualizar Boost.",
+        "standard_ref": "Boost.Asio Networking TS Migration",
+        "before_example": "boost::asio::io_service io;\nio.post(handler);",
+        "after_example": "boost::asio::io_context io;\nboost::asio::post(io, handler);"
+      }
+    },
+    {
+      "rule_id": "DEP-BOOST-SERIALIZATION",
+      "title": "Boost.Serialization Archive Compatibility Risk",
+      "description": "Persisted Boost.Serialization binary/text/XML archives require backward-compatibility validation across Boost and x64 upgrades.",
+      "category": "third_party_boost",
+      "owner_component": "plugin.boost",
+      "origin_label": "Plugin Boost",
+      "default_severity": "Medium",
+      "default_confidence": "High",
+      "effort_profile": "architectural",
+      "applicable_extensions": [
+        ".cpp",
+        ".h",
+        ".hpp"
+      ],
+      "detection_method": "plugin",
+      "pattern": null,
+      "message": "Boost.Serialization usage detected.",
+      "investigation_guidance": "Test reading existing persisted archives across target Boost version and 32/64-bit builds.",
+      "false_positives": "Transient in-memory serialization only.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "Atualizar Boost ou migrar de 32 para 64 bits pode quebrar compatibilidade de leitura de arquivos binários/XML persistidos via Boost.Serialization.",
+        "standard_ref": "Boost.Serialization Archive Compatibility",
+        "before_example": "boost::archive::binary_oarchive oa(ofs); oa << obj;",
+        "after_example": "Criar testes de compatibilidade de arquivos legados antes da atualização do Boost e da migração x64."
+      }
+    },
+    {
+      "rule_id": "DEP-BOOST-TOOLSET-LIB",
+      "title": "Explicit Boost Binary Library Coupled to Legacy Compiler Toolset Tag",
+      "description": "Project explicitly references Boost .lib filename coupled to a legacy MSVC toolset tag (e.g. vc80).",
+      "category": "third_party_boost",
+      "owner_component": "plugin.boost",
+      "origin_label": "Plugin Boost",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "architectural",
+      "applicable_extensions": [
+        ".vcproj",
+        ".vcxproj",
+        ".cpp",
+        ".h"
+      ],
+      "detection_method": "plugin",
+      "pattern": null,
+      "message": "Explicit Boost .lib reference coupled to legacy compiler toolset tag.",
+      "investigation_guidance": "Rebuild required Boost compiled libraries for the target toolset (Win32 and x64) and remove hardcoded legacy vc80 lib filenames.",
+      "false_positives": "None when migrating compiler toolset.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "Referências explícitas a bibliotecas Boost compiladas com tag de toolset antigo (ex.: `-vc80-`, `-vc90-`) falham ao linkar no VS2022 (`-vc143-`).",
+        "standard_ref": "Boost MSVC Autolink / Toolset Naming",
+        "before_example": "libboost_filesystem-vc80-mt-1_42.lib",
+        "after_example": "Recompilar Boost com toolset alvo (v143, Win32/x64) e remover nomes de .lib hardcoded."
+      }
+    },
+    {
+      "rule_id": "DEP-BOOST-MULTI-VERSION",
+      "title": "Multiple Boost Versions Coexisting in Audited Roots",
+      "description": "Distinct boost/version.hpp headers declare different BOOST_VERSION values in the audited roots.",
+      "category": "third_party_boost",
+      "owner_component": "plugin.boost",
+      "origin_label": "Plugin Boost",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "architectural",
+      "applicable_extensions": [
+        ".hpp"
+      ],
+      "detection_method": "plugin",
+      "pattern": null,
+      "message": "Multiple Boost versions detected across audited roots.",
+      "investigation_guidance": "Standardize all projects onto a single verified Boost distribution per migration phase.",
+      "false_positives": "Unused archived Boost folder not referenced in any include path.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "Múltiplas versões distintas do Boost convivendo no mesmo workspace causam violação de ODR, erros de linkagem e crashes silenciosos por layouts internos diferentes.",
+        "standard_ref": "Single Dependency Version / ODR Safety",
+        "before_example": "Projeto A inclui boost_1_42_0 e Projeto B inclui boost_1_78_0",
+        "after_example": "Padronizar uma única versão do Boost em todos os projetos da solução."
+      }
+    }
+  ]
+}

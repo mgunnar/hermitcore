@@ -217,6 +217,119 @@ class AuditConfig:
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
+    def analysis_parameters_snapshot(
+        self,
+        *,
+        active_languages: list[str] | None = None,
+        active_plugins: list[str] | None = None,
+        ruleset_version: str = "",
+    ) -> dict[str, Any]:
+        """Normalized snapshot of parameters that affect static findings (for apples-to-apples history comparison)."""
+        eff_langs = (
+            sorted({x.strip().lower() for x in active_languages if x.strip()})
+            if active_languages is not None
+            else sorted({x.strip().lower() for x in self.enabled_languages if x.strip()})
+        )
+        eff_plugs = (
+            sorted({x.strip().lower() for x in active_plugins if x.strip()})
+            if active_plugins is not None
+            else sorted({x.strip().lower() for x in self.enabled_plugins if x.strip()})
+        )
+        norm_overrides = {
+            rid: {
+                "enabled": bool(ov.enabled),
+                "severity_override": ov.severity_override or "",
+            }
+            for rid, ov in sorted(self.rule_overrides.items())
+        }
+        norm_custom = sorted(
+            (
+                {
+                    "rule_id": str(cr.get("rule_id", "")),
+                    "pattern": str(cr.get("pattern", "")),
+                    "severity": str(cr.get("severity", "Medium")),
+                    "category": str(cr.get("category", "")),
+                    "detection_method": str(cr.get("detection_method", "regex_code")),
+                    "applicable_extensions": sorted(
+                        str(e).strip().lower() for e in (cr.get("applicable_extensions") or [])
+                    ),
+                }
+                for cr in self.custom_rules
+                if isinstance(cr, dict) and cr.get("enabled", True)
+            ),
+            key=lambda x: x["rule_id"],
+        )
+        norm_plug_cfg = {
+            k.strip().lower(): dict(sorted(v.items()))
+            for k, v in sorted(self.plugin_config.items())
+            if isinstance(v, dict)
+        }
+        norm_lang_cfg = {
+            k.strip().lower(): dict(sorted(v.items()))
+            for k, v in sorted(self.language_config.items())
+            if isinstance(v, dict)
+        }
+        return {
+            "migration": self.migration.to_dict(),
+            "active_languages": eff_langs,
+            "disabled_languages": sorted({x.strip().lower() for x in self.disabled_languages if x.strip()}),
+            "active_plugins": eff_plugs,
+            "disabled_plugins": sorted({x.strip().lower() for x in self.disabled_plugins if x.strip()}),
+            "plugin_config": norm_plug_cfg,
+            "language_config": norm_lang_cfg,
+            "inspect_binaries": bool(self.inspect_binaries),
+            "excluded_dirs": sorted({x.strip() for x in self.excluded_dirs if x.strip()}),
+            "excluded_globs": sorted({x.strip() for x in self.excluded_globs if x.strip()}),
+            "include_roots_count": len(self.include_roots),
+            "rule_overrides": norm_overrides,
+            "custom_rules": norm_custom,
+            "ruleset_version": ruleset_version,
+        }
+
+    def analysis_profile_hash(
+        self,
+        *,
+        active_languages: list[str] | None = None,
+        active_plugins: list[str] | None = None,
+        ruleset_version: str = "",
+    ) -> str:
+        """Deterministic hash over finding-affecting parameters only (ignores PDF/anonymize formatting flags)."""
+        snap = self.analysis_parameters_snapshot(
+            active_languages=active_languages,
+            active_plugins=active_plugins,
+            ruleset_version=ruleset_version,
+        )
+        serialized = json.dumps(snap, sort_keys=True, ensure_ascii=True)
+        return sha256_text(serialized)[:16]
+
+    def describe_analysis_profile(
+        self,
+        *,
+        active_languages: list[str] | None = None,
+        active_plugins: list[str] | None = None,
+    ) -> str:
+        """Short, human-readable label summarizing the active analysis profile."""
+        parts = [self.migration.describe()]
+        if active_plugins is not None:
+            plug_tags: list[str] = []
+            for p in sorted(active_plugins):
+                short_p = p.split(".")[-1]
+                if short_p == "misra_iso":
+                    prof = str(self.plugin_config.get("misra_iso", {}).get("profile", "all"))
+                    plug_tags.append(f"misra_iso({prof})")
+                elif short_p == "qt":
+                    strat = str(self.plugin_config.get("qt", {}).get("strategy", "remove_framework"))
+                    plug_tags.append(f"qt({strat})")
+                else:
+                    plug_tags.append(short_p)
+            parts.append("plugins: " + (", ".join(plug_tags) if plug_tags else "nenhum"))
+        if self.rule_overrides:
+            parts.append(f"overrides: {len(self.rule_overrides)}")
+        active_custom = sum(1 for c in self.custom_rules if isinstance(c, dict) and c.get("enabled", True))
+        if active_custom:
+            parts.append(f"custom_rules: {active_custom}")
+        return " | ".join(parts)
+
     def config_hash(self) -> str:
         serialized = json.dumps(self.to_dict(), sort_keys=True, ensure_ascii=True)
         return sha256_text(serialized)[:16]

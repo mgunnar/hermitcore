@@ -3,7 +3,12 @@
 Todas as mudanças relevantes deste projeto seguem [Semantic Versioning](https://semver.org/) com tags anotadas no Git (`vX.Y.Z`) sobre a branch `main` para rastreabilidade e rollback imediato.
 
 ## [Unreleased] — `develop`
-- Em andamento: Onda 2 (`tree-sitter` AST opcional offline + Declaration/Definition Analysis + Dependency & ABI Analysis).
+- **Onda 2 (AST Offline + Declarações/Definições + Dependências & ABI):**
+  - Engine AST offline plugável (`src/hermitcore/ast_engine/`) usando `tree-sitter` + `tree-sitter-c` + `tree-sitter-cpp` como extra opcional (`pip install hermitcore[ast]`, mantendo Core 100% `dependencies = []`) com fallback transparente em Python stdlib e diagnóstico em `hermitcore doctor`.
+  - **Declaration & Definition Analysis** (`analyzers/ast_declarations.py` + `rules/core/ast_declarations.json`): `AST-VIRTUAL-DTOR-MISSING`, `AST-RULE-OF-THREE-FIVE`, `AST-MISSING-OVERRIDE`, `AST-HEADER-NON-INLINE-DEF`, `AST-IMPLICIT-SINGLE-ARG-CTOR`.
+  - **Dependency & ABI Compatibility Analysis** (`analyzers/abi_dependencies.py` + `rules/core/abi_dependencies.json`): `ABI-DLLEXPORT-STL-MEMBER`, `ABI-EXTERN-C-CPP-SIGNATURE`, `ABI-PRAGMA-PACK-UNBALANCED`, `ABI-PACKED-EXPORTED-LAYOUT-DRIFT`, `ABI-CROSS-PROJECT-CRT-DRIFT`.
+  - Alvo dedicado `Estabilidade ABI & Declarações` (`abi_stability`) integrado à Matriz de Prontidão (`risk_readiness.py`).
+  - Catálogo centralizado expandido para **131 regras** em 18 JSONs com schema v2.0.
 
 ## [0.1.0] — 2026-12-06 (`tag: v0.1.0`)
 - Núcleo 100% offline, somente leitura e zero dependências obrigatórias (`hermitcore`).

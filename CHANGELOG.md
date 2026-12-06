@@ -3,7 +3,17 @@
 Todas as mudanças relevantes deste projeto seguem [Semantic Versioning](https://semver.org/) com tags anotadas no Git (`vX.Y.Z`) sobre a branch `main` para rastreabilidade e rollback imediato.
 
 ## [Unreleased] — `develop`
-- Próximos itens: Reference Intelligence Fase 2 (`tools/ref_sync/` + `vuln_intel.sqlite` offline com OSV/CISA KEV/CVSS sob evidence gate estrito), `clang`/`clang-tidy` opcional em `tools/verifier/` e validação prática do build portátil PyInstaller (`hermitcore.spec`).
+- Próximos itens: validação prática do build portátil PyInstaller (`hermitcore.spec`) e Fase 3 opcional de Reference Intelligence (NIST NVD / CPE).
+
+## [0.7.0] — 2026-12-06 (`tag: v0.7.0`)
+- **Reference Intelligence — Fase 2 (`feat/reference-intelligence-phase2`):**
+  - **Sincronizador/Construtor Externo (`tools/ref_sync/` — fora de `src/hermitcore/`):** gera e valida o pacote offline `vuln_intel.sqlite` + `manifest.json` (SHA-256) a partir de **OSV**, **CISA KEV** e cálculo **FIRST CVSS v3.1** em Python puro (`py -3.11 -m tools.ref_sync build|verify`).
+  - **Leitor Offline Read-Only no Core (`src/hermitcore/knowledge/vuln_intel.py`):** 100% stdlib (`sqlite3`, `hashlib`), valida SHA-256 antes de abrir em modo read-only (`mode=ro`) e rejeita arquivos adulterados.
+  - **Extração Estrita de Versões + Evidence Gate (`src/hermitcore/analyzers/component_versions.py`):** extrai versões observadas de headers oficiais (`zlib.h`, `opensslv.h`, `boost/version.hpp`, `sqlite3.h`, `curlver.h`, `png.h`, `xmlversion.h`, `qglobal.h`), `vcpkg.json`, `conanfile.txt`/`conanfile.py` e `CMakeLists.txt` (`EXACT` vs. piso mínimo), bloqueando estritamente qualquer declaração de CVE quando a versão exata não é confirmada.
+  - **Integração Ponta-a-Ponta:** `hermitcore doctor` (`vuln_intel_db`), CLI (`--vuln-db-dir`), Markdown (`10_risk_assessment.md`), HTML offline (validado via `node --check`, zero `http://`/`https://`) e GUI Flet (`results_view.py`), mantendo separação ontológica (`published_vulnerability` vs. CWE/normas).
+- **Suporte a `clang-tidy` & Botão Opcional Sandbox na GUI Flet (`feat/verifier-clang-tidy-and-gui-sandbox`):**
+  - **`tools/verifier/`:** detecção de `clang-tidy`, execução sandboxed (`--clang-tidy`, `--clang-tidy-checks`, uso automático de `compile_commands.json` com `-p` ou fallback `-- -std=...`), parser estruturado de diagnósticos e seção dedicada em `VERIFICATION_REPORT.md` / `verification_report.json`.
+  - **GUI Flet (`frontend/flet_app/verifier_bridge.py` + `results_view.py`):** botão opcional **"Validar com Clang/Compilador (Sandbox)"** na barra de ações e na aba Patches `.diff` com modal interativo thread-safe e prova criptográfica SHA-256 de `<ROOT>` intacto, preservando 100% dos invariantes AST (`161 passed`).
 
 ## [0.6.0] — 2026-12-06 (`tag: v0.6.0`)
 - **Reference Intelligence — Fase 1 (`feat/reference-intelligence-phase1`):**

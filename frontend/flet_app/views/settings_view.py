@@ -711,6 +711,140 @@ def build_settings_view(
     )
 
     # =========================================================================
+    # TAB 2: PLUGINS & DETECÇÃO AUTOMÁTICA DE LINGUAGENS
+    # =========================================================================
+    plugin_feedback = ft.Column(spacing=6)
+    plugin_switches: list[ft.Control] = []
+    for plug in state.catalog.plugins:
+        pid = str(plug["id"])
+        pname = str(plug["display_name"])
+        pdesc = str(plug.get("description", ""))
+
+        def _on_plug_switch(e, _pid=pid) -> None:
+            if e.control.value:
+                state.enabled_plugins.add(_pid)
+            else:
+                state.enabled_plugins.discard(_pid)
+            state.save_app_settings()
+            plugin_feedback.controls = [
+                info_banner("Preferências de plugins salvas automaticamente no JSON.", "success")
+            ]
+            page.update()
+
+        plugin_switches.append(
+            ft.Container(
+                bgcolor=p.bg_elevated,
+                border=ft.Border.all(1, p.border_subtle),
+                border_radius=8,
+                padding=10,
+                content=ft.Row(
+                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                    controls=[
+                        ft.Column(
+                            spacing=2,
+                            expand=True,
+                            controls=[
+                                ft.Text(f"{pname} ({pid})", size=13, weight=ft.FontWeight.W_600, color=p.text_primary),
+                                ft.Text(
+                                    pdesc or "Detectado automaticamente no projeto quando ativo; omitido do relatório se ausente.",
+                                    size=11,
+                                    color=p.text_muted,
+                                ),
+                            ],
+                        ),
+                        ft.Switch(value=pid in state.enabled_plugins, on_change=_on_plug_switch),
+                    ],
+                ),
+            )
+        )
+
+    lang_switches: list[ft.Control] = []
+    for lang in state.catalog.languages:
+        lid = str(lang["id"])
+        lname = str(lang["display_name"])
+
+        def _on_lang_switch(e, _lid=lid) -> None:
+            if e.control.value:
+                state.enabled_languages.add(_lid)
+            else:
+                state.enabled_languages.discard(_lid)
+            state.save_app_settings()
+            plugin_feedback.controls = [
+                info_banner("Preferências de linguagens salvas no JSON.", "success")
+            ]
+            page.update()
+
+        lang_switches.append(
+            ft.Checkbox(
+                label=f"{lname} ({lid})",
+                value=lid in state.enabled_languages,
+                on_change=_on_lang_switch,
+            )
+        )
+
+    qt_strat_dd = ft.Dropdown(
+        label="Estratégia Qt",
+        value=state.qt_strategy,
+        width=220,
+        options=[ft.DropdownOption(key=s, text=s) for s in state.catalog.qt_strategies],
+        on_select=lambda e: (setattr(state, "qt_strategy", e.control.value or "remove_framework"), state.save_app_settings()),
+    )
+    misra_prof_dd = ft.Dropdown(
+        label="Perfil MISRA / ISO",
+        value=state.misra_profile,
+        width=210,
+        options=[ft.DropdownOption(key=pr, text=pr) for pr in (state.catalog.misra_profiles or ["all"])],
+        on_select=lambda e: (setattr(state, "misra_profile", e.control.value or "all"), state.save_app_settings()),
+    )
+
+    def _reset_auto_plugins(_e) -> None:
+        state.enabled_plugins = {str(pl["id"]) for pl in state.catalog.plugins}
+        state.enabled_languages = {str(lg["id"]) for lg in state.catalog.languages}
+        state.source_language = "auto"
+        state.source_standard = "auto"
+        state.save_app_settings()
+        plugin_feedback.controls = [
+            info_banner("Modo Detecção Automática restaurado (linguagens e plugins presentes serão reconhecidos automaticamente).", "success")
+        ]
+        page.update()
+
+    tab_plugins = ft.Column(
+        scroll=ft.ScrollMode.ALWAYS,
+        expand=True,
+        spacing=14,
+        controls=[
+            info_banner(
+                "Por padrão, o HermitCore reconhece automaticamente as linguagens e frameworks presentes no projeto "
+                "(Boost, Qt, Codejock, MFC etc.) sem desperdiçar CPU em módulos ausentes e omitindo ruído do relatório final. "
+                "Use esta aba apenas se quiser desativar algum plugin específico ou ajustar estratégias.",
+                "info",
+            ),
+            *([plugin_feedback] if True else []),
+            surface_card(
+                "Plugins Tecnológicos e Conformidade",
+                subtitle="Ative/desative plugins específicos. Plugins habilitados só aparecem no relatório quando detectados no projeto.",
+                trailing=ft.OutlinedButton(
+                    content="Restaurar Detecção Automática",
+                    icon=icon("AUTO_FIX_HIGH"),
+                    on_click=_reset_auto_plugins,
+                ),
+                content=ft.Column(
+                    spacing=10,
+                    controls=[
+                        *plugin_switches,
+                        ft.Row(wrap=True, spacing=16, controls=[qt_strat_dd, misra_prof_dd]),
+                    ],
+                ),
+            ),
+            surface_card(
+                "Linguagens Suportadas (Auto-Detecção por Extensão)",
+                subtitle="Quando nenhuma restrição manual for necessária, linguagens sem arquivos no projeto são ignoradas automaticamente.",
+                content=ft.Row(wrap=True, spacing=18, controls=lang_switches),
+            ),
+        ],
+    )
+
+    # =========================================================================
     # TAB 3: AMBIENTE & CATÁLOGO
     # =========================================================================
     env = state.backend.get_environment_info()
@@ -745,7 +879,7 @@ def build_settings_view(
     )
 
     # Fixed container tabs (zero accidental horizontal TabBarView slide!)
-    tab_bodies: list[ft.Control] = [tab_prefs, tab_rules, tab_env]
+    tab_bodies: list[ft.Control] = [tab_prefs, tab_plugins, tab_rules, tab_env]
     tab_host = ft.Container(expand=True, padding=ft.Padding.only(top=12), content=tab_bodies[0])
 
     def _on_settings_tab_change(e) -> None:
@@ -773,6 +907,7 @@ def build_settings_view(
                 ft.TabBar(
                     tabs=[
                         ft.Tab(label="Geral, Caminhos & JSON", icon=icon("SETTINGS")),
+                        ft.Tab(label="Plugins & Linguagens", icon=icon("EXTENSION")),
                         ft.Tab(label="Editor Seguro de Regras", icon=icon("TUNE")),
                         ft.Tab(label="Ambiente & Catálogo", icon=icon("INFO_OUTLINE")),
                     ]

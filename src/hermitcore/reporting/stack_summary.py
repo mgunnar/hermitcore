@@ -49,12 +49,30 @@ def summarize_detected_stack(inventory: dict[str, Any]) -> list[dict[str, str]]:
 
     rows: list[dict[str, str]] = []
 
-    # 1. Languages & Declared Standards
+    # 1. Languages & Declared Standards (with exact file counts & source build origins)
     detected_langs: list[str] = []
     declared_stds: list[str] = []
+    std_origins: list[str] = []
     for s in sections:
         if s.get("dimension") == "language" and s.get("detected"):
-            detected_langs.append(str(s.get("display_name", s.get("component_id", ""))))
+            dname = str(s.get("display_name", s.get("component_id", "")))
+            m = s.get("metrics") or {}
+            cid = str(s.get("component_id", ""))
+            if cid == "language.cpp":
+                s_cnt = int(m.get("cpp_source_files", 0) or 0)
+                h_cnt = int(m.get("cpp_headers", 0) or 0) + int(m.get("ambiguous_headers", 0) or 0)
+                tot = s_cnt + h_cnt
+                detected_langs.append(f"{dname} ({tot} arq.: {s_cnt} fonte, {h_cnt} header)" if tot else dname)
+            elif cid == "language.c":
+                s_cnt = int(m.get("c_source_files", 0) or 0)
+                h_cnt = int(m.get("c_headers", 0) or 0)
+                tot = s_cnt + h_cnt
+                detected_langs.append(f"{dname} ({tot} arq.: {s_cnt} .c, {h_cnt} .h)" if tot else dname)
+            elif cid == "language.ada":
+                tot = int(m.get("ada_files", 0) or 0)
+                detected_langs.append(f"{dname} ({tot} arq.)" if tot else dname)
+            else:
+                detected_langs.append(dname)
 
     for p in projects:
         cfgs = p.get("configurations") or {}
@@ -68,24 +86,38 @@ def summarize_detected_stack(inventory: dict[str, Any]) -> list[dict[str, str]]:
                         pretty = _pretty_std(part.strip())
                         if pretty and pretty not in declared_stds:
                             declared_stds.append(pretty)
+                raw_props = cd.get("raw_properties") or {}
+                if isinstance(raw_props, dict):
+                    src_note = str(raw_props.get("language_standard_sources", "")).strip()
+                    if src_note and src_note not in std_origins:
+                        std_origins.append(src_note)
 
-    lang_txt = ", ".join(detected_langs) if detected_langs else "Não detectado"
-    std_txt = (
-        ", ".join(declared_stds)
-        if declared_stds
-        else "Não declarado explicitamente nos arquivos de build (padrão legado/default do compilador)"
-    )
+    lang_txt = " | ".join(detected_langs) if detected_langs else "Não detectado"
+    if declared_stds:
+        origin_suffix = f" — origem: {'; '.join(std_origins[:3])}" if std_origins else ""
+        std_txt = f"{', '.join(declared_stds)}{origin_suffix}"
+    else:
+        build_cnt = len(projects)
+        std_txt = (
+            f"Sem flag de padrão ISO explícita nos {build_cnt} arquivo(s) de build inspecionados (usa default do compilador)"
+            if build_cnt
+            else "Sem arquivos de build declarando padrão ISO explícito"
+        )
     rows.append(
         {
             "category": "Linguagens Detectadas",
             "detected": lang_txt,
-            "details": f"Padrões declarados no build: {std_txt}",
+            "details": f"Padrão no build: {std_txt}",
         }
     )
 
-    # 2. Build Systems, IDEs & Toolsets
+    # 2. Build Systems, IDEs & Toolsets (with counts and exact project types)
     build_items: list[str] = []
     toolsets: list[str] = []
+    cmake_count = 0
+    vcproj_count = 0
+    vcxproj_count = 0
+    make_count = 0
     for sln in solutions:
         fv = str(sln.get("format_version", "")).strip()
         vs_lbl = str(sln.get("vs_version_label", "")).strip()
@@ -98,18 +130,22 @@ def summarize_detected_stack(inventory: dict[str, Any]) -> list[dict[str, str]]:
         fv = str(p.get("format_version", "")).strip()
         ts = str(p.get("toolset", "")).strip()
         if pf == "vcproj":
+            vcproj_count += 1
             lbl = _VS_FORMAT_LABELS.get(fv, f"Visual C++ .vcproj ({fv})" if fv else "Visual C++ .vcproj")
             if lbl not in build_items:
                 build_items.append(lbl)
         elif pf == "vcxproj":
+            vcxproj_count += 1
             lbl = f"MSBuild .vcxproj ({_TOOLSET_LABELS.get(ts.lower(), ts)})" if ts and ts != "unknown" else "MSBuild .vcxproj"
             if lbl not in build_items:
                 build_items.append(lbl)
         elif pf == "cmake":
+            cmake_count += 1
             lbl = fv if fv.lower().startswith("cmake") else "CMake"
             if lbl not in build_items:
                 build_items.append(lbl)
         elif pf == "makefile":
+            make_count += 1
             if "Makefile / NMake" not in build_items:
                 build_items.append("Makefile / NMake")
         elif pf == "gnat_gpr":
@@ -122,15 +158,29 @@ def summarize_detected_stack(inventory: dict[str, Any]) -> list[dict[str, str]]:
                 toolsets.append(pretty_ts)
 
     if build_items or toolsets:
+        build_counts_parts: list[str] = []
+        if cmake_count:
+            build_counts_parts.append(f"{cmake_count} CMakeLists.txt")
+        if vcxproj_count:
+            build_counts_parts.append(f"{vcxproj_count} .vcxproj")
+        if vcproj_count:
+            build_counts_parts.append(f"{vcproj_count} .vcproj")
+        if make_count:
+            build_counts_parts.append(f"{make_count} Makefile(s)")
+        detail_parts: list[str] = []
+        if build_counts_parts:
+            detail_parts.append(f"Arquivos de build: {', '.join(build_counts_parts)}")
+        if toolsets:
+            detail_parts.append(f"Toolsets: {', '.join(toolsets)}")
         rows.append(
             {
                 "category": "Build System / IDE / Toolset",
                 "detected": ", ".join(build_items[:6]) or "Build detectado",
-                "details": f"Toolsets observados: {', '.join(toolsets)}" if toolsets else "Configuração de build estática",
+                "details": " | ".join(detail_parts) if detail_parts else "Configuração de build estática",
             }
         )
 
-    # 3. Frameworks, SDKs & Libraries (from detected plugins + CMake find_package + MFC/ATL)
+    # 3. Frameworks, SDKs & Libraries (only detected plugins + CMake find_package + MFC/ATL with clear origin)
     frameworks: list[str] = []
     fw_details: list[str] = []
     for s in sections:
@@ -142,7 +192,9 @@ def summarize_detected_stack(inventory: dict[str, Any]) -> list[dict[str, str]]:
             label = f"{name} ({ver})" if ver else name
             frameworks.append(label)
             if strat:
-                fw_details.append(f"{name}: modo `{strat}`")
+                fw_details.append(f"{name}: detectado automaticamente (modo `{strat}`)")
+            else:
+                fw_details.append(f"{name}: detectado no código/build")
 
     # CMake packages & MFC/ATL from projects
     cmake_pkgs: list[str] = []
@@ -165,27 +217,53 @@ def summarize_detected_stack(inventory: dict[str, Any]) -> list[dict[str, str]]:
     if mfc_modes:
         frameworks.append(f"MFC ({', '.join(sorted(mfc_modes))})")
     if cmake_pkgs:
-        fw_details.append(f"Pacotes CMake: {', '.join(cmake_pkgs[:10])}")
-        if not frameworks:
-            frameworks.extend(cmake_pkgs[:6])
+        fw_details.append(f"Declarados via CMake find_package(): {', '.join(cmake_pkgs[:10])}")
+        for pkg in cmake_pkgs[:6]:
+            if not any(pkg.lower() in fw.lower() for fw in frameworks):
+                frameworks.append(pkg)
 
     rows.append(
         {
             "category": "Frameworks & Bibliotecas",
-            "detected": ", ".join(frameworks) if frameworks else "Nenhum framework de terceiros detectado pelos plugins ativos",
-            "details": " | ".join(fw_details) if fw_details else "Apenas bibliotecas padrão / sistema detectadas",
+            "detected": ", ".join(frameworks) if frameworks else "Apenas biblioteca padrão / SDK de sistema",
+            "details": " | ".join(fw_details) if fw_details else "Nenhum framework de terceiros (Boost/Qt/Codejock/MFC) encontrado",
         }
     )
 
-    # 4. Target Architectures & Platform
+    # 4. Target Architectures & Platform (with explicit occurrence counts per detected API family)
     win_apis = inventory.get("windows_api_summary") or {}
-    api_groups = sorted(k for k, v in win_apis.items() if v) if isinstance(win_apis, dict) else []
-    arch_txt = ", ".join(sorted(platforms_seen)) if platforms_seen else "Não declarada explicitamente"
+
+    def _api_count(val: Any) -> int:
+        if isinstance(val, (list, tuple, set, dict)):
+            return len(val)
+        try:
+            return int(val or 0)
+        except (TypeError, ValueError):
+            return 0
+
+    api_items = (
+        [
+            f"{k} ({_api_count(v)} ocorr.)"
+            for k, v in sorted(win_apis.items(), key=lambda kv: (-_api_count(kv[1]), kv[0]))
+            if _api_count(v) > 0
+        ]
+        if isinstance(win_apis, dict)
+        else []
+    )
+    arch_txt = (
+        ", ".join(sorted(platforms_seen))
+        if platforms_seen
+        else ("Multi-plataforma / CMake (definida em tempo de geração)" if cmake_count else "Não declarada explicitamente")
+    )
     rows.append(
         {
             "category": "Arquiteturas & Plataforma",
             "detected": arch_txt,
-            "details": f"Subsistemas/APIs detectados: {', '.join(api_groups[:6])}" if api_groups else "Sem APIs específicas de SO catalogadas",
+            "details": (
+                f"Chamadas de API Windows encontradas no código-fonte: {', '.join(api_items[:6])}"
+                if api_items
+                else "Sem chamadas proprietárias de SO catalogadas"
+            ),
         }
     )
 

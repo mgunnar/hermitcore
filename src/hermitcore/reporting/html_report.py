@@ -24,6 +24,7 @@ from hermitcore.history import (
     list_audit_runs,
 )
 from hermitcore.models.finding import VALID_SEVERITIES
+from hermitcore.reporting.report_model import build_canonical_report_model_from_inventory
 from hermitcore.reporting.stack_summary import summarize_detected_stack
 from hermitcore.rules.explanations import get_rule_explanation
 from hermitcore.util.encoding import read_text_safely
@@ -411,6 +412,7 @@ def _collect_html_payload(audit_dir: Path) -> dict[str, Any]:
                 }
             )
         for r in reversed(past_other):
+            rel_html = f"../../{r.audit_id}/html/audit_report.html" if (audit_dir.parent / r.audit_id / "html" / "audit_report.html").is_file() else ""
             other_profile_out.append(
                 {
                     "audit_id": r.audit_id,
@@ -419,6 +421,7 @@ def _collect_html_payload(audit_dir: Path) -> dict[str, Any]:
                     "analysis_profile_label": r.analysis_profile_label or r.migration_label or "Perfil distinto",
                     "findings_total": r.findings_total,
                     "differences": diff_scan_parameters(r.scan_parameters, current_scan_params),
+                    "report_href": rel_html,
                 }
             )
     # Compute delta & trend status for each chronological point (strictly comparable series)
@@ -432,7 +435,14 @@ def _collect_html_payload(audit_dir: Path) -> dict[str, Any]:
             pt["delta_vs_previous"] = diff
             pt["trend_status"] = "improved" if diff < 0 else ("regressed" if diff > 0 else "unchanged")
 
-    upgrade_verdict = extract_upgrade_verdict_from_inventory(inv)
+    canonical = build_canonical_report_model_from_inventory(inv, audit_dir=audit_dir)
+    upgrade_verdict = canonical.verdict
+    patches_out = {
+        "exists": canonical.patches.exists,
+        "files_count": canonical.patches.files_count,
+        "hunks_count": canonical.patches.hunks_count,
+        "diff_content": canonical.patches.diff_content,
+    }
     return {
         "meta": {
             "audit_id": current_aid,
@@ -444,13 +454,13 @@ def _collect_html_payload(audit_dir: Path) -> dict[str, Any]:
             "scan_parameters": current_scan_params,
             "upgrade_verdict": upgrade_verdict,
             "tool_name": str(meta.get("tool_name", "hermitcore")),
-            "tool_version": str(meta.get("tool_version", "0.1.0")),
+            "tool_version": str(meta.get("tool_version", "0.4.0")),
             "root_path": "<ROOT>" if anon else root_raw,
             "completed_at": str(meta.get("completed_at_local", meta.get("started_at_local", ""))),
             "duration_seconds": float(meta.get("duration_seconds", 0.0) or 0.0),
             "partial_audit": bool(cov.get("partial_audit", False)),
             "migration_profile": dict(meta.get("migration_profile", {}) or {}),
-            "detected_stack": summarize_detected_stack(inv),
+            "detected_stack": canonical.detected_stack,
             "solutions_count": len(inv.get("solutions", []) or []),
             "projects_count": len(inv.get("projects", []) or []),
             "files_analyzed": int(cov.get("files_analyzed", 0) or 0),
@@ -468,6 +478,7 @@ def _collect_html_payload(audit_dir: Path) -> dict[str, Any]:
         "files": files_out,
         "tasks": tasks_out,
         "sections": sections_out,
+        "patches": patches_out,
         "markdown_reports": md_reports,
     }
 
@@ -758,6 +769,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
   <button class="tab-btn" data-tab="files">Arquivos &amp; C&oacute;digo (<span id="cnt-files">0</span>)</button>
   <button class="tab-btn" data-tab="tasks">Tarefas &amp; Horas (<span id="cnt-tasks">0</span>)</button>
   <button class="tab-btn" data-tab="components">Componentes &amp; Matrizes (<span id="cnt-sections">0</span>)</button>
+  <button class="tab-btn" data-tab="patches">Patches .diff (<span id="cnt-patches">0</span>)</button>
   <button class="tab-btn" data-tab="markdown">Relat&oacute;rios .md (<span id="cnt-md">0</span>)</button>
 </nav>
 
@@ -807,6 +819,9 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
   <!-- TAB 4: COMPONENT MATRICES -->
   <section class="panel" id="panel-components"></section>
 
+  <!-- TAB 4b: SUGGESTED READ-ONLY DIFF PATCHES -->
+  <section class="panel" id="panel-patches"></section>
+
   <!-- TAB 5: MARKDOWN REPORTS -->
   <section class="panel" id="panel-markdown">
     <div class="toolbar">
@@ -827,6 +842,22 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     return String(s == null ? "" : s)
       .replace(/&/g, "&amp;").replace(/</g, "&lt;")
       .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  function sevBadge(s) {
+    const label = esc(s || "Informational");
+    return `<span class="sev sev-${label}">${label}</span>`;
+  }
+
+  function statusIconSvg(code, size) {
+    const sz = size || 20;
+    if (code === "ready") {
+      return `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" style="vertical-align:middle;flex-shrink:0;" aria-label="Pronto"><circle cx="12" cy="12" r="10" fill="#10b981"/><path d="M7.5 12.5l3 3 6-6.5" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    }
+    if (code === "blocked") {
+      return `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" style="vertical-align:middle;flex-shrink:0;" aria-label="Bloqueado"><circle cx="12" cy="12" r="10" fill="#ef4444"/><path d="M8.5 8.5l7 7M15.5 8.5l-7 7" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/></svg>`;
+    }
+    return `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" style="vertical-align:middle;flex-shrink:0;" aria-label="Atenção"><path d="M12 2.5L22 20.5H2L12 2.5z" fill="#f59e0b"/><path d="M12 9v5.2" stroke="#0b1120" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="17.2" r="1.3" fill="#0b1120"/></svg>`;
   }
 
   function fmtHours(lo, hi) {
@@ -883,6 +914,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
   document.getElementById("cnt-files").textContent = DATA.files.length;
   document.getElementById("cnt-tasks").textContent = DATA.tasks.length;
   document.getElementById("cnt-sections").textContent = DATA.sections.length;
+  document.getElementById("cnt-patches").textContent = (DATA.patches && DATA.patches.exists) ? DATA.patches.files_count : 0;
   document.getElementById("cnt-md").textContent = DATA.markdown_reports.length;
 
   // --- TAB 0: OVERVIEW & EVOLUTION CHART (100% OFFLINE SVG) ---
@@ -1043,9 +1075,9 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     const otherProfileNotice = otherRuns.length
       ? `<div style="margin-top:10px;padding:10px 12px;border-radius:8px;background:#78350f33;border:1px solid #b45309;font-size:12px;color:#fde68a;">
            <strong>Comparabilidade preservada:</strong> ${otherRuns.length} execu&ccedil;&atilde;o(&otilde;es) anterior(es) deste projeto usaram par&acirc;metros diferentes (ex.: ISO/MISRA, plugins ou padr&atilde;o alvo) e foram separadas deste gr&aacute;fico para evitar falsas varia&ccedil;&otilde;es (registradas em <code>project_history.json</code>).
-           <details style="margin-top:6px;"><summary style="cursor:pointer;color:#fcd34d;">Ver execu&ccedil;&otilde;es com outros par&acirc;metros</summary>
-             <ul style="margin:6px 0 0 18px;padding:0;">
-               ${otherRuns.slice(0, 8).map(o => `<li><code>${esc(o.date_label)}</code> &mdash; <strong>${o.findings_total}</strong> issues &mdash; ${esc(o.analysis_profile_label)}${(o.differences && o.differences.length) ? ` <span style="color:#fbbf24;">(${esc(o.differences.join("; "))})</span>` : ""}</li>`).join("")}
+           <details style="margin-top:6px;"><summary style="cursor:pointer;color:#fcd34d;">Ver execu&ccedil;&otilde;es com outros par&acirc;metros (acesso direto)</summary>
+             <ul style="margin:6px 0 0 18px;padding:0;line-height:1.8;">
+               ${otherRuns.slice(0, 8).map(o => `<li><code>${esc(o.date_label)}</code> &mdash; <strong>${o.findings_total}</strong> issues &mdash; ${esc(o.analysis_profile_label)}${(o.differences && o.differences.length) ? ` <span style="color:#fbbf24;">(${esc(o.differences.join("; "))})</span>` : ""}${o.report_href ? ` <a class="btn-link" style="padding:2px 8px;margin-left:6px;font-size:11px;" href="${esc(o.report_href)}" target="_blank">Abrir relat&oacute;rio &rarr;</a>` : ""}</li>`).join("")}
              </ul>
            </details>
          </div>`
@@ -1055,15 +1087,18 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     let verdictCardHtml = "";
     if (V && V.status) {
       const vMap = {
-        ready:     ["#10b981", "#064e3b55", "#34d399", "&#10004; PRONTO"],
-        attention: ["#f59e0b", "#78350f44", "#fbbf24", "&#9888; ATEN&Ccedil;&Atilde;O"],
-        blocked:   ["#ef4444", "#7f1d1d44", "#fca5a5", "&#10006; BLOQUEADO"]
+        ready:     ["#10b981", "#064e3b55", "#34d399", "PRONTO"],
+        attention: ["#f59e0b", "#78350f44", "#fbbf24", "ATEN&Ccedil;&Atilde;O"],
+        blocked:   ["#ef4444", "#7f1d1d44", "#fca5a5", "BLOQUEADO"]
       };
-      const [vBorder, vBg, vFg, vBadge] = vMap[V.status_code] || vMap.attention;
+      const vCode = (V.status_code && vMap[V.status_code]) ? V.status_code : "attention";
+      const [vBorder, vBg, vFg, vBadge] = vMap[vCode];
       const targetsHtml = (V.targets || []).map(t => {
         const sc = Number(t.readiness_score || 0);
-        const tCol = t.status === "Pronto" ? "#34d399" : (t.status === "Atenção" ? "#fbbf24" : "#f87171");
-        return `<span style="padding:4px 9px;border-radius:6px;background:var(--bg);border:1px solid var(--border);font-size:11px;">
+        const tCode = t.status === "Pronto" ? "ready" : (t.status === "Atenção" ? "attention" : "blocked");
+        const tCol = tCode === "ready" ? "#34d399" : (tCode === "attention" ? "#fbbf24" : "#f87171");
+        return `<span style="display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:6px;background:var(--bg);border:1px solid var(--border);font-size:11px;">
+                  ${statusIconSvg(tCode, 14)}
                   <strong>${esc(t.target_name)}:</strong> <span style="color:${tCol};font-weight:700;">${sc}% (${esc(t.status)})</span>
                 </span>`;
       }).join("");
@@ -1084,6 +1119,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
             <div style="flex:1;min-width:260px;">
               <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                ${statusIconSvg(vCode, 28)}
                 <span style="padding:4px 12px;border-radius:999px;background:${vBorder};color:#0b1120;font-weight:800;font-size:12px;letter-spacing:0.4px;">${vBadge}</span>
                 <span style="font-size:16px;font-weight:800;color:${vFg};">${esc(V.headline || "")}</span>
               </div>
@@ -1173,7 +1209,12 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
       });
     });
   }
-  renderOverviewPanel();
+  try {
+    renderOverviewPanel();
+  } catch (err) {
+    const ov = document.getElementById("panel-overview");
+    if (ov) ov.innerHTML = `<div class="card" style="border-color:#ef4444;color:#fca5a5;"><strong>Erro ao renderizar resumo:</strong> ${esc(err && err.message ? err.message : String(err))}</div>`;
+  }
 
   // Tab switching
   function switchTab(tabId) {
@@ -1534,6 +1575,32 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         ${tbls}${recs}
       </div>`;
   }).join("") || '<div class="card">Nenhum componente especializado detectado.</div>';
+
+  // --- SUGGESTED PATCHES .DIFF TAB (READ-ONLY) ---
+  const patchesEl = document.getElementById("panel-patches");
+  const P = DATA.patches || {};
+  if (patchesEl) {
+    if (P.exists && P.diff_content) {
+      const coloredDiff = String(P.diff_content).split("\n").map(ln => {
+        if (ln.startsWith("+++") || ln.startsWith("---")) return `<div style="color:#93c5fd;font-weight:700;">${esc(ln)}</div>`;
+        if (ln.startsWith("@@")) return `<div style="color:#c084fc;background:#1e1b4b55;padding:1px 4px;">${esc(ln)}</div>`;
+        if (ln.startsWith("+")) return `<div style="color:#86efac;background:#064e3b55;">${esc(ln)}</div>`;
+        if (ln.startsWith("-")) return `<div style="color:#fca5a5;background:#7f1d1d55;">${esc(ln)}</div>`;
+        return `<div style="color:#cbd5e1;">${esc(ln)}</div>`;
+      }).join("");
+      patchesEl.innerHTML = `
+        <div class="card">
+          <h3>Patches Sugeridos (<code>patches/suggested_fixes.diff</code>) &mdash; Somente Leitura</h3>
+          <p style="color:var(--muted);font-size:12px;margin:4px 0 10px 0;">
+            <strong>${P.files_count}</strong> arquivo(s) e <strong>${P.hunks_count}</strong> bloco(s) de corre&ccedil;&atilde;o mec&acirc;nica sugerida.
+            Nenhum arquivo do projeto auditado foi modificado. Valide com seguran&ccedil;a na c&oacute;pia sandbox via <code>py -3.11 -m tools.verifier verify ...</code>.
+          </p>
+          <div class="code-viewer" style="padding:12px;line-height:1.45;">${coloredDiff}</div>
+        </div>`;
+    } else {
+      patchesEl.innerHTML = `<div class="card"><h3>Patches .diff Sugeridos</h3><p style="color:var(--muted);">Nenhuma corre&ccedil;&atilde;o mec&acirc;nica autom&aacute;tica aplic&aacute;vel foi gerada para esta auditoria.</p></div>`;
+    }
+  }
 
   // --- MARKDOWN REPORTS TAB ---
   const mdSel = document.getElementById("md-select");

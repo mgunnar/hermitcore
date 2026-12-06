@@ -233,14 +233,26 @@ def test_auto_persisted_paths_unified_json_export_import_and_settings_ui(
         for n in nodes0
     )
 
-    # Switch to Tab 1 (Editor Seguro de Regras) and verify rules list renders cleanly
+    # Switch to Tab 1 (Plugins & Linguagens) and Tab 2 (Editor Seguro de Regras)
     tabs_ctrl = next(n for n in nodes0 if isinstance(n, ft.Tabs))
 
-    class _Evt:
+    class _Evt1:
         control = tabs_ctrl
         data = "1"
 
     tabs_ctrl.selected_index = 1
-    tabs_ctrl.on_change(_Evt())
+    tabs_ctrl.on_change(_Evt1())
     nodes1 = _walk(sv)
-    assert any(isinstance(n, ft.FilledButton) and isinstance(n.content, str) and "Nova Regra" in n.content for n in nodes1)
+    assert any(
+        isinstance(n, ft.OutlinedButton) and isinstance(n.content, str) and "Detecção Automática" in n.content
+        for n in nodes1
+    )
+
+    class _Evt2:
+        control = tabs_ctrl
+        data = "2"
+
+    tabs_ctrl.selected_index = 2
+    tabs_ctrl.on_change(_Evt2())
+    nodes2 = _walk(sv)
+    assert any(isinstance(n, ft.FilledButton) and isinstance(n.content, str) and "Nova Regra" in n.content for n in nodes2)

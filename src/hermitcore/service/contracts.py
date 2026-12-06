@@ -287,6 +287,7 @@ class ProjectProgressSummaryDTO:
     hours_remaining_friendly: str = ""
     hours_saved_friendly: str = ""
     timeline: list[ProgressTimelinePointDTO] = field(default_factory=list)
+    other_profile_runs: list[dict[str, Any]] = field(default_factory=list)
     latest_vs_previous: ComparisonDeltaDTO | None = None
     latest_vs_baseline: ComparisonDeltaDTO | None = None
 
@@ -395,6 +396,10 @@ class AuditDetailView:
     html_report_path: str = ""
     pdf_files: list[str] = field(default_factory=list)
     mermaid_graph: str = ""
+    suggested_patch_path: str = ""
+    suggested_patch_files_count: int = 0
+    suggested_patch_hunks_count: int = 0
+    suggested_patch_content: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

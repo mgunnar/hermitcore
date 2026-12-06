@@ -18,6 +18,7 @@ from hermitcore.config import (
 from hermitcore.core.registry import ComponentRegistry, build_default_registry
 from hermitcore.history import (
     compare_audits,
+    diff_scan_parameters,
     export_preferences_json,
     filter_comparable_runs,
     import_preferences_json,
@@ -43,6 +44,7 @@ from hermitcore.pipeline import run_audit_pipeline
 from hermitcore.plugins.misra_iso.plugin import VALID_MISRA_PROFILES
 from hermitcore.plugins.qt.plugin import VALID_QT_STRATEGIES
 from hermitcore.reporting.html_report import export_html_for_audit_dir
+from hermitcore.reporting.report_model import build_canonical_report_model_from_inventory
 from hermitcore.reporting.stack_summary import summarize_detected_stack
 from hermitcore.reporting.pdf_report import (
     export_pdfs_for_audit_dir,
@@ -529,6 +531,7 @@ class AuditBackendService:
 
         mmd_path = adir / "graph" / "dependency_graph.mmd"
         mermaid = mmd_path.read_text(encoding="utf-8", errors="replace") if mmd_path.is_file() else ""
+        canonical = build_canonical_report_model_from_inventory(inv, audit_dir=adir)
 
         return AuditDetailView(
             audit_id=str(meta.get("audit_id", adir.name)),
@@ -538,8 +541,8 @@ class AuditBackendService:
             duration_seconds=float(meta.get("duration_seconds", 0.0) or 0.0),
             partial_audit=bool(cov.get("partial_audit", False)),
             migration_profile=dict(meta.get("migration_profile", {}) or {}),
-            detected_stack=summarize_detected_stack(inv),
-            upgrade_verdict=extract_upgrade_verdict_from_inventory(inv),
+            detected_stack=canonical.detected_stack,
+            upgrade_verdict=canonical.verdict,
             solutions_count=len(inv.get("solutions", []) or []),
             projects_count=len(inv.get("projects", []) or []),
             files_discovered=int(cov.get("total_files_discovered", 0) or 0),
@@ -559,6 +562,10 @@ class AuditBackendService:
             html_report_path=html_str,
             pdf_files=pdf_files,
             mermaid_graph=mermaid,
+            suggested_patch_path=canonical.patches.diff_path,
+            suggested_patch_files_count=canonical.patches.files_count,
+            suggested_patch_hunks_count=canonical.patches.hunks_count,
+            suggested_patch_content=canonical.patches.diff_content,
         )
 
     def filter_findings(
@@ -938,6 +945,17 @@ class AuditBackendService:
 
         hours_saved = max(0.0, round(first.hours_mid - latest.hours_mid, 1))
         latest_run = comp_asc[-1]
+        other_prof_payload = [
+            {
+                "audit_id": o.audit_id,
+                "path": o.path,
+                "date_label": o.date_label or o.audit_id,
+                "findings_total": o.findings_total,
+                "analysis_profile_label": o.analysis_profile_label or o.migration_label or "Outro perfil",
+                "differences": diff_scan_parameters(o.scan_parameters, latest_run.scan_parameters),
+            }
+            for o in reversed(other_prof_asc)
+        ]
         return ProjectProgressSummaryDTO(
             output_dir=output_dir,
             runs_count=len(timeline),
@@ -962,6 +980,7 @@ class AuditBackendService:
             hours_remaining_friendly=latest.hours_friendly,
             hours_saved_friendly=f"~{int(round(hours_saved))}h economizadas" if hours_saved > 0 else "0h",
             timeline=timeline,
+            other_profile_runs=other_prof_payload,
             latest_vs_previous=last_vs_prev,
             latest_vs_baseline=latest_vs_base,
         )

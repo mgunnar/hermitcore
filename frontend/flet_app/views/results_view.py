@@ -208,12 +208,15 @@ def build_results_view(
     current_tab_state: dict[str, int] = {"index": 0}
     tab_index_by_id: dict[str, int] = {}
     tab_labels_by_idx: dict[int, str] = {}
+    tab_scroll_containers: dict[str, ft.Column] = {}
 
     def _pop_nav_back(_e=None) -> None:
         if not nav_back_stack:
             return
         entry = nav_back_stack.pop()
         target_idx = int(entry.get("tab_idx", 0))
+        target_tab_id = str(entry.get("tab_id") or "")
+        target_scroll_key = str(entry.get("scroll_key") or "")
         switch_fn = tabs_ref.get("switch")
         if callable(switch_fn):
             switch_fn(target_idx)
@@ -221,6 +224,20 @@ def build_results_view(
             tabs_ref["tabs"].selected_index = target_idx
             current_tab_state["index"] = target_idx
             page.update()
+        if target_scroll_key and target_tab_id:
+            scroll_col = tab_scroll_containers.get(target_tab_id)
+            if scroll_col is not None and hasattr(page, "run_task") and hasattr(scroll_col, "scroll_to"):
+                async def _restore_origin_scroll(_col=scroll_col, _key=target_scroll_key) -> None:
+                    await asyncio.sleep(0.08)
+                    try:
+                        await _col.scroll_to(scroll_key=_key, duration=150)
+                    except Exception:
+                        pass
+
+                try:
+                    page.run_task(_restore_origin_scroll)
+                except Exception:
+                    pass
 
     # Compact executive Upgrade Readiness Verdict banner with clear traffic-light icon (red/yellow/green)
     verdict = audit.upgrade_verdict or {}
@@ -1368,6 +1385,7 @@ def build_results_view(
         origin_tab_id: str | None = None,
         origin_label: str | None = None,
         origin_context: str = "",
+        origin_scroll_key: str = "",
     ) -> None:
         if origin_tab_id == "qt":
             qt_highlight_state["enabled"] = True
@@ -1378,7 +1396,15 @@ def build_results_view(
             orig_idx = int(current_tab_state.get("index", 0))
         if orig_idx != code_idx:
             lbl = origin_label or tab_labels_by_idx.get(orig_idx, "Origem")
-            nav_back_stack.append({"tab_idx": orig_idx, "label": lbl, "context": origin_context})
+            nav_back_stack.append(
+                {
+                    "tab_idx": orig_idx,
+                    "tab_id": origin_tab_id or "",
+                    "label": lbl,
+                    "context": origin_context,
+                    "scroll_key": origin_scroll_key,
+                }
+            )
             if len(nav_back_stack) > 30:
                 nav_back_stack.pop(0)
         _render_source_viewer(file_path, line)
@@ -1824,11 +1850,56 @@ def build_results_view(
         content=ft.Column(spacing=8, controls=[pdf_status, pdf_links_col]),
     )
 
-    tab_artifacts = ft.Column(
-        scroll=ft.ScrollMode.ALWAYS,
+    # Unified Reports Tab: compact HTML & PDF export strip on top + full Markdown (.md) reader below
+    tab_reports_exports_bar = ft.Container(
+        bgcolor=p.bg_surface,
+        border=ft.Border.all(1, p.border_subtle),
+        border_radius=10,
+        padding=10,
+        content=ft.Column(
+            spacing=8,
+            controls=[
+                ft.Row(
+                    wrap=True,
+                    spacing=8,
+                    run_spacing=6,
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    controls=[
+                        ft.Text("HTML & PDF:", size=12, weight=ft.FontWeight.BOLD, color=p.text_primary),
+                        ft.FilledButton(
+                            content="Abrir HTML Interativo",
+                            icon=icon("OPEN_IN_BROWSER"),
+                            bgcolor=p.accent_primary,
+                            color="#FFFFFF",
+                            disabled=not html_exists,
+                            on_click=lambda _e, _hp=html_file_path: _open_file_action(_hp),
+                        ),
+                        ft.OutlinedButton(
+                            content="Exportar / Atualizar PDFs",
+                            icon=icon("PICTURE_AS_PDF"),
+                            disabled=not state.environment.pdf_available,
+                            on_click=_export_pdf_now,
+                        ),
+                        ft.TextButton(
+                            content=Path(html_file_path).name if html_exists else "HTML não encontrado",
+                            url=path_to_file_uri(html_file_path) if html_exists else None,
+                            on_click=lambda _e, _hp=html_file_path: _open_file_action(_hp) if html_exists else None,
+                        ),
+                    ],
+                ),
+                pdf_status,
+                pdf_links_col,
+            ],
+        ),
+    )
+
+    tab_reports = ft.Column(
         expand=True,
-        spacing=14,
-        controls=[html_section, pdf_section],
+        spacing=10,
+        controls=[
+            tab_reports_exports_bar,
+            ft.Container(expand=True, content=tab_md),
+        ],
     )
 
     def _open_sandbox_verifier_dialog(_e=None) -> None:
@@ -2576,7 +2647,7 @@ def build_results_view(
             lines.append("- [ ] Remover includes `<Q...>` residuais e validar compilação + testes unitários.")
             return "\n".join(lines)
 
-        def _sample_btn_row(samples: list[dict], ctx_lbl: str) -> ft.Control:
+        def _sample_btn_row(samples: list[dict], ctx_lbl: str, scroll_key: str = "") -> ft.Control:
             if not samples:
                 return ft.Text("Nenhuma ocorrência registrada.", size=11, color=p.text_muted)
             btns: list[ft.Control] = []
@@ -2590,12 +2661,13 @@ def build_results_view(
                     ft.OutlinedButton(
                         content=lbl,
                         icon=icon("CODE"),
-                        on_click=lambda _e, _fp=sp, _ln=sln, _ctx=ctx_lbl: _jump_to_code(
+                        on_click=lambda _e, _fp=sp, _ln=sln, _ctx=ctx_lbl, _sk=scroll_key: _jump_to_code(
                             _fp,
                             _ln,
                             origin_tab_id="qt",
                             origin_label="Qt Framework",
                             origin_context=_ctx,
+                            origin_scroll_key=_sk,
                         ),
                     )
                 )
@@ -2638,48 +2710,61 @@ def build_results_view(
             ],
         )
 
-        # Deep Coupling Diagnostic Cards
+        # Deep Coupling Diagnostic Cards (wrapped with ScrollKey so Back restores exact card!)
         ev_syms = ", ".join(f"{k}={v}" for k, v in list((ev_loop.get("symbols") or {}).items())[:8]) or "nenhum"
         diag_cards: list[ft.Control] = [
-            surface_card(
-                f"Event Loop & Threading ({ev_loop.get('count', 0)} ocorr. · {ev_loop.get('files_count', 0)} arq.)",
-                subtitle=f"Símbolos: {ev_syms}",
-                content=_sample_btn_row(list(ev_loop.get("samples") or []), "Event Loop"),
-            ),
-            surface_card(
-                f"Signals, Slots & MOC ({sig_slots.get('moc_macro_count', 0)} macros MOC)",
-                subtitle=(
-                    f"connect() moderno (ponteiro): {sig_slots.get('modern_connect_count', 0)}  •  "
-                    f"SIGNAL()/SLOT() legado (string): {sig_slots.get('legacy_connect_count', 0)}"
-                ),
-                content=_sample_btn_row(
-                    list(sig_slots.get("legacy_samples") or sig_slots.get("moc_samples") or []),
-                    "MOC/Signals",
+            ft.Container(
+                key=ft.ScrollKey("qt-diag-loop") if hasattr(ft, "ScrollKey") else "qt-diag-loop",
+                content=surface_card(
+                    f"Event Loop & Threading ({ev_loop.get('count', 0)} ocorr. · {ev_loop.get('files_count', 0)} arq.)",
+                    subtitle=f"Símbolos: {ev_syms}",
+                    content=_sample_btn_row(list(ev_loop.get("samples") or []), "Event Loop", "qt-diag-loop"),
                 ),
             ),
-            surface_card(
-                f"Fronteira Domínio ↔ UI ({leaks.get('count', 0)} vazamento(s) · {leaks.get('files_count', 0)} arq.)",
-                subtitle="Arquivos em base/core/domain/model/net/service importando QtWidgets/QtGui/QWidget.",
-                content=(
-                    _sample_btn_row(list(leaks.get("samples") or []), "Vazamento Domínio→UI")
-                    if int(leaks.get("count", 0) or 0) > 0
-                    else ft.Text(
-                        "Nenhum vazamento de UI detectado nas pastas de domínio/core.",
-                        size=12,
-                        color=p.accent_success,
-                        weight=ft.FontWeight.W_600,
-                    )
+            ft.Container(
+                key=ft.ScrollKey("qt-diag-moc") if hasattr(ft, "ScrollKey") else "qt-diag-moc",
+                content=surface_card(
+                    f"Signals, Slots & MOC ({sig_slots.get('moc_macro_count', 0)} macros MOC)",
+                    subtitle=(
+                        f"connect() moderno (ponteiro): {sig_slots.get('modern_connect_count', 0)}  •  "
+                        f"SIGNAL()/SLOT() legado (string): {sig_slots.get('legacy_connect_count', 0)}"
+                    ),
+                    content=_sample_btn_row(
+                        list(sig_slots.get("legacy_samples") or sig_slots.get("moc_samples") or []),
+                        "MOC/Signals",
+                        "qt-diag-moc",
+                    ),
                 ),
             ),
-            surface_card(
-                "Subsistemas, Recursos & i18n",
-                subtitle=(
-                    f".ui={subs.get('ui_files', 0)}  •  .qrc={subs.get('qrc_files', 0)}  •  "
-                    f".qml={subs.get('qml_files', 0)}  •  tr()/i18n={subs.get('i18n_count', 0)}  •  "
-                    f"QSettings={subs.get('settings_count', 0)}  •  QtNetwork={subs.get('network_count', 0)}  •  "
-                    f"QtSql={subs.get('sql_count', 0)}"
+            ft.Container(
+                key=ft.ScrollKey("qt-diag-leak") if hasattr(ft, "ScrollKey") else "qt-diag-leak",
+                content=surface_card(
+                    f"Fronteira Domínio ↔ UI ({leaks.get('count', 0)} vazamento(s) · {leaks.get('files_count', 0)} arq.)",
+                    subtitle="Arquivos em base/core/domain/model/net/service importando QtWidgets/QtGui/QWidget.",
+                    content=(
+                        _sample_btn_row(list(leaks.get("samples") or []), "Vazamento Domínio→UI", "qt-diag-leak")
+                        if int(leaks.get("count", 0) or 0) > 0
+                        else ft.Text(
+                            "Nenhum vazamento de UI detectado nas pastas de domínio/core.",
+                            size=12,
+                            color=p.accent_success,
+                            weight=ft.FontWeight.W_600,
+                        )
+                    ),
                 ),
-                content=_sample_btn_row(list(subs.get("samples") or []), "Subsistemas Qt"),
+            ),
+            ft.Container(
+                key=ft.ScrollKey("qt-diag-subs") if hasattr(ft, "ScrollKey") else "qt-diag-subs",
+                content=surface_card(
+                    "Subsistemas, Recursos & i18n",
+                    subtitle=(
+                        f".ui={subs.get('ui_files', 0)}  •  .qrc={subs.get('qrc_files', 0)}  •  "
+                        f".qml={subs.get('qml_files', 0)}  •  tr()/i18n={subs.get('i18n_count', 0)}  •  "
+                        f"QSettings={subs.get('settings_count', 0)}  •  QtNetwork={subs.get('network_count', 0)}  •  "
+                        f"QtSql={subs.get('sql_count', 0)}"
+                    ),
+                    content=_sample_btn_row(list(subs.get("samples") or []), "Subsistemas Qt", "qt-diag-subs"),
+                ),
             ),
         ]
 
@@ -2833,7 +2918,7 @@ def build_results_view(
                     )
             presets_row.controls = p_btns
 
-        def _build_xray_panel(u: dict) -> ft.Control:
+        def _build_xray_panel(u: dict, u_scroll_key: str) -> ft.Control:
             f_entries = list(u.get("file_entries") or [])
             if not f_entries and u.get("path"):
                 f_entries = [
@@ -2855,12 +2940,13 @@ def build_results_view(
                     ft.OutlinedButton(
                         content=f"{frel} (L{fln})",
                         icon=icon("CODE"),
-                        on_click=lambda _e, _fp=fp, _ln=fln, _ctx=fname: _jump_to_code(
+                        on_click=lambda _e, _fp=fp, _ln=fln, _ctx=fname, _sk=u_scroll_key: _jump_to_code(
                             _fp,
                             _ln,
                             origin_tab_id="qt",
                             origin_label="Qt Framework",
                             origin_context=_ctx,
+                            origin_scroll_key=_sk,
                         ),
                     )
                 )
@@ -2879,12 +2965,13 @@ def build_results_view(
                 hdr_inc_btns.append(
                     ft.OutlinedButton(
                         content=f"#include <{hinc}> (L{hiln})",
-                        on_click=lambda _e, _fp=hip, _ln=hiln, _ctx=hinc: _jump_to_code(
+                        on_click=lambda _e, _fp=hip, _ln=hiln, _ctx=hinc, _sk=u_scroll_key: _jump_to_code(
                             _fp,
                             _ln,
                             origin_tab_id="qt",
                             origin_label="Qt Framework",
                             origin_context=_ctx,
+                            origin_scroll_key=_sk,
                         ),
                     )
                 )
@@ -3031,6 +3118,7 @@ def build_results_view(
             }
             for idx_u, u in enumerate(shown):
                 u_key = f"{u.get('unit_name', '')}::{u.get('rel_path', idx_u)}"
+                u_scroll_key = f"qt-unit-{idx_u}"
                 is_open = u_key in expanded_units
                 tier_i = int(u.get("tier", 3) or 3)
                 t_col = p.accent_success if tier_i == 1 else (p.accent_primary if tier_i == 2 else p.accent_warning)
@@ -3068,12 +3156,13 @@ def build_results_view(
                             icon=icon("CODE"),
                             bgcolor=p.accent_primary,
                             color="#FFFFFF",
-                            on_click=lambda _e, _fp=u_path, _ln=u_line, _ctx=u_short: _jump_to_code(
+                            on_click=lambda _e, _fp=u_path, _ln=u_line, _ctx=u_short, _sk=u_scroll_key: _jump_to_code(
                                 _fp,
                                 _ln,
                                 origin_tab_id="qt",
                                 origin_label="Qt Framework",
                                 origin_context=_ctx,
+                                origin_scroll_key=_sk,
                             ),
                         )
                     )
@@ -3153,10 +3242,11 @@ def build_results_view(
                     )
                 ]
                 if is_open:
-                    card_inner.append(_build_xray_panel(u))
+                    card_inner.append(_build_xray_panel(u, u_scroll_key))
 
                 rows_ui.append(
                     ft.Container(
+                        key=ft.ScrollKey(u_scroll_key) if hasattr(ft, "ScrollKey") else u_scroll_key,
                         bgcolor=p.bg_elevated,
                         border=ft.Border.all(
                             1,
@@ -3316,6 +3406,8 @@ def build_results_view(
     qt_tab_entry: list[tuple[str, str, ft.Tab, ft.Control]] = []
     if qt_sec_detected is not None:
         tab_qt, qt_units_cnt = _build_qt_tab(qt_sec_detected)
+        if isinstance(tab_qt, ft.Column):
+            tab_scroll_containers["qt"] = tab_qt
         qt_tab_entry.append(
             ("qt", "Qt Framework", ft.Tab(label=f"Qt Framework ({qt_units_cnt})", icon=icon("WIDGETS")), tab_qt)
         )
@@ -3329,8 +3421,7 @@ def build_results_view(
         ("security", "Segurança CWE", ft.Tab(label=f"Segurança CWE ({len(security_findings)})", icon=icon("SECURITY")), tab_security),
         *qt_tab_entry,
         ("patches", "Patches .diff", ft.Tab(label=f"Patches .diff ({audit.suggested_patch_files_count})", icon=icon("DIFFERENCE")), tab_patches),
-        ("md", "Markdown (.md)", ft.Tab(label="Markdown (.md)", icon=icon("ARTICLE")), tab_md),
-        ("artifacts", "HTML & PDF", ft.Tab(label="HTML & PDF", icon=icon("PICTURE_AS_PDF")), tab_artifacts),
+        ("reports", "Relatórios (.md / HTML / PDF)", ft.Tab(label="Relatórios (.md / HTML / PDF)", icon=icon("DESCRIPTION")), tab_reports),
     ]
     tab_bodies: list[ft.Control] = []
     tab_headers: list[ft.Tab] = []

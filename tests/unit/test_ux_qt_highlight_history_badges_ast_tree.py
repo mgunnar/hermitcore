@@ -203,3 +203,98 @@ def test_flet_gui_qt_light_highlight_history_badges_and_ast_tree(tmp_path: Path)
     hist_texts = "\n".join(_walk_texts(hist_view))
     assert "Motor v0.9.1 →" in hist_texts
     assert "Clang Verificado" in hist_texts
+
+
+def test_kb_auto_update_default_off_alert_and_qt_scroll_restore(tmp_path: Path) -> None:
+    import flet as ft
+    from frontend.flet_app.state import AuditAppState
+    from frontend.flet_app.views.results_view import build_results_view
+    from frontend.flet_app.views.settings_view import build_settings_view
+    from hermitcore.service import AuditBackendService
+
+    # 1. KB auto-update MUST default to False and persist cleanly
+    svc = AuditBackendService()
+    st = AuditAppState(backend=svc)
+    assert st.kb_auto_update_enabled is False
+    st.kb_auto_update_enabled = True
+    st.save_app_settings()
+    st_reloaded = AuditAppState(backend=svc)
+    assert st_reloaded.kb_auto_update_enabled is True
+    st_reloaded.kb_auto_update_enabled = False
+    st_reloaded.save_app_settings()
+    assert AuditAppState(backend=svc).kb_auto_update_enabled is False
+
+    class _DummyPage:
+        def __init__(self) -> None:
+            self.overlay: list = []
+            self.services: list = []
+            self.tasks: list = []
+
+        def update(self) -> None:
+            pass
+
+        def run_task(self, coro, *_a, **_kw) -> None:
+            self.tasks.append(coro)
+
+        def show_dialog(self, dlg) -> None:
+            self.overlay.append(dlg)
+
+        def pop_dialog(self) -> None:
+            if self.overlay:
+                self.overlay.pop()
+
+    def _walk_controls(ctrl):
+        yield ctrl
+        for attr in ("title", "subtitle", "content", "controls"):
+            child = getattr(ctrl, attr, None)
+            if isinstance(child, list):
+                for c in child:
+                    yield from _walk_controls(c)
+            elif child is not None and not isinstance(child, str):
+                yield from _walk_controls(child)
+
+    from types import SimpleNamespace
+
+    pg = _DummyPage()
+    fp = ft.FilePicker()
+    st_fresh = AuditAppState(backend=svc)
+    settings_ctrl = build_settings_view(pg, st_fresh, file_picker=fp, on_theme_changed=lambda _m: None)
+    # Switch Settings tabs to index 3 ("Fontes de Conhecimento") so tab_host mounts tab_kb_sources
+    set_tabs = next(c for c in _walk_controls(settings_ctrl) if isinstance(c, ft.Tabs))
+    set_tabs.on_change(SimpleNamespace(control=SimpleNamespace(selected_index=3), data=3))
+    all_set_ctrls = list(_walk_controls(settings_ctrl))
+    # Switch defaults to OFF and warning alert is present
+    kb_switches = [c for c in all_set_ctrls if isinstance(c, ft.Switch) and "Base de Conhecimento" in str(c.label or "")]
+    assert len(kb_switches) == 1
+    assert kb_switches[0].value is False
+    # Network button "Verificar todas as fontes" MUST be disabled when default OFF
+    check_all_btns = [
+        c for c in all_set_ctrls if isinstance(c, ft.FilledButton) and str(c.content or "") == "Verificar todas as fontes"
+    ]
+    assert len(check_all_btns) == 1
+    assert check_all_btns[0].disabled is True
+
+    # 2. Verify Qt unit cards carry ScrollKey and HTML carries data-qt-row-key / anchorKey
+    root = tmp_path / "qt_scroll_proj"
+    out = tmp_path / "out_qt_scroll"
+    _build_qt_ast_abi_workspace(root)
+    _, run_dir = run_audit_pipeline(root=root, output_parent=out, config=AuditConfig(), quiet=True)
+    html_text = (run_dir / "html" / "audit_report.html").read_text(encoding="utf-8")
+    assert "data-qt-row-key" in html_text
+    assert "anchorKey" in html_text
+
+    st_fresh.load_audit(str(run_dir))
+    res_view = build_results_view(pg, st_fresh, file_picker=fp, on_reload=lambda: None)
+    res_tabs = next(c for c in _walk_controls(res_view) if isinstance(c, ft.Tabs))
+    tab_bar = res_tabs.content.controls[0]
+    qt_idx = next(i for i, t in enumerate(tab_bar.tabs) if str(t.label).startswith("Qt Framework"))
+    res_tabs.on_change(SimpleNamespace(control=SimpleNamespace(selected_index=qt_idx), data=qt_idx))
+    all_res_ctrls = list(_walk_controls(res_view))
+    scroll_keys = [
+        getattr(c.key, "value", str(c.key))
+        for c in all_res_ctrls
+        if getattr(c, "key", None) is not None
+    ]
+    assert any(str(k).startswith("qt-unit-") for k in scroll_keys)
+    assert "qt-diag-loop" in scroll_keys
+

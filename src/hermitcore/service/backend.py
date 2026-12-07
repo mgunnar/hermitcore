@@ -1030,6 +1030,7 @@ class AuditBackendService:
             hash_binaries=bool(prefs.hash_binaries),
             default_qt_strategy=str(prefs.default_qt_strategy or "remove_framework"),
             default_misra_profile=str(prefs.default_misra_profile or "all"),
+            kb_auto_update_enabled=bool(prefs.kb_auto_update_enabled),
             rule_overrides=dict(prefs.rule_overrides),
             custom_rules=list(prefs.custom_rules),
             preferences_file=str(preferences_path()),
@@ -1081,6 +1082,7 @@ class AuditBackendService:
             prefs.hash_binaries = bool(settings.hash_binaries)
             prefs.default_qt_strategy = settings.default_qt_strategy or "remove_framework"
             prefs.default_misra_profile = settings.default_misra_profile or "all"
+            prefs.kb_auto_update_enabled = bool(settings.kb_auto_update_enabled)
             if settings.rule_overrides is not None:
                 prefs.rule_overrides = dict(settings.rule_overrides)
             if settings.custom_rules is not None:

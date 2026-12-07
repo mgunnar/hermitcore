@@ -235,10 +235,12 @@ def test_qt_dedicated_tab_is_conditional_in_html_and_flet_gui(tmp_path: Path) ->
     assert tabs_qt is not None
     qt_tab_bar = tabs_qt.content.controls[0]
     qt_labels = [str(t.label) for t in qt_tab_bar.tabs]
-    assert len(qt_labels) == 10
+    assert len(qt_labels) == 9
     assert qt_labels[1].startswith("Findings")
     assert qt_labels[2].startswith("Arquivos & Código")
     assert any(lbl.startswith("Qt Framework (") for lbl in qt_labels)
+    assert "Relatórios (.md / HTML / PDF)" in qt_labels
+    assert "Markdown (.md)" not in qt_labels and "HTML & PDF" not in qt_labels
 
     # B. Pure non-Qt C++ project -> Qt Framework tab MUST NOT appear (9 standard tabs)
     no_qt_root = tmp_path / "no_qt_cpp"
@@ -255,8 +257,9 @@ def test_qt_dedicated_tab_is_conditional_in_html_and_flet_gui(tmp_path: Path) ->
     tabs_plain = _find_tabs(view_plain)
     assert tabs_plain is not None
     plain_labels = [str(t.label) for t in tabs_plain.content.controls[0].tabs]
-    assert len(plain_labels) == 9
+    assert len(plain_labels) == 8
     assert all("Qt Framework" not in lbl for lbl in plain_labels)
+    assert "Relatórios (.md / HTML / PDF)" in plain_labels
 
     # Also verify non-Qt HTML payload has no plugin.qt section (so #tab-btn-qt remains display:none)
     html_plain = (no_qt_run_dir / "html" / "audit_report.html").read_text(encoding="utf-8")

@@ -353,6 +353,7 @@ class WorkspacePreferencesDTO:
     hash_binaries: bool = False
     default_qt_strategy: str = "remove_framework"
     default_misra_profile: str = "all"
+    kb_auto_update_enabled: bool = False
     rule_overrides: dict[str, dict[str, Any]] = field(default_factory=dict)
     custom_rules: list[dict[str, Any]] = field(default_factory=list)
     preferences_file: str = ""

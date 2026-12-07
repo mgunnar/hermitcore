@@ -42,7 +42,7 @@ from hermitcore.analyzers.risk_readiness import (
 )
 from hermitcore.pipeline import run_audit_pipeline
 from hermitcore.plugins.misra_iso.plugin import VALID_MISRA_PROFILES
-from hermitcore.plugins.qt.plugin import VALID_QT_STRATEGIES
+from hermitcore.plugins.qt.plugin import QT_STRATEGY_LABELS, VALID_QT_STRATEGIES
 from hermitcore.reporting.html_report import export_html_for_audit_dir
 from hermitcore.reporting.report_model import build_canonical_report_model_from_inventory
 from hermitcore.reporting.stack_summary import summarize_detected_stack
@@ -213,6 +213,7 @@ class AuditBackendService:
             },
             migration_modes=list(VALID_MIGRATION_MODES),
             qt_strategies=list(VALID_QT_STRATEGIES),
+            qt_strategy_labels=dict(QT_STRATEGY_LABELS),
             misra_profiles=list(VALID_MISRA_PROFILES),
             pdf_modes=["all", "dossier", "individual"],
             pdf_views=["full", "executive", "technical"],

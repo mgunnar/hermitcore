@@ -248,12 +248,19 @@ def build_scan_view(
             )
         )
 
+    qt_labels = state.catalog.qt_strategy_labels or {}
     qt_strategy_dd = ft.Dropdown(
         label="Estratégia Qt",
         value=state.qt_strategy,
-        width=200,
-        options=[ft.DropdownOption(key=s, text=s) for s in state.catalog.qt_strategies],
-        on_select=lambda e: setattr(state, "qt_strategy", e.control.value or "remove_framework"),
+        width=310,
+        options=[
+            ft.DropdownOption(key=s, text=qt_labels.get(s, s))
+            for s in state.catalog.qt_strategies
+        ],
+        on_select=lambda e: (
+            setattr(state, "qt_strategy", e.control.value or "remove_framework"),
+            state.save_app_settings(),
+        ),
     )
     misra_profile_dd = ft.Dropdown(
         label="Perfil MISRA / ISO",

@@ -3,7 +3,13 @@
 Todas as mudanças relevantes deste projeto seguem [Semantic Versioning](https://semver.org/) com tags anotadas no Git (`vX.Y.Z`) sobre a branch `main` para rastreabilidade e rollback imediato.
 
 ## [Unreleased] — `develop`
-- Próximos itens: validação prática do build portátil PyInstaller (`hermitcore.spec`) e adaptador opcional NIST NVD (CPE) no `tools/kb_manager/`.
+- Próximos itens: Onda 2 da Remoção de Qt (patches `.diff` mecânicos para Qt + parser XML de `.qrc`/`.ui` para `QFile(":/...")` e ciclo de vida `QObject(parent)`/`deleteLater()`), validação prática do build portátil PyInstaller (`hermitcore.spec`) e adaptador opcional NIST NVD (CPE) no `tools/kb_manager/`.
+
+## [0.11.0] — 2026-12-07 (`tag: v0.11.0`)
+- **Mesa de Cirurgia para Remoção de Qt — Onda 1 (`feat/qt-removal-workbench-wave1`):**
+  - **Remoção do Qt como prioridade padrão (`remove_framework`):** mantida `"Remover Qt Gradualmente (Padrão)"` como estratégia default, complementada pela nova estratégia `decouple_core` (*"Desacoplar Core (C++ Puro) + Manter Qt na UI"*) e rótulos amigáveis em português expostos via `CatalogInfoDTO.qt_strategy_labels` (`src/hermitcore/service/`).
+  - **Superfície API Pública (`.h`) vs. Interno (`.cpp`) & Quick Wins (`src/hermitcore/plugins/qt/plugin.py`):** cada unidade pareada agora classifica sua superfície (`impl_only` / *Só .cpp — Seguro Trocar Hoje*, `header_leaf` / *Header Folha*, `header_public` / *API Pública .h*, `ui_artifact`), destaca automaticamente **Quick Wins** (`is_quick_win`) no topo da fila, preserva a **lista real de consumidores (`consumer_units`)** com respeito a `--anonymize-paths`, registra todos os arquivos do par (`file_entries`), gera um **Roteiro Cirúrgico de Remoção (`removal_steps`)** por unidade e ignora APIs legadas já isoladas por `#if QT_VERSION` (`guarded_breaking_count`).
+  - **Workbench Interativo no HTML Offline (`html_report.py`) e na GUI Flet (`results_view.py`, `scan_view.py`, `settings_view.py`):** KPIs voltados à remoção (*Quick Wins*, *Só .cpp*, *API Pública .h*), **Lente de Visualização sem re-escanear** (*Remoção Total* vs. *Foco no Core/Domínio*), **Atalhos de 1 Clique**, filtro de **Superfície Qt** e **Raio-X Expansível da Unidade** com links diretos para `.h`/`.cpp`/`.ui` (preservando `← Voltar para Qt Framework`) e botão **"Copiar Roteiro (Markdown p/ PR)"** (`170 passed`, `FLET_WRAP_AUDIT_CLEAN`, `node --check` OK).
 
 ## [0.10.0] — 2026-12-07 (`tag: v0.10.0`)
 - **Análise Profunda do Qt Framework & Navegação Universal `← Voltar` — Onda 1 (`feat/qt-deep-analysis-and-nav-back`):**

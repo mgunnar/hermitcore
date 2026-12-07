@@ -15,6 +15,7 @@ from hermitcore.models.audit import ComponentSection
 from hermitcore.models.finding import EvidenceItem, Finding
 from hermitcore.rules import RuleDefinition, get_rules_for_owner
 from hermitcore.util.encoding import read_text_safely
+from hermitcore.util.safe_paths import anonymize_path_str, canonical_key
 
 VALID_QT_STRATEGIES = ("remove_framework", "upgrade", "audit_only")
 
@@ -35,12 +36,60 @@ _QT_MOC_RE = re.compile(
     re.MULTILINE,
 )
 _QT_SIGNAL_SLOT_MACRO_RE = re.compile(r"\b(?:SIGNAL|SLOT)\s*\([^)]*\)")
+_QT_MODERN_CONNECT_RE = re.compile(
+    r"\bconnect\s*\([^;\n]{0,240}&[A-Za-z_][A-Za-z0-9_:]*::[A-Za-z_][A-Za-z0-9_]*"
+)
+_QT_EVENT_LOOP_RE = re.compile(
+    r"\b(?:QThread|QTimer|QEventLoop|QThreadPool|QRunnable|QFutureWatcher|QtConcurrent|"
+    r"moveToThread|processEvents|QueuedConnection|BlockingQueuedConnection|invokeMethod)\b"
+)
+_QT_UI_TYPE_RE = re.compile(
+    r"\b(?:QWidget|QDialog|QMainWindow|QApplication|QGuiApplication|QMessageBox|QFileDialog|"
+    r"QPixmap|QImage|QIcon|QPainter|QMenu|QAction|QTreeView|QTableView|QListView|QLayout|QStyle)\b"
+)
+_QT_I18N_RE = re.compile(r"\b(?:QTranslator|QT_TR_NOOP|QT_TRANSLATE_NOOP|tr)\s*\(")
+_QT_SETTINGS_RE = re.compile(r"\bQSettings\b")
+_QT_NETWORK_RE = re.compile(
+    r"\b(?:QNetworkAccessManager|QNetworkReply|QNetworkRequest|QTcpSocket|QTcpServer|QUdpSocket|QSslSocket|QWebSocket)\b"
+)
+_QT_SQL_RE = re.compile(r"\b(?:QSqlDatabase|QSqlQuery|QSqlTableModel)\b")
 _QT_INCLUDE_RE = re.compile(
     r"^(?:qt[a-z0-9_]*/q[a-z0-9_.]*|q[a-z][a-z0-9_]*(?:\.h)?)$",
     re.IGNORECASE,
 )
 _QT_HEADER_EXTS = frozenset({".h", ".hh", ".hpp", ".hxx", ".inl", ".ipp"})
+_QT_UNIT_PAIR_EXTS = frozenset({
+    ".h", ".hh", ".hpp", ".hxx", ".inl", ".ipp",
+    ".c", ".cc", ".cpp", ".cxx", ".ui", ".qml",
+})
 _QT_ARTIFACT_EXTS = frozenset({".pro", ".pri", ".ui", ".qrc", ".qml"})
+_DOMAIN_PATH_SEGMENTS = frozenset({
+    "base", "core", "domain", "model", "models", "engine", "net", "network",
+    "service", "services", "backend", "bittorrent", "rss", "search", "webui",
+    "tracker", "storage", "logic", "common", "utils", "app",
+})
+_UI_PATH_SEGMENTS = frozenset({
+    "gui", "ui", "widgets", "widget", "views", "view", "dialogs", "dialog",
+    "qml", "desktop", "window", "windows", "tray", "forms", "frontend",
+})
+
+
+def _is_domain_layer_path(rel_path: str) -> bool:
+    """Return True when a relative path clearly sits in a non-UI domain/core layer."""
+    parts = {seg.lower() for seg in Path(rel_path.replace("\\", "/")).parts[:-1]}
+    if parts & _UI_PATH_SEGMENTS:
+        return False
+    return bool(parts & _DOMAIN_PATH_SEGMENTS)
+
+
+def _logical_unit_key_for_unowned(fpath: str) -> str:
+    """Group unowned `.h/.hpp/.cpp/.ui/.qml` files sharing `(parent_dir, stem)` into one logical unit."""
+    p = Path(fpath)
+    ext_l = p.suffix.lower()
+    if ext_l in _QT_UNIT_PAIR_EXTS:
+        parent_norm = p.parent.as_posix().lower()
+        return f"__unit__:{parent_norm}::{p.stem.lower()}"
+    return f"__unowned__:{fpath}"
 
 QT_RULES: tuple[RuleDefinition, ...] = get_rules_for_owner("plugin.qt")
 
@@ -142,7 +191,7 @@ class QtPlugin:
         proj_std_evs: dict[str, list[EvidenceItem]] = {}
         proj_std_groups: dict[str, set[str]] = {}
 
-        # Header leakage, MOC, UI/no-std, legacy SIGNAL/SLOT, and upgrade breaking APIs per project
+        # Header leakage, MOC, UI/no-std, legacy SIGNAL/SLOT, and upgrade breaking APIs per project/unit
         proj_header_leak_evs: dict[str, list[EvidenceItem]] = {}
         proj_moc_evs: dict[str, list[EvidenceItem]] = {}
         proj_ui_evs: dict[str, list[EvidenceItem]] = {}
@@ -150,13 +199,71 @@ class QtPlugin:
         proj_breaking_evs: dict[str, list[EvidenceItem]] = {}
         proj_breaking_names: dict[str, set[str]] = {}
 
+        # Deep Qt coupling diagnostics trackers
+        scope_files: dict[str, set[str]] = {}
+        scope_anchor: dict[str, tuple[str, int]] = {}
+        proj_event_loop_count: dict[str, int] = {}
+        proj_modern_connect_count: dict[str, int] = {}
+        proj_domain_leak_count: dict[str, int] = {}
+
+        event_loop_total = 0
+        event_loop_files: set[str] = set()
+        event_loop_symbols: dict[str, int] = {}
+        event_loop_samples: list[dict[str, Any]] = []
+
+        modern_connect_total = 0
+        legacy_connect_total = 0
+        legacy_connect_samples: list[dict[str, Any]] = []
+        moc_samples: list[dict[str, Any]] = []
+
+        domain_leak_total = 0
+        domain_leak_files: set[str] = set()
+        domain_leak_samples: list[dict[str, Any]] = []
+
+        i18n_total = 0
+        settings_total = 0
+        network_total = 0
+        sql_total = 0
+        subsystem_samples: list[dict[str, Any]] = []
+        breaking_api_counts: dict[str, int] = {}
+        breaking_api_samples: dict[str, list[dict[str, Any]]] = {}
+
         qt_artifact_files: dict[str, list[str]] = {ext: [] for ext in sorted(_QT_ARTIFACT_EXTS)}
+
+        root_path = Path(context.root).resolve(strict=False)
+
+        def _rel_display(fpath: str) -> str:
+            try:
+                return Path(fpath).resolve(strict=False).relative_to(root_path).as_posix()
+            except ValueError:
+                if config.anonymize_paths:
+                    return anonymize_path_str(fpath, root_path, True)
+                return fpath.replace("\\", "/")
+
+        def _safe_path(fpath: str) -> str:
+            if config.anonymize_paths:
+                return anonymize_path_str(fpath, root_path, True)
+            return fpath
 
         def _scope_keys_for_file(fpath: str) -> list[str]:
             owning = context.projects_for_file(fpath)
             if owning:
                 return [p.id for p in owning]
-            return [f"__unowned__:{fpath}"]
+            return [_logical_unit_key_for_unowned(fpath)]
+
+        def _record_scope_file(sk: str, fpath: str, line_no: int = 1) -> None:
+            scope_files.setdefault(sk, set()).add(fpath)
+            if sk not in scope_anchor:
+                scope_anchor[sk] = (fpath, max(1, int(line_no or 1)))
+            else:
+                cur_f, cur_l = scope_anchor[sk]
+                # Prefer header or cpp over .ui/.qrc when picking anchor line, or earlier non-1 line
+                cur_ext = Path(cur_f).suffix.lower()
+                new_ext = Path(fpath).suffix.lower()
+                if cur_ext in (".ui", ".qrc") and new_ext not in (".ui", ".qrc"):
+                    scope_anchor[sk] = (fpath, max(1, int(line_no or 1)))
+                elif cur_l <= 1 and line_no > 1 and new_ext in _QT_UNIT_PAIR_EXTS:
+                    scope_anchor[sk] = (fpath, int(line_no))
 
         # 1. Inspect qglobal.h / qtversion.h and Qt artifact files (.pro/.pri/.ui/.qrc/.qml) + CMakeLists.txt
         for df in result.discovered_files:
@@ -196,6 +303,7 @@ class QtPlugin:
                 if ext_l in (".ui", ".qrc", ".qml"):
                     mod_key = "QtQuick_Qml" if ext_l == ".qml" else "QtWidgets"
                     for sk in scopes:
+                        _record_scope_file(sk, df.path, 1)
                         proj_modules.setdefault(sk, set()).add(mod_key)
                         mod_proj_ids.setdefault(mod_key, set()).add(sk)
                         mod_files.setdefault(mod_key, set()).add(df.path)
@@ -250,10 +358,12 @@ class QtPlugin:
                 except Exception:
                     pass
 
-        # 2. Scan #include directives for Qt headers + header leakage
+        # 2. Scan #include directives for Qt headers + header leakage + domain->UI leaks
         for fpath, inc_list in artifacts.includes_by_file.items():
             scopes = _scope_keys_for_file(fpath)
             is_header = Path(fpath).suffix.lower() in _QT_HEADER_EXTS
+            rel_f = _rel_display(fpath)
+            is_domain_layer = _is_domain_layer_path(rel_f)
             for line_no, raw_inc, _delim, _res, guard in inc_list:
                 inc_norm = raw_inc.replace("\\", "/").strip()
                 mod_name = _classify_qt_header(inc_norm, qt_modules)
@@ -261,9 +371,26 @@ class QtPlugin:
                     continue
                 mod_files.setdefault(mod_name, set()).add(fpath)
                 tier = int(qt_modules.get(mod_name, {}).get("removal_tier", 3))
+                is_ui_mod = mod_name in ("QtWidgets", "QtGui", "QtQuick_Qml", "QtWebEngine", "QtSvg", "QtOpenGL")
+                if is_domain_layer and is_ui_mod:
+                    domain_leak_total += 1
+                    domain_leak_files.add(fpath)
+                    if len(domain_leak_samples) < 40:
+                        domain_leak_samples.append(
+                            {
+                                "path": _safe_path(fpath),
+                                "rel_path": rel_f,
+                                "line": line_no,
+                                "symbol": f"{mod_name} (#include <{inc_norm}>)",
+                                "snippet": f"#include <{inc_norm}>",
+                            }
+                        )
                 for sk in scopes:
+                    _record_scope_file(sk, fpath, line_no)
                     proj_modules.setdefault(sk, set()).add(mod_name)
                     mod_proj_ids.setdefault(mod_name, set()).add(sk)
+                    if is_domain_layer and is_ui_mod:
+                        proj_domain_leak_count[sk] = proj_domain_leak_count.get(sk, 0) + 1
                     if is_header:
                         evs = proj_header_leak_evs.setdefault(sk, [])
                         if len(evs) < 50:
@@ -304,11 +431,15 @@ class QtPlugin:
             else None
         )
 
-        # 3. Scan comment/string-stripped C++ code for Qt symbols, MOC macros, SIGNAL/SLOT, and breaking APIs
+        # 3. Scan comment/string-stripped C++ code for Qt symbols, MOC macros, SIGNAL/SLOT,
+        #    event loop/threading, subsystems, domain->UI leaks, and breaking APIs
         for fpath, code_only in artifacts.sanitized_code_by_file.items():
             raw_lines = artifacts.raw_lines_by_file.get(fpath, [])
             line_guards = artifacts.line_guards_by_file.get(fpath, {})
             scopes = _scope_keys_for_file(fpath)
+            rel_f = _rel_display(fpath)
+            safe_f = _safe_path(fpath)
+            is_domain_layer = _is_domain_layer_path(rel_f)
 
             # 3a. Std-replaceable Qt types
             for group_name, pat in std_regexes:
@@ -319,6 +450,7 @@ class QtPlugin:
                     std_group_symbols_seen.setdefault(group_name, set()).add(sym)
                     mod_files.setdefault("QtCore", set()).add(fpath)
                     for sk in scopes:
+                        _record_scope_file(sk, fpath, ln)
                         proj_modules.setdefault(sk, set()).add("QtCore")
                         mod_proj_ids.setdefault("QtCore", set()).add(sk)
                         std_group_projs.setdefault(group_name, set()).add(sk)
@@ -340,29 +472,116 @@ class QtPlugin:
                 ln = code_only.count("\n", 0, m.start()) + 1
                 snip = raw_lines[ln - 1].strip() if ln <= len(raw_lines) else m.group(0).strip()
                 mod_files.setdefault("QtCore", set()).add(fpath)
+                if len(moc_samples) < 35:
+                    moc_samples.append(
+                        {"path": safe_f, "rel_path": rel_f, "line": ln, "symbol": m.group(0).strip(), "snippet": snip[:160]}
+                    )
                 for sk in scopes:
+                    _record_scope_file(sk, fpath, ln)
                     proj_modules.setdefault(sk, set()).add("QtCore")
                     mod_proj_ids.setdefault("QtCore", set()).add(sk)
                     evs = proj_moc_evs.setdefault(sk, [])
                     if len(evs) < 50:
                         evs.append(EvidenceItem(path=fpath, line_start=ln, line_end=ln, snippet=snip))
 
-            # 3c. Legacy string-based SIGNAL() / SLOT()
+            # 3c. Legacy string-based SIGNAL() / SLOT() & modern pointer-to-member connect()
             for m in _QT_SIGNAL_SLOT_MACRO_RE.finditer(code_only):
                 ln = code_only.count("\n", 0, m.start()) + 1
                 snip = raw_lines[ln - 1].strip() if ln <= len(raw_lines) else m.group(0)
+                legacy_connect_total += 1
+                if len(legacy_connect_samples) < 35:
+                    legacy_connect_samples.append(
+                        {"path": safe_f, "rel_path": rel_f, "line": ln, "symbol": "SIGNAL/SLOT", "snippet": snip[:160]}
+                    )
                 for sk in scopes:
+                    _record_scope_file(sk, fpath, ln)
                     evs = proj_sigslot_evs.setdefault(sk, [])
                     if len(evs) < 40:
                         evs.append(EvidenceItem(path=fpath, line_start=ln, line_end=ln, snippet=snip))
 
-            # 3d. Qt 4/5 -> Qt 6 breaking/removed APIs
+            for m in _QT_MODERN_CONNECT_RE.finditer(code_only):
+                modern_connect_total += 1
+                for sk in scopes:
+                    proj_modern_connect_count[sk] = proj_modern_connect_count.get(sk, 0) + 1
+
+            # 3d. Event loop & Qt threading coupling
+            for m in _QT_EVENT_LOOP_RE.finditer(code_only):
+                sym = m.group(0)
+                ln = code_only.count("\n", 0, m.start()) + 1
+                snip = raw_lines[ln - 1].strip() if ln <= len(raw_lines) else sym
+                event_loop_total += 1
+                event_loop_files.add(fpath)
+                event_loop_symbols[sym] = event_loop_symbols.get(sym, 0) + 1
+                if len(event_loop_samples) < 40:
+                    event_loop_samples.append(
+                        {"path": safe_f, "rel_path": rel_f, "line": ln, "symbol": sym, "snippet": snip[:160]}
+                    )
+                for sk in scopes:
+                    _record_scope_file(sk, fpath, ln)
+                    proj_event_loop_count[sk] = proj_event_loop_count.get(sk, 0) + 1
+
+            # 3e. Domain -> UI boundary leaks via UI widget types inside domain/core/base files
+            if is_domain_layer:
+                file_had_leak = fpath in domain_leak_files
+                for m in _QT_UI_TYPE_RE.finditer(code_only):
+                    sym = m.group(0)
+                    ln = code_only.count("\n", 0, m.start()) + 1
+                    snip = raw_lines[ln - 1].strip() if ln <= len(raw_lines) else sym
+                    domain_leak_total += 1
+                    domain_leak_files.add(fpath)
+                    if not file_had_leak and len(domain_leak_samples) < 40:
+                        domain_leak_samples.append(
+                            {"path": safe_f, "rel_path": rel_f, "line": ln, "symbol": sym, "snippet": snip[:160]}
+                        )
+                        file_had_leak = True
+                    for sk in scopes:
+                        _record_scope_file(sk, fpath, ln)
+                        proj_domain_leak_count[sk] = proj_domain_leak_count.get(sk, 0) + 1
+
+            # 3f. Subsystems: i18n, QSettings, QtNetwork, QtSql (only if file already touches Qt or matches strong Qt type)
+            for m in _QT_SETTINGS_RE.finditer(code_only):
+                settings_total += 1
+                if len(subsystem_samples) < 35:
+                    ln = code_only.count("\n", 0, m.start()) + 1
+                    snip = raw_lines[ln - 1].strip() if ln <= len(raw_lines) else "QSettings"
+                    subsystem_samples.append(
+                        {"path": safe_f, "rel_path": rel_f, "line": ln, "symbol": "QSettings (Persistência)", "snippet": snip[:160]}
+                    )
+            for m in _QT_NETWORK_RE.finditer(code_only):
+                network_total += 1
+                if len(subsystem_samples) < 35:
+                    ln = code_only.count("\n", 0, m.start()) + 1
+                    snip = raw_lines[ln - 1].strip() if ln <= len(raw_lines) else m.group(0)
+                    subsystem_samples.append(
+                        {"path": safe_f, "rel_path": rel_f, "line": ln, "symbol": f"{m.group(0)} (QtNetwork)", "snippet": snip[:160]}
+                    )
+            for m in _QT_SQL_RE.finditer(code_only):
+                sql_total += 1
+                if len(subsystem_samples) < 35:
+                    ln = code_only.count("\n", 0, m.start()) + 1
+                    snip = raw_lines[ln - 1].strip() if ln <= len(raw_lines) else m.group(0)
+                    subsystem_samples.append(
+                        {"path": safe_f, "rel_path": rel_f, "line": ln, "symbol": f"{m.group(0)} (QtSql)", "snippet": snip[:160]}
+                    )
+            if any(sk in proj_modules for sk in scopes):
+                i18n_hits = list(_QT_I18N_RE.finditer(code_only))
+                if i18n_hits:
+                    i18n_total += len(i18n_hits)
+
+            # 3g. Qt 4/5 -> Qt 6 breaking/removed APIs
             if breaking_regex is not None:
                 for m in breaking_regex.finditer(code_only):
                     api = m.group(0)
                     ln = code_only.count("\n", 0, m.start()) + 1
                     snip = raw_lines[ln - 1].strip() if ln <= len(raw_lines) else api
+                    breaking_api_counts[api] = breaking_api_counts.get(api, 0) + 1
+                    b_samps = breaking_api_samples.setdefault(api, [])
+                    if len(b_samps) < 10:
+                        b_samps.append(
+                            {"path": safe_f, "rel_path": rel_f, "line": ln, "symbol": api, "snippet": snip[:160]}
+                        )
                     for sk in scopes:
+                        _record_scope_file(sk, fpath, ln)
                         proj_breaking_names.setdefault(sk, set()).add(api)
                         evs = proj_breaking_evs.setdefault(sk, [])
                         if len(evs) < 40:
@@ -481,8 +700,47 @@ class QtPlugin:
                 )
             )
 
-        # 6. Compute per-project 3-Tier removal readiness & topological attack wave
+        # 5b. Compute real incoming #include fan-in per scope (critical for CMake / unowned logical units)
+        file_canon_to_scopes: dict[str, set[str]] = {}
+        rel_suffix_to_scopes: dict[str, set[str]] = {}
+        basename_to_scopes: dict[str, set[str]] = {}
+
+        for sk, fset in scope_files.items():
+            for fp in fset:
+                file_canon_to_scopes.setdefault(canonical_key(fp), set()).add(sk)
+                rel_l = _rel_display(fp).replace("\\", "/").lower()
+                parts = [seg for seg in rel_l.split("/") if seg]
+                for idx in range(len(parts)):
+                    suffix = "/".join(parts[idx:])
+                    rel_suffix_to_scopes.setdefault(suffix, set()).add(sk)
+                if parts:
+                    basename_to_scopes.setdefault(parts[-1], set()).add(sk)
+
+        include_fan_in_by_scope: dict[str, set[str]] = {}
+        for includer_path, inc_list in artifacts.includes_by_file.items():
+            includer_scopes = set(_scope_keys_for_file(includer_path))
+            for _ln, raw_inc, _delim, resolved_path, _guard in inc_list:
+                target_scopes: set[str] | None = None
+                if resolved_path:
+                    target_scopes = file_canon_to_scopes.get(canonical_key(resolved_path))
+                if not target_scopes:
+                    inc_norm = raw_inc.replace("\\", "/").strip().lstrip("./").lower()
+                    if inc_norm:
+                        target_scopes = rel_suffix_to_scopes.get(inc_norm)
+                        if not target_scopes:
+                            bname = inc_norm.rsplit("/", 1)[-1]
+                            cand = basename_to_scopes.get(bname)
+                            if cand and len(cand) == 1:
+                                target_scopes = cand
+                if target_scopes:
+                    for ts in target_scopes:
+                        external = includer_scopes - {ts}
+                        if external:
+                            include_fan_in_by_scope.setdefault(ts, set()).update(external)
+
+        # 6. Compute per-project / per-logical-unit 3-Tier removal readiness & topological attack wave
         tier_rows: list[tuple[int, int, list[str]]] = []
+        qt_units: list[dict[str, Any]] = []
         tier_counts = {1: 0, 2: 0, 3: 0}
 
         all_scopes = sorted(
@@ -494,11 +752,34 @@ class QtPlugin:
         for sk in all_scopes:
             proj = context.get_project(sk)
             projs_list = [proj] if proj else []
-            p_name = proj.name if proj else Path(sk.replace("__unowned__:", "")).name
+            s_files = sorted(scope_files.get(sk, set()))
+            anchor_file, anchor_line = scope_anchor.get(sk, (s_files[0] if s_files else "", 1))
+            anchor_rel = _rel_display(anchor_file) if anchor_file else ""
+            anchor_safe = _safe_path(anchor_file) if anchor_file else ""
+
+            if proj is not None:
+                p_name = proj.name
+                unit_display = proj.name
+            elif sk.startswith("__unit__:"):
+                exts = sorted({Path(fp).suffix.lower() for fp in s_files if Path(fp).suffix})
+                if anchor_rel:
+                    rel_p = Path(anchor_rel)
+                    stem_rel = (rel_p.parent / rel_p.stem).as_posix() if str(rel_p.parent) not in ("", ".") else rel_p.stem
+                else:
+                    stem_rel = sk.split("::")[-1]
+                p_name = Path(stem_rel).name
+                unit_display = f"{stem_rel} ({', '.join(exts)})" if exts else stem_rel
+            else:
+                raw_unowned = sk.replace("__unowned__:", "")
+                p_name = Path(raw_unowned).name
+                unit_display = _rel_display(raw_unowned)
+
             p_ids = [proj.id] if proj else []
             p_names = [proj.name] if proj else []
             sols = context.solutions_for_projects(projs_list)
-            consumers = context.downstream_consumer_count(projs_list)
+            proj_consumers = context.downstream_consumer_count(projs_list)
+            inc_consumers = len(include_fan_in_by_scope.get(sk, set()))
+            consumers = max(proj_consumers, inc_consumers)
 
             mods = sorted(proj_modules.get(sk, set()))
             has_tier3 = bool(proj_ui_evs.get(sk)) or any(
@@ -524,19 +805,56 @@ class QtPlugin:
                 if tier == 2
                 else "Onda 4 (Isolar UI/Subsistemas)"
             )
+            moc_cnt = len(proj_moc_evs.get(sk, []))
+            ui_cnt = len(proj_ui_evs.get(sk, []))
+            ev_loop_cnt = proj_event_loop_count.get(sk, 0)
+            dom_leak_cnt = proj_domain_leak_count.get(sk, 0)
+            legacy_sig_cnt = len(proj_sigslot_evs.get(sk, []))
+            modern_sig_cnt = proj_modern_connect_count.get(sk, 0)
+
+            acop_parts = [f"MOC={moc_cnt}", f"UI={ui_cnt}"]
+            if ev_loop_cnt > 0:
+                acop_parts.append(f"Loop={ev_loop_cnt}")
+            if dom_leak_cnt > 0:
+                acop_parts.append(f"LeakUI={dom_leak_cnt}")
+
             tier_rows.append(
                 (
                     tier,
                     consumers,
                     [
-                        p_name,
+                        unit_display,
                         tier_label,
                         wave,
                         str(consumers),
                         ", ".join(mods[:5]) or "QtCore",
-                        f"MOC={len(proj_moc_evs.get(sk, []))}, UI={len(proj_ui_evs.get(sk, []))}",
+                        ", ".join(acop_parts),
                     ],
                 )
+            )
+            qt_units.append(
+                {
+                    "unit_name": unit_display,
+                    "short_name": p_name,
+                    "path": anchor_safe,
+                    "rel_path": anchor_rel,
+                    "line": anchor_line,
+                    "files": [_rel_display(fp) for fp in s_files[:12]],
+                    "files_count": len(s_files),
+                    "tier": tier,
+                    "tier_label": tier_label,
+                    "wave": wave,
+                    "consumers": consumers,
+                    "modules": mods or ["QtCore"],
+                    "moc_count": moc_cnt,
+                    "ui_count": ui_cnt,
+                    "event_loop_count": ev_loop_cnt,
+                    "domain_ui_leak_count": dom_leak_cnt,
+                    "legacy_connect_count": legacy_sig_cnt,
+                    "modern_connect_count": modern_sig_cnt,
+                    "std_groups": sorted(proj_std_groups.get(sk, set())),
+                    "breaking_apis": sorted(proj_breaking_names.get(sk, set())),
+                }
             )
 
             # Emit strategy-aware findings
@@ -718,8 +1036,63 @@ class QtPlugin:
                 )
 
         # 7. Build structured ComponentSection (rendered automatically in JSON, Markdown summary, and PDFs)
-        tier_rows.sort(key=lambda item: (item[0], item[1], item[2][0].lower()))
+        tier_rows.sort(key=lambda item: (item[0], -item[1], item[2][0].lower()))
         removal_table_rows = [row for _, _, row in tier_rows]
+        qt_units.sort(
+            key=lambda u: (
+                int(u["tier"]),
+                -int(u["consumers"]),
+                -int(u["domain_ui_leak_count"]),
+                -int(u["event_loop_count"]),
+                str(u["unit_name"]).lower(),
+            )
+        )
+
+        breaking_deep_list = [
+            {
+                "api": api,
+                "count": cnt,
+                "severity": str(breaking_apis.get(api, {}).get("severity", "High")),
+                "replacement": str(breaking_apis.get(api, {}).get("replacement", "")),
+                "samples": breaking_api_samples.get(api, [])[:8],
+            }
+            for api, cnt in sorted(breaking_api_counts.items(), key=lambda kv: (-kv[1], kv[0]))
+        ]
+        qt_deep_metrics: dict[str, Any] = {
+            "event_loop_threading": {
+                "count": event_loop_total,
+                "files_count": len(event_loop_files),
+                "symbols": dict(sorted(event_loop_symbols.items(), key=lambda kv: (-kv[1], kv[0]))),
+                "samples": event_loop_samples[:30],
+            },
+            "signals_slots": {
+                "moc_macro_count": sum(len(v) for v in proj_moc_evs.values()),
+                "legacy_connect_count": legacy_connect_total,
+                "modern_connect_count": modern_connect_total,
+                "legacy_samples": legacy_connect_samples[:25],
+                "moc_samples": moc_samples[:25],
+            },
+            "domain_ui_leaks": {
+                "count": domain_leak_total,
+                "files_count": len(domain_leak_files),
+                "samples": domain_leak_samples[:30],
+            },
+            "subsystems_resources": {
+                "ui_files": len(qt_artifact_files.get(".ui", [])),
+                "qrc_files": len(qt_artifact_files.get(".qrc", [])),
+                "qml_files": len(qt_artifact_files.get(".qml", [])),
+                "pro_pri_files": len(qt_artifact_files.get(".pro", [])) + len(qt_artifact_files.get(".pri", [])),
+                "i18n_count": i18n_total,
+                "settings_count": settings_total,
+                "network_count": network_total,
+                "sql_count": sql_total,
+                "samples": subsystem_samples[:25],
+            },
+            "breaking_apis": {
+                "count": sum(breaking_api_counts.values()),
+                "apis": breaking_deep_list[:25],
+            },
+        }
 
         std_table_rows: list[list[str]] = []
         for grp, projs_set in sorted(std_group_projs.items()):
@@ -772,8 +1145,8 @@ class QtPlugin:
         if removal_table_rows:
             tables.append(
                 {
-                    "title": "Plano de Remoção Gradual do Qt por Projeto (Camada e Onda Topológica)",
-                    "headers": ["Projeto", "Camada de Remoção", "Onda Sugerida", "Consumidores", "Módulos Qt", "Acoplamentos"],
+                    "title": "Plano de Remoção Gradual do Qt por Unidade Lógica (Camada e Onda Topológica)",
+                    "headers": ["Unidade / Projeto", "Camada de Remoção", "Onda Sugerida", "Consumidores", "Módulos Qt", "Acoplamentos"],
                     "rows": removal_table_rows,
                 }
             )
@@ -781,7 +1154,7 @@ class QtPlugin:
             tables.append(
                 {
                     "title": "Mapeamento Concreto Qt -> C++ Standard Library (std::)",
-                    "headers": ["Grupo / Tipos Qt", "Equivalente C++ std::", "Padrão", "Projetos", "Cuidados Semânticos"],
+                    "headers": ["Grupo / Tipos Qt", "Equivalente C++ std::", "Padrão", "Unidades", "Cuidados Semânticos"],
                     "rows": std_table_rows,
                 }
             )
@@ -789,7 +1162,7 @@ class QtPlugin:
             tables.append(
                 {
                     "title": "Módulos Qt Detectados e Alcance no Grafo",
-                    "headers": ["Módulo", "Categoria", "Camada", "Proj. Diretos", "Proj. Transitivos", "Arquivos"],
+                    "headers": ["Módulo", "Categoria", "Camada", "Unid. Diretas", "Proj. Transitivos", "Arquivos"],
                     "rows": mod_table_rows,
                 }
             )
@@ -801,7 +1174,7 @@ class QtPlugin:
             )
         if tier_counts[3] > 0:
             undetermined.append(
-                f"{tier_counts[3]} projeto(s) em Tier 3 (UI/QML/Network/SQL) requerem decisão arquitetural sobre biblioteca substituta ou isolamento de fronteira."
+                f"{tier_counts[3]} unidade(s)/projeto(s) em Tier 3 (UI/QML/Network/SQL) requerem decisão arquitetural sobre biblioteca substituta ou isolamento de fronteira."
             )
 
         consolidator.add_section(
@@ -811,8 +1184,9 @@ class QtPlugin:
                 display_name=self.display_name,
                 summary=(
                     f"Qt detectado (versão: {ver_display}, origem: `{version_source}`, estratégia: `{strategy}`); "
-                    f"{len(mod_proj_ids)} módulo(s), {len(all_scopes)} projeto(s)/escopo(s) "
-                    f"(Tier 1 std::={tier_counts[1]}, Tier 2 MOC={tier_counts[2]}, Tier 3 UI/Subsistemas={tier_counts[3]})."
+                    f"{len(mod_proj_ids)} módulo(s), {len(all_scopes)} unidade(s) lógica(s) "
+                    f"(Tier 1 std::={tier_counts[1]}, Tier 2 MOC={tier_counts[2]}, Tier 3 UI/Subsistemas={tier_counts[3]}; "
+                    f"Event Loop={event_loop_total}, Vazamentos Domínio->UI={domain_leak_total})."
                 ),
                 detected=True,
                 metrics={
@@ -821,16 +1195,31 @@ class QtPlugin:
                     "detected_versions": sorted(detected_versions),
                     "major_versions": sorted(major_versions_seen),
                     "modules_detected": len(mod_proj_ids),
+                    "logical_units_count": len(qt_units),
                     "projects_tier1_std": tier_counts[1],
                     "projects_tier2_moc": tier_counts[2],
                     "projects_tier3_ui": tier_counts[3],
                     "qt_libraries": sorted(qt_libs_seen),
+                    "event_loop_count": event_loop_total,
+                    "event_loop_files_count": len(event_loop_files),
+                    "modern_connect_count": modern_connect_total,
+                    "legacy_connect_count": legacy_connect_total,
+                    "domain_ui_leak_count": domain_leak_total,
+                    "domain_ui_leak_files_count": len(domain_leak_files),
+                    "i18n_count": i18n_total,
+                    "settings_count": settings_total,
+                    "network_count": network_total,
+                    "sql_count": sql_total,
+                    "artifact_counts": {ext: len(paths) for ext, paths in sorted(qt_artifact_files.items())},
+                    "qt_units": qt_units,
+                    "qt_deep": qt_deep_metrics,
                 },
                 tables=tables,
                 observed_facts=[
                     f"Versão Qt observada/inferida: {ver_display} (fonte: {version_source}).",
                     f"Artefatos específicos Qt descobertos: {artifacts_summary or 'nenhum (.pro/.pri/.ui/.qrc/.qml)'}.",
-                    f"Distribuição de prontidão para remoção: Tier 1 (std:: direto)={tier_counts[1]}, Tier 2 (MOC/Signals)={tier_counts[2]}, Tier 3 (UI/Subsistemas)={tier_counts[3]}.",
+                    f"Distribuição por unidade lógica (.h/.cpp/.ui pareados): Tier 1 (std:: direto)={tier_counts[1]}, Tier 2 (MOC/Signals)={tier_counts[2]}, Tier 3 (UI/Subsistemas)={tier_counts[3]}.",
+                    f"Acoplamentos profundos: Event Loop/Threading={event_loop_total} ocorr. ({len(event_loop_files)} arquivo(s)); connect moderno={modern_connect_total} vs SIGNAL/SLOT legado={legacy_connect_total}; vazamentos Domínio->UI={domain_leak_total} ocorr. ({len(domain_leak_files)} arquivo(s)).",
                 ],
                 inferences=[
                     "Projetos em Tier 1 com zero consumidores (Onda 1) oferecem o menor risco para iniciar a remoção gradual de Qt para C++ Standard Library.",

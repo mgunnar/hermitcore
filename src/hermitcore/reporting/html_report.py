@@ -777,6 +777,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
   <button class="tab-btn" data-tab="tasks"><svg width="14" height="14" viewBox="0 0 24 24" style="vertical-align:-2px;margin-right:5px;"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm1 11h-5v-2h3V6h2v7z" fill="#34d399"/></svg>Tarefas &amp; Horas (<span id="cnt-tasks">0</span>)</button>
   <button class="tab-btn" data-tab="quality"><svg width="14" height="14" viewBox="0 0 24 24" style="vertical-align:-2px;margin-right:5px;"><path d="M12 4a9 9 0 0 0-9 9c0 2.7 1.2 5.1 3.1 6.7l1.4-1.4A7 7 0 1 1 19 13c0 1.9-.8 3.6-2 4.9l1.4 1.4A8.96 8.96 0 0 0 21 13a9 9 0 0 0-9-9zm0 4v5l3.5 3.5 1.4-1.4-2.9-2.9V8h-2z" fill="#38bdf8"/></svg>Qualidade &amp; Complexidade (<span id="cnt-quality">0</span>)</button>
   <button class="tab-btn" data-tab="security"><svg width="14" height="14" viewBox="0 0 24 24" style="vertical-align:-2px;margin-right:5px;"><path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm0 11h-2V7h2v6zm0 4h-2v-2h2v2z" fill="#f87171"/></svg>Seguran&ccedil;a CWE (<span id="cnt-security">0</span>)</button>
+  <button class="tab-btn" id="tab-btn-qt" data-tab="qt" style="display:none;"><svg width="14" height="14" viewBox="0 0 24 24" style="vertical-align:-2px;margin-right:5px;"><rect x="2" y="3" width="20" height="18" rx="4" fill="#41cd52"/><text x="12" y="16" text-anchor="middle" fill="#0b1120" font-size="11" font-weight="800">Qt</text></svg>Qt Framework (<span id="cnt-qt">0</span>)</button>
   <button class="tab-btn" data-tab="components"><svg width="14" height="14" viewBox="0 0 24 24" style="vertical-align:-2px;margin-right:5px;"><path d="M12 2L2 7l10 5 10-5-10-5zm0 7.2L4.2 13 12 16.8 19.8 13 12 9.2zm0 5.8l-7.8 3.8L12 22.6l7.8-3.8L12 15z" fill="#c084fc"/></svg>Componentes &amp; Matrizes (<span id="cnt-sections">0</span>)</button>
   <button class="tab-btn" data-tab="patches"><svg width="14" height="14" viewBox="0 0 24 24" style="vertical-align:-2px;margin-right:5px;"><path d="M18 20H4V6h9V4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-9h-2v9zm-7.79-3.17l-1.96-2.36L5.5 18h11l-3.54-4.71zM20 4V1h-2v3h-3v2h3v2.99h2V6h3V4h-3z" fill="#2dd4bf"/></svg>Patches .diff (<span id="cnt-patches">0</span>)</button>
   <button class="tab-btn" data-tab="markdown"><svg width="14" height="14" viewBox="0 0 24 24" style="vertical-align:-2px;margin-right:5px;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z" fill="#94a3b8"/></svg>Relat&oacute;rios .md (<span id="cnt-md">0</span>)</button>
@@ -840,6 +841,9 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
 
   <!-- TAB 3c: SECURITY (CWE) -->
   <section class="panel" id="panel-security"></section>
+
+  <!-- TAB 3d: CONDITIONAL DEDICATED QT FRAMEWORK ANALYSIS -->
+  <section class="panel" id="panel-qt"></section>
 
   <!-- TAB 4: COMPONENT MATRICES -->
   <section class="panel" id="panel-components"></section>
@@ -1031,13 +1035,28 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
 
   const qualityIssues = DATA.issues.filter(it => String(it.rule_id || "").startsWith("QUAL-") || it.origin_component === "core.code_quality");
   const securityIssues = DATA.issues.filter(it => String(it.rule_id || "").startsWith("SEC-") || it.origin_component === "core.security_cwe");
-  const otherSections = DATA.sections.filter(s => s.component_id !== "core.code_quality" && s.component_id !== "core.security_cwe" && s.component_id !== "core.vuln_intel");
+  const qtSection = DATA.sections.find(s => s.component_id === "plugin.qt") || null;
+  const otherSections = DATA.sections.filter(s =>
+    s.component_id !== "core.code_quality" &&
+    s.component_id !== "core.security_cwe" &&
+    s.component_id !== "core.vuln_intel" &&
+    s.component_id !== "plugin.qt"
+  );
 
   document.getElementById("cnt-issues").textContent = DATA.issues.length;
   document.getElementById("cnt-files").textContent = DATA.files.length;
   document.getElementById("cnt-tasks").textContent = DATA.tasks.length;
   document.getElementById("cnt-quality").textContent = qualityIssues.length;
   document.getElementById("cnt-security").textContent = securityIssues.length;
+  if (qtSection) {
+    const qtBtn = document.getElementById("tab-btn-qt");
+    const qtUnitsCount = (qtSection.metrics && Array.isArray(qtSection.metrics.qt_units))
+      ? qtSection.metrics.qt_units.length
+      : Number((qtSection.metrics && qtSection.metrics.logical_units_count) || 0);
+    if (qtBtn) qtBtn.style.display = "";
+    const qtCntEl = document.getElementById("cnt-qt");
+    if (qtCntEl) qtCntEl.textContent = qtUnitsCount;
+  }
   document.getElementById("cnt-sections").textContent = otherSections.length;
   document.getElementById("cnt-patches").textContent = (DATA.patches && DATA.patches.exists) ? DATA.patches.files_count : 0;
   document.getElementById("cnt-md").textContent = DATA.markdown_reports.length;
@@ -1413,12 +1432,63 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     if (ov) ov.innerHTML = `<div class="card" style="border-color:#ef4444;color:#fca5a5;"><strong>Erro ao renderizar resumo:</strong> ${esc(err && err.message ? err.message : String(err))}</div>`;
   }
 
-  // Tab switching
+  // Tab switching & Universal Back-Navigation stack
+  let activeTabId = "overview";
+  const TAB_LABELS = {
+    overview: "In\u00edcio & Evolu\u00e7\u00e3o",
+    issues: "Issues",
+    files: "Arquivos & C\u00f3digo",
+    tasks: "Tarefas & Horas",
+    quality: "Qualidade & Complexidade",
+    security: "Seguran\u00e7a CWE",
+    qt: "Qt Framework",
+    components: "Componentes & Matrizes",
+    patches: "Patches .diff",
+    md: "Relat\u00f3rios .md"
+  };
+  window._navBackStack = [];
+
   function switchTab(tabId) {
+    activeTabId = tabId;
     document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tabId));
     document.querySelectorAll(".panel").forEach(p => p.classList.toggle("active", p.id === "panel-" + tabId));
   }
   document.querySelectorAll(".tab-btn").forEach(b => b.addEventListener("click", () => switchTab(b.dataset.tab)));
+
+  window.navBackFromExplorer = function() {
+    if (!window._navBackStack.length) return;
+    const entry = window._navBackStack.pop();
+    if (entry && entry.tabId) {
+      switchTab(entry.tabId);
+      setTimeout(() => {
+        try { window.scrollTo({ top: Number(entry.scrollY || 0), behavior: "smooth" }); } catch (_e) {}
+      }, 25);
+    }
+  };
+
+  function _navBackBarHtml() {
+    if (!window._navBackStack.length) return "";
+    const top = window._navBackStack[window._navBackStack.length - 1];
+    const ctxTxt = top.contextLabel ? ` (${top.contextLabel})` : "";
+    const depthTxt = window._navBackStack.length > 1 ? ` &middot; hist\u00f3rico: ${window._navBackStack.length}` : "";
+    return `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 12px;margin-bottom:10px;border-radius:8px;background:#1e3a5f44;border:1px solid #3b82f688;">
+        <button class="btn-link primary" id="btn-nav-back" style="margin:0;font-weight:700;">&larr; Voltar para ${esc(top.label)}${esc(ctxTxt)}</button>
+        <span style="font-size:11px;color:var(--muted);">Navega&ccedil;&atilde;o de refer&ecirc;ncia original${depthTxt}</span>
+      </div>`;
+  }
+
+  function _findFileRecord(filePath) {
+    if (!filePath) return null;
+    const direct = DATA.files.find(f => f.path === filePath || f.rel_path === filePath);
+    if (direct) return direct;
+    const norm = String(filePath).replace(/\\\\/g, "/").replace(/^\\.\\//, "").toLowerCase();
+    return DATA.files.find(f => {
+      const fp = String(f.path || "").replace(/\\\\/g, "/").toLowerCase();
+      const rp = String(f.rel_path || "").replace(/\\\\/g, "/").toLowerCase();
+      return fp === norm || rp === norm || rp.endsWith("/" + norm) || norm.endsWith("/" + rp);
+    }) || null;
+  }
 
   // Populate filter dropdowns
   const compSel = document.getElementById("f-comp");
@@ -1430,11 +1500,40 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     const o = document.createElement("option"); o.value = p; o.textContent = p; projSel.appendChild(o);
   });
 
-  // Jump to SonarQube file viewer at exact line
-  window.openFileInExplorer = function(filePath, targetLine) {
+  // Jump to SonarQube file viewer at exact line (with automatic Back-Navigation push)
+  window.openFileInExplorer = function(filePath, targetLine, originMeta) {
+    const origTab = (originMeta && originMeta.tabId) ? originMeta.tabId : activeTabId;
+    if (origTab && origTab !== "files") {
+      window._navBackStack.push({
+        tabId: origTab,
+        label: (originMeta && originMeta.label) || TAB_LABELS[origTab] || origTab,
+        contextLabel: (originMeta && originMeta.contextLabel) || "",
+        scrollY: window.scrollY || document.documentElement.scrollTop || 0
+      });
+      if (window._navBackStack.length > 30) window._navBackStack.shift();
+    }
     switchTab("files");
-    const idx = DATA.files.findIndex(f => f.path === filePath);
-    if (idx >= 0) renderFileCode(DATA.files[idx], targetLine);
+    const rec = _findFileRecord(filePath);
+    if (rec) {
+      renderFileCode(rec, targetLine);
+    } else {
+      const viewer = document.getElementById("file-viewer");
+      if (viewer) {
+        const cleanNorm = String(filePath || "").replace(/\\\\/g, "/");
+        const vscodeHref = cleanNorm ? `vscode://file/${cleanNorm.replace(/^\\/+/, "")}${targetLine ? ":" + Number(targetLine) : ""}` : "";
+        viewer.innerHTML = `
+          ${_navBackBarHtml()}
+          <div class="card">
+            <h3 style="margin:0 0 6px 0;word-break:break-all;">${esc(filePath || "Arquivo")}</h3>
+            <p style="margin:0 0 10px 0;color:var(--muted);font-size:12.5px;">
+              Este arquivo n\u00e3o possui c\u00f3digo inline embarcado (ex.: artefato .ui/.qrc ou arquivo sem apontamento direto), mas pode ser aberto no editor local na linha ${Number(targetLine || 1)}.
+            </p>
+            ${vscodeHref ? `<a class="btn-link primary" href="${esc(vscodeHref)}">Abrir no VS Code (L${Number(targetLine || 1)})</a>` : ""}
+          </div>`;
+        const backBtn = document.getElementById("btn-nav-back");
+        if (backBtn) backBtn.addEventListener("click", () => window.navBackFromExplorer());
+      }
+    }
   };
 
   // --- ISSUES TAB ---
@@ -1456,6 +1555,13 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         if (!hay.includes(q)) return false;
       }
       return true;
+    });
+    const sevRank = { Critical: 0, High: 1, Medium: 2, Low: 3, Informational: 4 };
+    filtered.sort((a, b) => {
+      const ra = sevRank[a.severity] !== undefined ? sevRank[a.severity] : 9;
+      const rb = sevRank[b.severity] !== undefined ? sevRank[b.severity] : 9;
+      if (ra !== rb) return ra - rb;
+      return (b.evidence ? b.evidence.length : 0) - (a.evidence ? a.evidence.length : 0);
     });
     if (!filtered.length) {
       listEl.innerHTML = `<div style="padding:16px;color:var(--muted)">Nenhum issue corresponde aos filtros.</div>`;
@@ -1511,7 +1617,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     det.querySelectorAll("[data-open-idx]").forEach(btn => {
       btn.addEventListener("click", () => {
         const ev = it.evidence[Number(btn.dataset.openIdx)];
-        if (ev) window.openFileInExplorer(ev.path, ev.line_start || 1);
+        if (ev) window.openFileInExplorer(ev.path, ev.line_start || 1, { tabId: "issues", label: "Issues", contextLabel: it.rule_id });
       });
     });
   }
@@ -1706,6 +1812,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     }
 
     viewer.innerHTML = `
+      ${_navBackBarHtml()}
       <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
         <div>
           <h2 style="margin:0;font-size:16px;word-break:break-all;">${esc(f.rel_path)}</h2>
@@ -1719,6 +1826,9 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
       ${issueChipsHtml}
       ${codeHtml}
     `;
+
+    const navBackBtn = document.getElementById("btn-nav-back");
+    if (navBackBtn) navBackBtn.addEventListener("click", () => window.navBackFromExplorer());
 
     function scrollToLine(ln) {
       viewer.querySelectorAll(".highlight-target").forEach(x => x.classList.remove("highlight-target"));
@@ -1964,9 +2074,11 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
       ${vulnIntelHtml}
     `;
 
+    const domainTabId = secId === "core.code_quality" ? "quality" : "security";
+    const domainTabLbl = secId === "core.code_quality" ? "Qualidade & Complexidade" : "Seguran\u00e7a CWE";
     el.querySelectorAll("[data-jump-file]").forEach(btn => {
       btn.addEventListener("click", () => {
-        window.openFileInExplorer(btn.dataset.jumpFile, Number(btn.dataset.jumpLine || 1));
+        window.openFileInExplorer(btn.dataset.jumpFile, Number(btn.dataset.jumpLine || 1), { tabId: domainTabId, label: domainTabLbl });
       });
     });
   }
@@ -1987,6 +2099,273 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     "Seguran\u00e7a Est\u00e1tica (MITRE CWE)",
     "Varredura est\u00e1tica offline de fraquezas de seguran\u00e7a em C/C++."
   );
+
+  // --- CONDITIONAL DEDICATED QT FRAMEWORK TAB ---
+  function renderQtPanel(sec) {
+    const el = document.getElementById("panel-qt");
+    if (!el || !sec) return;
+    const m = sec.metrics || {};
+    const deep = m.qt_deep || {};
+    const units = Array.isArray(m.qt_units) ? m.qt_units : [];
+    const evLoop = deep.event_loop_threading || {};
+    const sigSlots = deep.signals_slots || {};
+    const leaks = deep.domain_ui_leaks || {};
+    const subs = deep.subsystems_resources || {};
+    const brk = deep.breaking_apis || {};
+    const artCounts = m.artifact_counts || {};
+
+    const versTxt = (m.detected_versions && m.detected_versions.length)
+      ? m.detected_versions.join(", ")
+      : ((m.major_versions && m.major_versions.length) ? m.major_versions.map(v => `Qt ${v}.x`).join(", ") : "n\u00e3o determinada");
+
+    const artBadges = Object.entries(artCounts)
+      .filter(([, cnt]) => Number(cnt) > 0)
+      .map(([ext, cnt]) => `<span class="pill">${esc(ext)}: <strong>${cnt}</strong></span>`)
+      .join("");
+
+    const qtKpis = [
+      ["Unidades Pareadas", units.length, "#41cd52"],
+      ["Tier 1 (std:: direto)", Number(m.projects_tier1_std || 0), "#34d399"],
+      ["Tier 2 (MOC/Signals)", Number(m.projects_tier2_moc || 0), "#60a5fa"],
+      ["Tier 3 (UI/Subsist.)", Number(m.projects_tier3_ui || 0), "#f59e0b"],
+      ["Event Loop / Threads", Number(evLoop.count || m.event_loop_count || 0), Number(evLoop.count || 0) ? "#c084fc" : "#34d399"],
+      ["Vazamentos Dom\u00ednio\u2192UI", Number(leaks.count || m.domain_ui_leak_count || 0), Number(leaks.count || 0) ? "#ef4444" : "#34d399"]
+    ].map(([l, v, c]) => `<div class="kpi"><div class="lbl">${esc(l)}</div><div class="val" style="color:${c}">${esc(v)}</div></div>`).join("");
+
+    function sampleLinksHtml(samples, ctxLabel) {
+      if (!Array.isArray(samples) || !samples.length) return `<div style="color:var(--muted);font-size:11.5px;">Nenhuma ocorr\u00eancia registrada.</div>`;
+      return `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;">` + samples.slice(0, 10).map(s => {
+        const lbl = `${s.rel_path || s.path}:${s.line || 1}`;
+        const sym = s.symbol ? ` [${s.symbol}]` : "";
+        return `<button class="btn-link" style="margin:0;padding:3px 8px;font-size:11px;" data-qt-jump="${esc(s.path)}" data-qt-line="${Number(s.line || 1)}" data-qt-ctx="${esc(ctxLabel)}">${esc(lbl)}${esc(sym)}</button>`;
+      }).join("") + `</div>`;
+    }
+
+    const evLoopSyms = Object.entries(evLoop.symbols || {})
+      .slice(0, 8)
+      .map(([k, v]) => `<span class="pill"><code>${esc(k)}</code>: ${v}</span>`)
+      .join("");
+
+    const brkHtml = (brk.apis && brk.apis.length)
+      ? `<div class="card" style="border-left:4px solid #ef4444;">
+           <h3 style="margin:0 0 6px 0;">APIs Quebradas / Removidas na Migra&ccedil;&atilde;o Qt 4/5 &rarr; Qt 6 (${brk.count || 0} ocorr.)</h3>
+           <div style="display:flex;flex-direction:column;gap:8px;">
+             ${brk.apis.slice(0, 10).map(a => `
+               <div style="padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg);">
+                 <div>${sevBadge(a.severity)} <strong><code>${esc(a.api)}</code></strong> (${a.count} ocorr.) &rarr; <span style="color:#6ee7b7;">${esc(a.replacement)}</span></div>
+                 ${sampleLinksHtml(a.samples, a.api)}
+               </div>`).join("")}
+           </div>
+         </div>`
+      : "";
+
+    const allMods = Array.from(new Set(units.flatMap(u => u.modules || []))).sort();
+    const extraTables = (sec.tables || []).slice(1).map(t => `
+      <div class="card">
+        <h3>${esc(t.title || "Tabela")}</h3>
+        <table>
+          <thead><tr>${(t.headers || []).map(h => `<th>${esc(h)}</th>`).join("")}</tr></thead>
+          <tbody>${(t.rows || []).map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody>
+        </table>
+      </div>`).join("");
+
+    const recsHtml = (sec.recommendations || []).length
+      ? `<div class="card"><h3>Recomenda&ccedil;&otilde;es de Estrat&eacute;gia Qt</h3><ul style="margin:0;padding-left:18px;line-height:1.65;">${sec.recommendations.map(r => `<li>${esc(r)}</li>`).join("")}</ul></div>`
+      : "";
+
+    el.innerHTML = `
+      <div class="card" style="border-left:4px solid #41cd52;">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+          <div>
+            <h2 style="margin:0;font-size:17px;display:flex;align-items:center;gap:8px;">
+              <svg width="20" height="20" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="18" rx="4" fill="#41cd52"/><text x="12" y="16" text-anchor="middle" fill="#0b1120" font-size="11" font-weight="800">Qt</text></svg>
+              An&aacute;lise Profunda do Qt Framework
+            </h2>
+            <div style="font-size:12px;color:var(--muted);margin-top:4px;">${esc(sec.summary)}</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <span class="pill" style="border-color:#41cd52;color:#86efac;">Vers&atilde;o: <strong>${esc(versTxt)}</strong></span>
+            <span class="pill">Estrat&eacute;gia: <strong>${esc(m.strategy || "remove_framework")}</strong></span>
+            ${artBadges}
+          </div>
+        </div>
+      </div>
+
+      <div class="kpi-strip" style="padding:0 0 14px 0;">${qtKpis}</div>
+
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:12px;margin-bottom:14px;">
+        <div class="card" style="margin:0;border-left:3px solid #c084fc;">
+          <h3 style="margin:0 0 4px 0;">Event Loop &amp; Threading (${Number(evLoop.count || 0)} ocorr. &middot; ${Number(evLoop.files_count || 0)} arq.)</h3>
+          <div style="font-size:11.5px;color:var(--muted);margin-bottom:6px;">Depend&ecirc;ncia em <code>QThread</code>, <code>QTimer</code>, <code>moveToThread</code>, <code>QueuedConnection</code> e <code>QEventLoop</code>.</div>
+          ${evLoopSyms ? `<div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:4px;">${evLoopSyms}</div>` : ""}
+          ${sampleLinksHtml(evLoop.samples, "Event Loop")}
+        </div>
+
+        <div class="card" style="margin:0;border-left:3px solid #60a5fa;">
+          <h3 style="margin:0 0 4px 0;">Signals, Slots &amp; MOC (${Number(sigSlots.moc_macro_count || 0)} macros MOC)</h3>
+          <div style="font-size:11.5px;color:var(--muted);margin-bottom:6px;">
+            <code>connect()</code> moderno (ponteiro): <strong style="color:#34d399;">${Number(sigSlots.modern_connect_count || 0)}</strong> &nbsp;|&nbsp;
+            <code>SIGNAL()/SLOT()</code> legado (string): <strong style="color:${Number(sigSlots.legacy_connect_count || 0) ? "#f59e0b" : "#34d399"};">${Number(sigSlots.legacy_connect_count || 0)}</strong>
+          </div>
+          ${sampleLinksHtml((sigSlots.legacy_samples && sigSlots.legacy_samples.length) ? sigSlots.legacy_samples : sigSlots.moc_samples, "MOC/Signals")}
+        </div>
+
+        <div class="card" style="margin:0;border-left:3px solid ${Number(leaks.count || 0) ? "#ef4444" : "#10b981"};">
+          <h3 style="margin:0 0 4px 0;">Fronteira Dom&iacute;nio &harr; UI (${Number(leaks.count || 0)} vazamento(s) &middot; ${Number(leaks.files_count || 0)} arq.)</h3>
+          <div style="font-size:11.5px;color:var(--muted);margin-bottom:6px;">Arquivos em camadas <code>base/core/domain/model/net/service</code> importando <code>QtWidgets/QtGui/QWidget</code>.</div>
+          ${Number(leaks.count || 0)
+            ? sampleLinksHtml(leaks.samples, "Vazamento Dom\u00ednio\u2192UI")
+            : `<div style="color:#6ee7b7;font-size:12px;margin-top:6px;">Nenhum vazamento de UI detectado nas pastas de dom&iacute;nio/core.</div>`}
+        </div>
+
+        <div class="card" style="margin:0;border-left:3px solid #2dd4bf;">
+          <h3 style="margin:0 0 4px 0;">Subsistemas, Recursos &amp; i18n</h3>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;margin:6px 0;">
+            <span class="pill">.ui: <strong>${Number(subs.ui_files || 0)}</strong></span>
+            <span class="pill">.qrc: <strong>${Number(subs.qrc_files || 0)}</strong></span>
+            <span class="pill">.qml: <strong>${Number(subs.qml_files || 0)}</strong></span>
+            <span class="pill">i18n/tr(): <strong>${Number(subs.i18n_count || 0)}</strong></span>
+            <span class="pill">QSettings: <strong>${Number(subs.settings_count || 0)}</strong></span>
+            <span class="pill">QtNetwork: <strong>${Number(subs.network_count || 0)}</strong></span>
+            <span class="pill">QtSql: <strong>${Number(subs.sql_count || 0)}</strong></span>
+          </div>
+          ${sampleLinksHtml(subs.samples, "Subsistemas Qt")}
+        </div>
+      </div>
+
+      ${brkHtml}
+
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+          <div>
+            <h3 style="margin:0;">Unidades L&oacute;gicas Pareadas (<code>.h/.cpp/.ui</code>) &amp; Fan-In Real (<span id="qt-units-visible">${units.length}</span>/${units.length})</h3>
+            <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">Clique em <strong>Ver no C&oacute;digo</strong> em qualquer linha para abrir o arquivo exato e use <strong>&larr; Voltar para Qt Framework</strong> para retornar aqui.</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <select id="qt-f-tier">
+              <option value="ALL">Camada: Todas</option>
+              <option value="1">Tier 1 &mdash; std:: direto</option>
+              <option value="2">Tier 2 &mdash; MOC / Signals</option>
+              <option value="3">Tier 3 &mdash; UI / Subsistemas</option>
+            </select>
+            <select id="qt-f-mod">
+              <option value="ALL">M&oacute;dulo Qt: Todos</option>
+              ${allMods.map(md => `<option value="${esc(md)}">${esc(md)}</option>`).join("")}
+            </select>
+            <select id="qt-f-diag">
+              <option value="ALL">Filtro: Todos</option>
+              <option value="consumers">Com Consumidores (Fan-In &gt; 0)</option>
+              <option value="loop">Com Event Loop / Threading</option>
+              <option value="leak">Com Vazamento Dom&iacute;nio &rarr; UI</option>
+            </select>
+            <input type="search" id="qt-f-search" placeholder="Filtrar unidade ou arquivo..." style="min-width:210px;" />
+          </div>
+        </div>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Unidade L&oacute;gica / Projeto</th>
+                <th>Camada &amp; Onda</th>
+                <th>Fan-In</th>
+                <th>M&oacute;dulos Qt</th>
+                <th>Acoplamentos</th>
+                <th>A&ccedil;&otilde;es</th>
+              </tr>
+            </thead>
+            <tbody id="qt-units-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      ${extraTables}
+      ${recsHtml}
+    `;
+
+    function bindQtJumpButtons(rootEl) {
+      rootEl.querySelectorAll("[data-qt-jump]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          window.openFileInExplorer(btn.dataset.qtJump, Number(btn.dataset.qtLine || 1), {
+            tabId: "qt",
+            label: "Qt Framework",
+            contextLabel: btn.dataset.qtCtx || ""
+          });
+        });
+      });
+    }
+    bindQtJumpButtons(el);
+
+    function renderQtUnitsTable() {
+      const tf = document.getElementById("qt-f-tier").value;
+      const mf = document.getElementById("qt-f-mod").value;
+      const df = document.getElementById("qt-f-diag").value;
+      const q = document.getElementById("qt-f-search").value.trim().toLowerCase();
+      const tbody = document.getElementById("qt-units-tbody");
+      const visEl = document.getElementById("qt-units-visible");
+      const filtered = units.filter(u => {
+        if (tf !== "ALL" && String(u.tier) !== tf) return false;
+        if (mf !== "ALL" && !(u.modules || []).includes(mf)) return false;
+        if (df === "consumers" && Number(u.consumers || 0) <= 0) return false;
+        if (df === "loop" && Number(u.event_loop_count || 0) <= 0) return false;
+        if (df === "leak" && Number(u.domain_ui_leak_count || 0) <= 0) return false;
+        if (q) {
+          const hay = `${u.unit_name} ${u.rel_path} ${(u.files || []).join(" ")} ${(u.modules || []).join(" ")}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+      if (visEl) visEl.textContent = filtered.length;
+      if (!filtered.length) {
+        tbody.innerHTML = `<tr><td colspan="6" style="color:var(--muted);text-align:center;padding:16px;">Nenhuma unidade Qt corresponde aos filtros.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = filtered.slice(0, 300).map(u => {
+        const tCol = u.tier === 1 ? "#34d399" : (u.tier === 2 ? "#60a5fa" : "#f59e0b");
+        const tBg = u.tier === 1 ? "#064e3b44" : (u.tier === 2 ? "#1e3a8a44" : "#78350f44");
+        const fanCol = Number(u.consumers || 0) >= 5 ? "#f87171" : (Number(u.consumers || 0) > 0 ? "#fbbf24" : "var(--muted)");
+        const acopPills = [
+          `<span class="pill" style="font-size:10.5px;">MOC=${u.moc_count || 0}</span>`,
+          `<span class="pill" style="font-size:10.5px;">UI=${u.ui_count || 0}</span>`,
+          u.event_loop_count ? `<span class="pill" style="font-size:10.5px;border-color:#c084fc;color:#d8b4fe;">Loop=${u.event_loop_count}</span>` : "",
+          u.domain_ui_leak_count ? `<span class="pill" style="font-size:10.5px;border-color:#ef4444;color:#fca5a5;font-weight:700;">LeakUI=${u.domain_ui_leak_count}</span>` : ""
+        ].filter(Boolean).join(" ");
+        const cleanNorm = String(u.path || "").replace(/\\\\/g, "/");
+        const vscodeHref = cleanNorm && !cleanNorm.startsWith("<")
+          ? `vscode://file/${cleanNorm.replace(/^\\/+/, "")}:${Number(u.line || 1)}`
+          : "";
+        return `<tr>
+          <td>
+            <strong style="word-break:break-all;">${esc(u.unit_name)}</strong>
+            ${(u.files && u.files.length > 1) ? `<div style="font-size:10.5px;color:var(--muted);margin-top:2px;">${esc(u.files.slice(0, 4).join(" · "))}</div>` : ""}
+          </td>
+          <td>
+            <span class="pill" style="border-color:${tCol};background:${tBg};color:${tCol};font-size:10.5px;font-weight:700;">${esc(u.tier_label)}</span>
+            <div style="font-size:10.5px;color:var(--muted);margin-top:2px;">${esc(u.wave)}</div>
+          </td>
+          <td style="font-weight:800;color:${fanCol};white-space:nowrap;">${Number(u.consumers || 0)}</td>
+          <td>${esc((u.modules || []).join(", "))}</td>
+          <td>${acopPills}</td>
+          <td style="white-space:nowrap;">
+            ${u.path ? `<button class="btn-link primary" style="margin:0;padding:3px 8px;font-size:11px;" data-qt-jump="${esc(u.path)}" data-qt-line="${Number(u.line || 1)}" data-qt-ctx="${esc(u.short_name || u.unit_name)}">Ver no C&oacute;digo</button>` : ""}
+            ${vscodeHref ? `<a class="btn-link" style="margin:0 0 0 4px;padding:3px 8px;font-size:11px;" href="${esc(vscodeHref)}">VS Code</a>` : ""}
+          </td>
+        </tr>`;
+      }).join("");
+      if (filtered.length > 300) {
+        tbody.innerHTML += `<tr><td colspan="6" style="color:var(--muted);text-align:center;">Exibindo as 300 primeiras unidades de ${filtered.length}. Use os filtros acima para refinar.</td></tr>`;
+      }
+      bindQtJumpButtons(tbody);
+    }
+
+    ["qt-f-tier", "qt-f-mod", "qt-f-diag"].forEach(id => {
+      const ctrl = document.getElementById(id);
+      if (ctrl) ctrl.addEventListener("change", renderQtUnitsTable);
+    });
+    const qtSearch = document.getElementById("qt-f-search");
+    if (qtSearch) qtSearch.addEventListener("input", renderQtUnitsTable);
+    renderQtUnitsTable();
+  }
+  if (qtSection) renderQtPanel(qtSection);
 
   // --- COMPONENTS & MATRICES TAB ---
   const compEl = document.getElementById("panel-components");
@@ -2151,7 +2530,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         if (ps) ps.addEventListener("input", () => renderPatchesPanel(ps.value));
         patchesEl.querySelectorAll("[data-patch-jump]").forEach(btn => {
           btn.addEventListener("click", () => {
-            window.openFileInExplorer(btn.dataset.patchJump, Number(btn.dataset.patchLn || 1));
+            window.openFileInExplorer(btn.dataset.patchJump, Number(btn.dataset.patchLn || 1), { tabId: "patches", label: "Patches .diff" });
           });
         });
         patchesEl.querySelectorAll("[data-copy-hunk]").forEach(btn => {

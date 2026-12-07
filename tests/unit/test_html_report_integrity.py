@@ -51,6 +51,8 @@ def test_html_report_js_defines_sevbadge_and_renders_blocked_verdict_cleanly(tmp
         "domainIconSvg",
         "classifyIssueDomain",
         "domainTagHtml",
+        "taskPriorityMeta",
+        "parseUnifiedDiff",
         "statusIconSvg",
         "fmtHours",
         "renderOverviewPanel",

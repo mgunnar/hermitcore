@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import queue
+import re
 import threading
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 import flet as ft
 
@@ -87,6 +88,48 @@ def _domain_badge(rule_id: str, origin_component: str = "") -> ft.Control:
             ],
         ),
     )
+
+
+def _parse_unified_diff_blocks(diff_text: str) -> list[dict[str, Any]]:
+    """Parse a unified `.diff` into structured per-file / per-hunk blocks for programmer-friendly UI."""
+    files: list[dict[str, Any]] = []
+    cur_file: dict[str, Any] | None = None
+    cur_hunk: dict[str, Any] | None = None
+    hunk_re = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$")
+    for raw_ln in (diff_text or "").splitlines():
+        if raw_ln.startswith("--- "):
+            p_raw = raw_ln[4:].strip()
+            for pfx in ("a/", "<ROOT>/"):
+                if p_raw.startswith(pfx):
+                    p_raw = p_raw[len(pfx) :]
+            cur_file = {"rel_path": p_raw, "hunks": []}
+            files.append(cur_file)
+            cur_hunk = None
+        elif raw_ln.startswith("+++ "):
+            if cur_file is not None:
+                p_raw = raw_ln[4:].strip()
+                for pfx in ("b/", "<ROOT>/"):
+                    if p_raw.startswith(pfx):
+                        p_raw = p_raw[len(pfx) :]
+                if p_raw and p_raw != "/dev/null":
+                    cur_file["rel_path"] = p_raw
+        elif raw_ln.startswith("@@ "):
+            m = hunk_re.match(raw_ln)
+            cur_hunk = {
+                "header": raw_ln,
+                "old_start": int(m.group(1)) if m else 1,
+                "new_start": int(m.group(3)) if m else 1,
+                "removed": [],
+                "added": [],
+            }
+            if cur_file is not None:
+                cur_file["hunks"].append(cur_hunk)
+        elif cur_hunk is not None:
+            if raw_ln.startswith("-") and not raw_ln.startswith("---"):
+                cur_hunk["removed"].append(raw_ln[1:])
+            elif raw_ln.startswith("+") and not raw_ln.startswith("+++"):
+                cur_hunk["added"].append(raw_ln[1:])
+    return [f for f in files if f["hunks"]]
 
 
 def _split_dir_and_name(rel_path: str) -> tuple[str, str]:
@@ -438,9 +481,30 @@ def build_results_view(
             sev_bits.append(f"M:{m_cnt}")
         sev_txt = " ".join(sev_bits) if sev_bits else f"{af.issue_count}x"
         accent = p.accent_danger if c_cnt else (p.accent_warning if h_cnt else p.accent_primary)
+        prio_badge = (
+            ft.Container(
+                bgcolor="#7F1D1D66",
+                border=ft.Border.all(1, p.accent_danger),
+                border_radius=4,
+                padding=ft.Padding.symmetric(horizontal=5, vertical=1),
+                content=ft.Text("CRÍTICO", size=9, weight=ft.FontWeight.BOLD, color="#FCA5A5"),
+            )
+            if c_cnt
+            else (
+                ft.Container(
+                    bgcolor="#78350F55",
+                    border=ft.Border.all(1, p.accent_warning),
+                    border_radius=4,
+                    padding=ft.Padding.symmetric(horizontal=5, vertical=1),
+                    content=ft.Text("ALTA", size=9, weight=ft.FontWeight.BOLD, color="#FCD34D"),
+                )
+                if h_cnt
+                else None
+            )
+        )
         return ft.Container(
             bgcolor=p.selected_bg if is_sel else p.bg_surface,
-            border=ft.Border.all(1, p.accent_primary if is_sel else p.border_subtle),
+            border=ft.Border.all(1.5 if (is_sel or c_cnt) else 1, p.accent_primary if is_sel else (p.accent_danger if c_cnt else (p.accent_warning if h_cnt else p.border_subtle))),
             border_radius=6,
             padding=ft.Padding.symmetric(horizontal=10, vertical=7),
             ink=True,
@@ -449,7 +513,7 @@ def build_results_view(
                 spacing=6,
                 alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                 controls=[
-                    ft.Icon(icon("DESCRIPTION_OUTLINED"), size=14, color=accent),
+                    ft.Icon(icon("WARNING_AMBER" if (c_cnt or h_cnt) else "DESCRIPTION_OUTLINED"), size=14, color=accent),
                     ft.Column(
                         spacing=1,
                         expand=True,
@@ -457,7 +521,7 @@ def build_results_view(
                             ft.Text(
                                 short_label,
                                 size=12,
-                                weight=ft.FontWeight.W_600 if is_sel else ft.FontWeight.W_500,
+                                weight=ft.FontWeight.W_600 if (is_sel or c_cnt or h_cnt) else ft.FontWeight.W_500,
                                 color=p.text_primary,
                                 overflow=ft.TextOverflow.ELLIPSIS,
                             ),
@@ -468,6 +532,7 @@ def build_results_view(
                             ),
                         ],
                     ),
+                    *([prio_badge] if prio_badge is not None else []),
                     ft.Container(
                         bgcolor=p.bg_elevated,
                         border_radius=6,
@@ -480,12 +545,23 @@ def build_results_view(
 
     def _rebuild_files_nav(_e=None) -> None:
         q = nav_state["q"].strip().lower()
+        only_high = bool(nav_state.get("only_high", False))
         selected_p = state.active_source_file.path if state.active_source_file else ""
         filtered = [
             af
             for af in audit.affected_files
-            if not q or q in af.rel_path.lower() or q in " ".join(af.projects).lower()
+            if (not only_high or af.by_severity.get("Critical", 0) > 0 or af.by_severity.get("High", 0) > 0)
+            and (not q or q in af.rel_path.lower() or q in " ".join(af.projects).lower())
         ]
+        # Always pin Critical & High blocking files to the top!
+        filtered.sort(
+            key=lambda af: (
+                -int(af.by_severity.get("Critical", 0)),
+                -int(af.by_severity.get("High", 0)),
+                -int(af.issue_count),
+                af.rel_path.lower(),
+            )
+        )
         if not filtered:
             files_nav_col.controls = [info_banner("Nenhum arquivo corresponde ao filtro.", "info")]
             return
@@ -496,14 +572,26 @@ def build_results_view(
             ]
             return
 
-        # Group files into collapsible directory tree nodes (`ExpansionTile`)
+        # Group files into collapsible directory tree nodes (`ExpansionTile`), pinning folders with Critical/High to top
         by_dir: dict[str, list[tuple[AffectedFileSummaryDTO, str]]] = {}
         for af in filtered:
             folder, fname = _split_dir_and_name(af.rel_path)
             by_dir.setdefault(folder, []).append((af, fname))
 
+        sorted_dirs = sorted(
+            by_dir.items(),
+            key=lambda kv: (
+                -sum(af.by_severity.get("Critical", 0) for af, _ in kv[1]),
+                -sum(af.by_severity.get("High", 0) for af, _ in kv[1]),
+                -sum(af.issue_count for af, _ in kv[1]),
+                kv[0].lower(),
+            ),
+        )
+
         tree_controls: list[ft.Control] = []
-        for idx_dir, (folder, entries) in enumerate(by_dir.items()):
+        for idx_dir, (folder, entries) in enumerate(sorted_dirs):
+            dir_crit = sum(af.by_severity.get("Critical", 0) for af, _ in entries)
+            dir_high = sum(af.by_severity.get("High", 0) for af, _ in entries)
             total_iss = sum(af.issue_count for af, _ in entries)
             has_sel = any(af.path == selected_p for af, _ in entries)
             tile_children = [
@@ -513,15 +601,17 @@ def build_results_view(
                 )
                 for af, fname in entries
             ]
+            dir_col = p.accent_danger if dir_crit else (p.accent_warning if dir_high else p.accent_primary)
+            dir_sub = f"{len(entries)} arq. • {total_iss} issue(s)" + (f" • C:{dir_crit}" if dir_crit else "") + (f" H:{dir_high}" if dir_high else "")
             tree_controls.append(
                 ft.Container(
                     bgcolor=p.bg_surface,
-                    border=ft.Border.all(1, p.border_subtle),
+                    border=ft.Border.all(1, dir_col if (dir_crit or dir_high) else p.border_subtle),
                     border_radius=8,
                     content=ft.ExpansionTile(
-                        leading=ft.Icon(icon("FOLDER_OPEN" if (has_sel or idx_dir == 0 or bool(q)) else "FOLDER"), size=16, color=p.accent_primary),
+                        leading=ft.Icon(icon("FOLDER_OPEN" if (has_sel or idx_dir == 0 or bool(q)) else "FOLDER"), size=16, color=dir_col),
                         title=ft.Text(folder, size=12, weight=ft.FontWeight.W_600, color=p.text_primary),
-                        subtitle=ft.Text(f"{len(entries)} arq. • {total_iss} issue(s)", size=10, color=p.text_muted),
+                        subtitle=ft.Text(dir_sub, size=10, color=dir_col if (dir_crit or dir_high) else p.text_muted),
                         expanded=has_sel or idx_dir == 0 or bool(q),
                         tile_padding=ft.Padding.symmetric(horizontal=10, vertical=2),
                         controls=tile_children,
@@ -921,6 +1011,11 @@ def build_results_view(
                         tree_mode_btn,
                     ],
                 ),
+                ft.Checkbox(
+                    label="Só Bloqueadores / Critical & High",
+                    value=False,
+                    on_change=lambda e: (nav_state.__setitem__("only_high", bool(e.control.value)), _rebuild_files_nav(), page.update()),
+                ),
                 files_nav_col,
             ],
         ),
@@ -941,35 +1036,63 @@ def build_results_view(
         _render_source_viewer(file_path, line)
         switch_fn = tabs_ref.get("switch")
         if callable(switch_fn):
-            switch_fn(1)
+            switch_fn(2)
         elif "tabs" in tabs_ref:
-            tabs_ref["tabs"].selected_index = 1
+            tabs_ref["tabs"].selected_index = 2
             page.update()
 
-    # --- Tab 3: Friendly Roadmap Tasks & Hours ---
+    # --- Tab 3: Friendly Roadmap Tasks & Hours (Blockers / Critical / High pinned to top!) ---
+    def _task_priority(t) -> tuple[int, str, str]:
+        txt = f"{t.title} {t.objective} {' '.join(t.origin_evidence or [])}".lower()
+        is_blocker = (not bool(getattr(t, "deferrable", False))) and (
+            any(k in txt for k in ("critical", "bloque", "compil", "x64", "c++", "seguran", "cwe"))
+            or int(getattr(t, "phase", 0) or 0) <= 2
+        )
+        if is_blocker:
+            return (0, "BLOQUEADOR", p.accent_danger)
+        if not bool(getattr(t, "deferrable", False)):
+            return (1, "ALTA PRIORIDADE", p.accent_warning)
+        return (2, "PODE ADIAR", p.text_muted)
+
+    sorted_tasks = sorted(audit.roadmap_tasks, key=lambda t: (_task_priority(t)[0], int(t.phase or 0)))
     max_task_mid = max(
-        [((t.estimated_hours_min + t.estimated_hours_max) / 2.0) for t in audit.roadmap_tasks] or [1.0]
+        [((t.estimated_hours_min + t.estimated_hours_max) / 2.0) for t in sorted_tasks] or [1.0]
     )
     task_cards: list[ft.Control] = []
-    for t in audit.roadmap_tasks:
+    for t in sorted_tasks:
+        t_rank, t_lbl, t_col = _task_priority(t)
         mid_h = (t.estimated_hours_min + t.estimated_hours_max) / 2.0
         ratio = min(1.0, max(0.05, mid_h / max(1.0, max_task_mid)))
         friendly_h = _fmt_hours_short(t.estimated_hours_min, t.estimated_hours_max, t.hours_friendly)
         actions_list = [ft.Text(f"• {a}", size=12, color=p.text_primary) for a in t.proposed_actions]
+        prio_chip = ft.Container(
+            bgcolor="#7F1D1D55" if t_rank == 0 else ("#78350F55" if t_rank == 1 else p.bg_elevated),
+            border=ft.Border.all(1, t_col),
+            border_radius=999,
+            padding=ft.Padding.symmetric(horizontal=8, vertical=2),
+            content=ft.Text(t_lbl, size=10, weight=ft.FontWeight.BOLD, color=t_col),
+        )
         task_cards.append(
             surface_card(
                 f"{t.task_id} — {t.title}",
                 subtitle=f"{t.phase_name}  •  Trilha: {t.track}  •  Projetos: {', '.join(t.affected_projects[:6]) or 'escopo global'}",
-                trailing=ft.Container(
-                    bgcolor=p.badge_hours_bg,
-                    border_radius=8,
-                    padding=ft.Padding.symmetric(horizontal=12, vertical=6),
-                    content=ft.Text(friendly_h, size=12, weight=ft.FontWeight.BOLD, color=p.badge_hours_fg),
+                trailing=ft.Row(
+                    tight=True,
+                    spacing=8,
+                    controls=[
+                        prio_chip,
+                        ft.Container(
+                            bgcolor=p.badge_hours_bg,
+                            border_radius=8,
+                            padding=ft.Padding.symmetric(horizontal=12, vertical=6),
+                            content=ft.Text(friendly_h, size=12, weight=ft.FontWeight.BOLD, color=p.badge_hours_fg),
+                        ),
+                    ],
                 ),
                 content=ft.Column(
                     spacing=8,
                     controls=[
-                        ft.ProgressBar(value=ratio, height=6, color=p.accent_primary, bgcolor=p.bg_elevated),
+                        ft.ProgressBar(value=ratio, height=6, color=t_col if t_rank < 2 else p.accent_primary, bgcolor=p.bg_elevated),
                         ft.Text(t.objective, size=12, color=p.text_muted),
                         *(
                             [ft.Text(t.hours_breakdown, size=12, color=p.accent_success, weight=ft.FontWeight.W_600)]
@@ -1515,75 +1638,206 @@ def build_results_view(
         )
         page.show_dialog(dlg)
 
-    # --- Tab 7: Read-Only Suggested `.diff` Patches ---
+    # --- Tab 6: Programmer-Friendly Per-File / Per-Hunk Suggested `.diff` Patches ---
     if audit.suggested_patch_path and audit.suggested_patch_content:
-        diff_line_controls: list[ft.Control] = []
-        for raw_ln in audit.suggested_patch_content.splitlines()[:600]:
-            if raw_ln.startswith(("+++", "---")):
-                col, bg = p.accent_primary, None
-            elif raw_ln.startswith("@@"):
-                col, bg = "#C084FC", p.bg_elevated
-            elif raw_ln.startswith("+"):
-                col, bg = p.accent_success, "#064E3B44"
-            elif raw_ln.startswith("-"):
-                col, bg = p.accent_danger, "#7F1D1D44"
-            else:
-                col, bg = p.text_primary, None
-            diff_line_controls.append(
-                ft.Container(
-                    bgcolor=bg,
-                    padding=ft.Padding.symmetric(horizontal=8, vertical=1),
-                    content=ft.Text(raw_ln, size=11, font_family="Consolas", color=col, selectable=True),
-                )
-            )
-        verifier_cmd = (
-            f'py -3.11 -m tools.verifier verify "{audit.root_path}" '
-            f'--patch "{audit.suggested_patch_path}" -o "<PASTA_OUT_VERIFICACAO>" --mode syntax_only --std c++20'
+        parsed_patch_files = _parse_unified_diff_blocks(audit.suggested_patch_content)
+        af_by_rel: dict[str, AffectedFileSummaryDTO] = {
+            af.rel_path.replace("\\", "/").lower(): af for af in audit.affected_files
+        }
+
+        def _resolve_patch_target(rel_p: str) -> str:
+            norm = rel_p.replace("\\", "/").lstrip("./").lower()
+            if norm in af_by_rel:
+                return af_by_rel[norm].path
+            for k_rel, af_obj in af_by_rel.items():
+                if k_rel.endswith("/" + norm) or norm.endswith("/" + k_rel):
+                    return af_obj.path
+            if audit.root_path and not str(audit.root_path).startswith("<ROOT>"):
+                cand = Path(audit.root_path) / rel_p
+                if cand.is_file():
+                    return str(cand)
+            return ""
+
+        patch_cards_col = ft.Column(spacing=10)
+        patch_filter_tf = ft.TextField(
+            dense=True,
+            hint_text="Filtrar patches por nome de arquivo...",
+            border_color=p.border_subtle,
+            expand=True,
         )
+
+        def _render_patch_cards(_e=None) -> None:
+            q = (patch_filter_tf.value or "").strip().lower()
+            vis = [pf for pf in parsed_patch_files if not q or q in pf["rel_path"].lower()]
+            cards_ui: list[ft.Control] = []
+            for pf in vis[:80]:
+                rel_p = str(pf["rel_path"])
+                hunks = pf["hunks"]
+                abs_target = _resolve_patch_target(rel_p)
+                first_ln = int(hunks[0]["old_start"]) if hunks else 1
+
+                hunk_widgets: list[ft.Control] = []
+                for h_idx, hk in enumerate(hunks[:15]):
+                    old_ln = int(hk["old_start"])
+                    rem_lines = [
+                        ft.Text(f"- {ln}", size=11, font_family="Consolas", color="#FCA5A5", selectable=True)
+                        for ln in hk["removed"][:12]
+                    ] or [ft.Text("(sem remoção)", size=10, color=p.text_muted)]
+                    add_lines = [
+                        ft.Text(f"+ {ln}", size=11, font_family="Consolas", color="#86EFAC", selectable=True)
+                        for ln in hk["added"][:12]
+                    ] or [ft.Text("(sem adição)", size=10, color=p.text_muted)]
+
+                    hunk_widgets.append(
+                        ft.Container(
+                            bgcolor=p.bg_code,
+                            border=ft.Border.all(1, p.border_subtle),
+                            border_radius=8,
+                            padding=8,
+                            content=ft.Column(
+                                spacing=6,
+                                controls=[
+                                    ft.Row(
+                                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                                        controls=[
+                                            ft.Text(
+                                                f"Alteração #{h_idx + 1} — Linha {old_ln}",
+                                                size=11,
+                                                weight=ft.FontWeight.BOLD,
+                                                color="#C084FC",
+                                            ),
+                                            *(
+                                                [
+                                                    ft.OutlinedButton(
+                                                        content=f"Ir para Linha {old_ln}",
+                                                        icon=icon("CODE"),
+                                                        on_click=lambda _ev, _fp=abs_target, _ln=old_ln: _jump_to_code(_fp, _ln),
+                                                    )
+                                                ]
+                                                if abs_target
+                                                else []
+                                            ),
+                                        ],
+                                    ),
+                                    ft.Row(
+                                        spacing=8,
+                                        vertical_alignment=ft.CrossAxisAlignment.START,
+                                        controls=[
+                                            ft.Container(
+                                                expand=True,
+                                                bgcolor="#7F1D1D33",
+                                                border=ft.Border.all(1, "#EF444466"),
+                                                border_radius=6,
+                                                padding=6,
+                                                content=ft.Column(
+                                                    spacing=2,
+                                                    controls=[
+                                                        ft.Text(f"ANTES (Remover na L{old_ln})", size=10, weight=ft.FontWeight.BOLD, color="#FCA5A5"),
+                                                        *rem_lines,
+                                                    ],
+                                                ),
+                                            ),
+                                            ft.Container(
+                                                expand=True,
+                                                bgcolor="#064E3B33",
+                                                border=ft.Border.all(1, "#10B98166"),
+                                                border_radius=6,
+                                                padding=6,
+                                                content=ft.Column(
+                                                    spacing=2,
+                                                    controls=[
+                                                        ft.Text("DEPOIS (Substituir por)", size=10, weight=ft.FontWeight.BOLD, color="#86EFAC"),
+                                                        *add_lines,
+                                                    ],
+                                                ),
+                                            ),
+                                        ],
+                                    ),
+                                ],
+                            ),
+                        )
+                    )
+
+                action_btns: list[ft.Control] = []
+                if abs_target:
+                    action_btns.append(
+                        ft.FilledButton(
+                            content=f"Ver no Código (L{first_ln})",
+                            icon=icon("CODE"),
+                            bgcolor=p.accent_primary,
+                            color="#FFFFFF",
+                            on_click=lambda _ev, _fp=abs_target, _ln=first_ln: _jump_to_code(_fp, _ln),
+                        )
+                    )
+                    action_btns.append(
+                        ft.OutlinedButton(
+                            content="Abrir Arquivo",
+                            icon=icon("OPEN_IN_NEW"),
+                            on_click=lambda _ev, _fp=abs_target: _open_file_action(_fp),
+                        )
+                    )
+
+                cards_ui.append(
+                    surface_card(
+                        rel_p,
+                        subtitle=f"{len(hunks)} alteração(ões) sugerida(s) — primeira ocorrência na linha {first_ln}",
+                        trailing=ft.Row(tight=True, spacing=8, controls=action_btns) if action_btns else None,
+                        content=ft.Column(spacing=8, controls=hunk_widgets),
+                    )
+                )
+            patch_cards_col.controls = cards_ui or [info_banner("Nenhum patch corresponde ao filtro.", "info")]
+
+        patch_filter_tf.on_change = lambda _e: (_render_patch_cards(), page.update())
+        _render_patch_cards()
+
+        raw_diff_box = ft.Container(
+            visible=False,
+            bgcolor=p.bg_code,
+            border=ft.Border.all(1, p.border_subtle),
+            border_radius=8,
+            padding=8,
+            content=ft.Text(audit.suggested_patch_content[:12000], size=11, font_family="Consolas", color=p.text_primary, selectable=True),
+        )
+
+        def _toggle_raw_diff(_e) -> None:
+            raw_diff_box.visible = not raw_diff_box.visible
+            page.update()
+
         tab_patches = ft.Column(
             scroll=ft.ScrollMode.ALWAYS,
             expand=True,
             spacing=12,
             controls=[
                 info_banner(
-                    f"Patches sugeridos gravados exclusivamente fora de <ROOT> ({audit.suggested_patch_files_count} arquivo(s), "
-                    f"{audit.suggested_patch_hunks_count} bloco(s)). Nenhum arquivo do projeto original foi modificado.",
+                    f"Guia Interativo de Patches ({audit.suggested_patch_files_count} arquivo(s), "
+                    f"{audit.suggested_patch_hunks_count} bloco(s)) — clique em 'Ver no Código' em qualquer card para ir direto à linha. "
+                    "Nenhum arquivo original foi modificado.",
                     "success",
                 ),
-                surface_card(
-                    "Patches `.diff` Sugeridos (Somente Leitura)",
-                    subtitle=f"Arquivo: {audit.suggested_patch_path}",
-                    trailing=ft.Row(
-                        tight=True,
-                        spacing=8,
-                        controls=[
-                            ft.OutlinedButton(
-                                content="Validar com Clang/Compilador (Sandbox)",
-                                icon=icon("VERIFIED_USER"),
-                                on_click=_open_sandbox_verifier_dialog,
-                            ),
-                            ft.FilledButton(
-                                content="Abrir .diff",
-                                icon=icon("OPEN_IN_NEW"),
-                                on_click=lambda _e, _p=audit.suggested_patch_path: _open_file_action(_p),
-                            ),
-                        ],
-                    ),
-                    content=ft.Column(
-                        spacing=8,
-                        controls=[
-                            ft.Text("Validar em cópia sandbox descartável (Onda 4 — Companion Verifier):", size=11, color=p.text_muted),
-                            ft.Text(verifier_cmd, size=11, font_family="Consolas", color=p.accent_primary, selectable=True),
-                            ft.Container(
-                                bgcolor=p.bg_code,
-                                border=ft.Border.all(1, p.border_subtle),
-                                border_radius=8,
-                                padding=8,
-                                content=ft.Column(spacing=0, controls=diff_line_controls),
-                            ),
-                        ],
-                    ),
+                ft.Row(
+                    spacing=8,
+                    wrap=True,
+                    controls=[
+                        patch_filter_tf,
+                        ft.OutlinedButton(
+                            content="Validar com Clang/Compilador (Sandbox)",
+                            icon=icon("VERIFIED_USER"),
+                            on_click=_open_sandbox_verifier_dialog,
+                        ),
+                        ft.OutlinedButton(
+                            content="Ver .diff Bruto",
+                            icon=icon("DIFFERENCE"),
+                            on_click=_toggle_raw_diff,
+                        ),
+                        ft.FilledButton(
+                            content="Abrir .diff",
+                            icon=icon("OPEN_IN_NEW"),
+                            on_click=lambda _e, _p=audit.suggested_patch_path: _open_file_action(_p),
+                        ),
+                    ],
                 ),
+                raw_diff_box,
+                patch_cards_col,
             ],
         )
     else:
@@ -1850,9 +2104,9 @@ def build_results_view(
 
     tab_bodies: list[ft.Control] = [
         tab_overview,
+        tab_findings,
         tab_code,
         tab_tasks,
-        tab_findings,
         tab_quality,
         tab_security,
         tab_patches,
@@ -1896,9 +2150,9 @@ def build_results_view(
                 ft.TabBar(
                     tabs=[
                         ft.Tab(label="Stack & Componentes", icon=icon("DASHBOARD")),
+                        ft.Tab(label=f"Findings ({audit.findings_total})", icon=icon("LIST_ALT")),
                         ft.Tab(label=f"Arquivos & Código ({len(audit.affected_files)})", icon=icon("CODE")),
                         ft.Tab(label=f"Tarefas & Horas ({len(audit.roadmap_tasks)})", icon=icon("SCHEDULE")),
-                        ft.Tab(label=f"Findings ({audit.findings_total})", icon=icon("LIST_ALT")),
                         ft.Tab(label=f"Qualidade ({len(quality_findings)})", icon=icon("SPEED")),
                         ft.Tab(label=f"Segurança CWE ({len(security_findings)})", icon=icon("SECURITY")),
                         ft.Tab(label=f"Patches .diff ({audit.suggested_patch_files_count})", icon=icon("DIFFERENCE")),

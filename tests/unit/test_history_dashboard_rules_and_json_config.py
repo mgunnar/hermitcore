@@ -256,3 +256,15 @@ def test_auto_persisted_paths_unified_json_export_import_and_settings_ui(
     tabs_ctrl.on_change(_Evt2())
     nodes2 = _walk(sv)
     assert any(isinstance(n, ft.FilledButton) and isinstance(n.content, str) and "Nova Regra" in n.content for n in nodes2)
+
+    class _Evt3:
+        control = tabs_ctrl
+        data = "3"
+
+    tabs_ctrl.selected_index = 3
+    tabs_ctrl.on_change(_Evt3())
+    nodes3 = _walk(sv)
+    assert any(
+        isinstance(n, ft.FilledButton) and isinstance(n.content, str) and "Verificar todas as fontes" in n.content
+        for n in nodes3
+    )

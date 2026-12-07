@@ -1202,8 +1202,27 @@ def build_results_view(
         )
         page.update()
 
+    _SEV_ORDER = {"Critical": 0, "High": 1, "Medium": 2, "Low": 3, "Informational": 4}
+    findings_domain_state = {"domain": "ALL"}
+    findings_count_lbl = ft.Text("", size=11, color=p.text_muted)
+
     def _rebuild_findings_list(_e=None) -> None:
-        filtered = state.get_filtered_findings()
+        raw_filtered = state.get_filtered_findings()
+        dom_f = findings_domain_state["domain"]
+        filtered = [
+            f
+            for f in raw_filtered
+            if dom_f == "ALL" or _classify_issue_domain(f.rule_id, f.origin_component) == dom_f
+        ]
+        # Always preserve strict severity ordering: Critical -> High -> Medium -> Low -> Informational
+        filtered.sort(
+            key=lambda f: (
+                _SEV_ORDER.get(f.severity, 9),
+                -len(f.evidence),
+                f.rule_id,
+            )
+        )
+        findings_count_lbl.value = f"Exibindo {min(len(filtered), 200)} de {len(filtered)} finding(s) (ordenado por severidade)"
         items: list[ft.Control] = []
         for f in filtered[:200]:
             hrs_lbl = _fmt_hours_short(f.estimated_hours_min, f.estimated_hours_max, f.hours_friendly)
@@ -1240,6 +1259,20 @@ def build_results_view(
         findings_list.controls = items or [info_banner("Nenhum finding corresponde aos filtros selecionados.", "info")]
         page.update()
 
+    domain_filter = ft.Dropdown(
+        label="Natureza",
+        dense=True,
+        value="ALL",
+        width=200,
+        options=[
+            ft.DropdownOption(key="ALL", text="Todas"),
+            ft.DropdownOption(key="migration", text="Apenas Migração"),
+            ft.DropdownOption(key="security", text="Apenas Segurança CWE"),
+            ft.DropdownOption(key="quality", text="Apenas Qualidade & AST"),
+            ft.DropdownOption(key="abi", text="Apenas ABI / Build"),
+        ],
+        on_select=lambda e: (findings_domain_state.__setitem__("domain", e.control.value or "ALL"), _rebuild_findings_list()),
+    )
     sev_filter = ft.Dropdown(
         label="Severidade",
         dense=True,
@@ -1271,7 +1304,8 @@ def build_results_view(
         spacing=10,
         expand=True,
         controls=[
-            ft.Row(spacing=10, controls=[sev_filter, comp_filter, search_tf]),
+            ft.Row(spacing=10, controls=[domain_filter, sev_filter, comp_filter, search_tf]),
+            findings_count_lbl,
             ft.Row(
                 spacing=12,
                 expand=True,
@@ -1661,9 +1695,9 @@ def build_results_view(
         patch_cards_col = ft.Column(spacing=10)
         patch_filter_tf = ft.TextField(
             dense=True,
+            width=320,
             hint_text="Filtrar patches por nome de arquivo...",
             border_color=p.border_subtle,
-            expand=True,
         )
 
         def _render_patch_cards(_e=None) -> None:
@@ -1817,6 +1851,7 @@ def build_results_view(
                 ft.Row(
                     spacing=8,
                     wrap=True,
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
                     controls=[
                         patch_filter_tf,
                         ft.OutlinedButton(

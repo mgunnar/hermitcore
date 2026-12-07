@@ -5,6 +5,13 @@ Todas as mudanças relevantes deste projeto seguem [Semantic Versioning](https:/
 ## [Unreleased] — `develop`
 - Próximos itens: validação prática do build portátil PyInstaller (`hermitcore.spec`) e adaptador opcional NIST NVD (CPE) no `tools/kb_manager/`.
 
+## [0.9.1] — 2026-12-06 (`tag: v0.9.1`)
+- **Correções de UX, Prioridade Visual & Persistência (`fix/ux-tabs-patches-priority-and-prefs-isolation`):**
+  - **Bugfix Persistência do Diretório Raiz:** isolado `HERMITCORE_HOME` em nível de sessão e por teste em `tests/conftest.py` + eliminada thread órfã em `test_wave1_and_project_history.py`, impedindo que execuções do `pytest` sobrescrevessem o `C:\Users\<user>\.hermitcore\preferences.json` real com caminhos temporários (`pytest-of-*`).
+  - **Ordem das Abas (`Findings` em 2º lugar):** na GUI Flet (`results_view.py`), a aba **Findings** passou a ser a **2ª aba** (alinhada com **Issues** no HTML), com redirecionamento `_jump_to_code` atualizado para a aba **Arquivos & Código** (índice 2).
+  - **Bloqueadores / Critical / High em Destaque e no Topo:** em **Arquivos & Código** (lista plana e árvore de pastas) e **Tarefas & Horas**, itens bloqueadores, `Critical` e `High` agora são ordenados automaticamente no topo com badges coloridos (`BLOQUEADOR / CRÍTICO`, `ALTA PRIORIDADE`), bordas destacadas e filtro rápido **"Só Bloqueadores / Critical & High"** (HTML + GUI Flet).
+  - **Nova Aba Interativa de Patches `.diff`:** substituído o bloco bruto por cards por arquivo e por alteração (lado a lado **ANTES / Remover** vs. **DEPOIS / Substituir por** com linha exata), filtro por arquivo e botões diretos **"Ver no Código (L#)"**, **"Abrir no VS Code"**, **"Abrir Arquivo"** e **"Copiar trecho novo"** (HTML + GUI Flet, mantendo `.diff` bruto expansível e botão Sandbox).
+
 ## [0.9.0] — 2026-12-06 (`tag: v0.9.0`)
 - **Knowledge Base Update Manager — Onda 1 (`feat/kb-update-manager-core`):**
   - **Reference Snapshot Obrigatório em Toda Auditoria (`src/hermitcore/knowledge/snapshots.py`):** 100% stdlib/offline/read-only; resolve snapshots locais verificados por SHA-256 (com fallback para o catálogo embutido) e congela `reference_snapshot` (versão/schema CWE, commit SHA completo C++ Core Guidelines, norma/status ISO C++ + flag `normative_text_imported: false` + WG21 draft, SEI CERT e OSV/KEV) em `AuditMetadata`, `00_executive_summary.md`, `html/audit_report.html` (validado via `node --check`, zero `http://`/`https://`) e `AuditDetailView`.

@@ -1,23 +1,25 @@
+@"
 {
-  "$schema": "https://opencode.ai/config.json",
+  "`$schema": "https://opencode.ai/config.json",
+  "model": "ollama/qwen3.5:4b-16k",
   "provider": {
     "ollama": {
       "npm": "@ai-sdk/openai-compatible",
-      "name": "Ollama Local",
+      "name": "Ollama",
       "options": {
-        "baseURL": "http://127.0.0.1:11434/v1",
-        "apiKey": "ollama"
+        "baseURL": "http://localhost:11434/v1"
       },
       "models": {
-        "qwen-coder-local-8k": {
-          "name": "Qwen Coder Local 8K",
+        "qwen3.5:4b-16k": {
+          "name": "Qwen3.5 4B 16k",
+          "tools": true,
           "limit": {
-            "context": 8192,
-            "output": 2048
+            "context": 16384,
+            "output": 4096
           }
         }
       }
     }
-  },
-  "model": "ollama/qwen-coder-local-8k"
+  }
 }
+"@ | Out-File -FilePath "$env:USERPROFILE\.config\opencode\opencode.json" -Encoding utf8

@@ -93,10 +93,56 @@ def build_history_view(
                 evo_col = TEXT_MUTED
             bar_color = ACCENT_SUCCESS if pt.trend_status == "improved" else (ACCENT_DANGER if pt.trend_status == "regressed" else ACCENT_PRIMARY)
             proj_lbl = pt.project_name or prog.project_name or "Projeto"
+            meta_badges: list[ft.Control] = []
+            if pt.tool_version:
+                meta_badges.append(
+                    ft.Container(
+                        bgcolor=BG_SURFACE,
+                        border=ft.Border.all(1, BORDER_SUBTLE),
+                        border_radius=999,
+                        padding=ft.Padding.symmetric(horizontal=6, vertical=1),
+                        content=ft.Text(f"v{pt.tool_version}", size=9.5, color=TEXT_MUTED, weight=ft.FontWeight.W_600),
+                    )
+                )
+            if pt.engine_version_changed:
+                meta_badges.append(
+                    ft.Container(
+                        bgcolor="#78350F44",
+                        border=ft.Border.all(1, ACCENT_WARNING),
+                        border_radius=999,
+                        padding=ft.Padding.symmetric(horizontal=7, vertical=1),
+                        tooltip=(
+                            "Mudança de versão do motor HermitCore entre execuções: "
+                            "variações podem refletir novas regras ou consolidação de unidades."
+                        ),
+                        content=ft.Text(
+                            f"Motor v{pt.previous_tool_version} → v{pt.tool_version}",
+                            size=9.5,
+                            color=ACCENT_WARNING,
+                            weight=ft.FontWeight.BOLD,
+                        ),
+                    )
+                )
+            if pt.sandbox_verified:
+                meta_badges.append(
+                    ft.Container(
+                        bgcolor="#064E3B44",
+                        border=ft.Border.all(1, ACCENT_SUCCESS),
+                        border_radius=999,
+                        padding=ft.Padding.symmetric(horizontal=7, vertical=1),
+                        tooltip="Artefatos de validação do Sandbox Verifier encontrados nesta auditoria.",
+                        content=ft.Text(
+                            f"✓ {pt.sandbox_label or 'Clang Verificado'}",
+                            size=9.5,
+                            color=ACCENT_SUCCESS,
+                            weight=ft.FontWeight.BOLD,
+                        ),
+                    )
+                )
             bar_rows.append(
                 ft.Container(
                     bgcolor=BG_ELEVATED,
-                    border=ft.Border.all(1, BORDER_SUBTLE),
+                    border=ft.Border.all(1, ACCENT_WARNING if pt.engine_version_changed else BORDER_SUBTLE),
                     border_radius=8,
                     padding=10,
                     content=ft.Column(
@@ -105,11 +151,18 @@ def build_history_view(
                             ft.Row(
                                 alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                                 controls=[
-                                    ft.Text(
-                                        f"#{idx}  {proj_lbl}  •  {pt.timestamp_label}  ({pt.audit_id})",
-                                        size=12,
-                                        weight=ft.FontWeight.W_600,
-                                        color=TEXT_PRIMARY,
+                                    ft.Row(
+                                        spacing=6,
+                                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                        controls=[
+                                            ft.Text(
+                                                f"#{idx}  {proj_lbl}  •  {pt.timestamp_label}  ({pt.audit_id})",
+                                                size=12,
+                                                weight=ft.FontWeight.W_600,
+                                                color=TEXT_PRIMARY,
+                                            ),
+                                            *meta_badges,
+                                        ],
                                     ),
                                     ft.Text(
                                         f"{pt.findings_total} issues (Crit:{pt.critical} High:{pt.high} Med:{pt.medium} Low:{pt.low})  •  {pt.hours_friendly}  |  {evo_txt}",
@@ -260,6 +313,32 @@ def build_history_view(
             high_c = r.by_severity.get("High", 0)
             med_c = r.by_severity.get("Medium", 0)
             low_c = r.by_severity.get("Low", 0)
+            run_badges: list[ft.Control] = []
+            if r.tool_version:
+                run_badges.append(
+                    ft.Container(
+                        bgcolor=BG_SURFACE,
+                        border=ft.Border.all(1, BORDER_SUBTLE),
+                        border_radius=999,
+                        padding=ft.Padding.symmetric(horizontal=6, vertical=1),
+                        content=ft.Text(f"v{r.tool_version}", size=9.5, color=TEXT_MUTED, weight=ft.FontWeight.W_600),
+                    )
+                )
+            if r.sandbox_verified:
+                run_badges.append(
+                    ft.Container(
+                        bgcolor="#064E3B44",
+                        border=ft.Border.all(1, ACCENT_SUCCESS),
+                        border_radius=999,
+                        padding=ft.Padding.symmetric(horizontal=7, vertical=1),
+                        content=ft.Text(
+                            f"✓ {r.sandbox_label or 'Clang Verificado'}",
+                            size=9.5,
+                            color=ACCENT_SUCCESS,
+                            weight=ft.FontWeight.BOLD,
+                        ),
+                    )
+                )
             cards.append(
                 ft.Container(
                     bgcolor=BG_ELEVATED,
@@ -273,11 +352,18 @@ def build_history_view(
                                 spacing=2,
                                 expand=True,
                                 controls=[
-                                    ft.Text(
-                                        f"{r.project_name or 'Projeto'}  —  {r.date_label or r.audit_id}",
-                                        size=13,
-                                        weight=ft.FontWeight.W_600,
-                                        color=TEXT_PRIMARY,
+                                    ft.Row(
+                                        spacing=6,
+                                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                        controls=[
+                                            ft.Text(
+                                                f"{r.project_name or 'Projeto'}  —  {r.date_label or r.audit_id}",
+                                                size=13,
+                                                weight=ft.FontWeight.W_600,
+                                                color=TEXT_PRIMARY,
+                                            ),
+                                            *run_badges,
+                                        ],
                                     ),
                                     ft.Text(
                                         f"ID: {r.audit_id}  •  Issues: {r.findings_total} "

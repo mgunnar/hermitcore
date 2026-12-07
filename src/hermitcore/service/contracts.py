@@ -119,6 +119,9 @@ class AuditRunOverview:
     hours_friendly: str = ""
     partial: bool = False
     has_pdf: bool = False
+    tool_version: str = ""
+    sandbox_verified: bool = False
+    sandbox_label: str = ""
     migration_label: str = ""
     analysis_profile_hash: str = ""
     analysis_profile_label: str = ""
@@ -261,6 +264,11 @@ class ProgressTimelinePointDTO:
     new_vs_previous: int = 0
     delta_vs_previous: int = 0
     trend_status: str = "baseline"  # baseline | improved | regressed | unchanged
+    tool_version: str = ""
+    previous_tool_version: str = ""
+    engine_version_changed: bool = False
+    sandbox_verified: bool = False
+    sandbox_label: str = ""
 
 
 @dataclass

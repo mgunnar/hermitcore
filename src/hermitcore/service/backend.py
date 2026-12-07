@@ -382,6 +382,9 @@ class AuditBackendService:
                     hours_friendly=r.hours_friendly,
                     partial=r.partial,
                     has_pdf=r.has_pdf,
+                    tool_version=r.tool_version,
+                    sandbox_verified=r.sandbox_verified,
+                    sandbox_label=r.sandbox_label,
                     migration_label=mig_lbl or r.migration_label,
                     analysis_profile_hash=r.analysis_profile_hash,
                     analysis_profile_label=r.analysis_profile_label,
@@ -906,6 +909,8 @@ class AuditBackendService:
                     trend_st = "unchanged"
 
             ts_lbl = r.date_label or (r.completed_at_local or r.started_at_local or r.audit_id).replace("T", " ")[:16]
+            prev_ver = timeline[-1].tool_version if timeline else ""
+            ver_changed = bool(prev_ver and r.tool_version and prev_ver != r.tool_version)
             timeline.append(
                 ProgressTimelinePointDTO(
                     audit_id=r.audit_id,
@@ -930,6 +935,11 @@ class AuditBackendService:
                     new_vs_previous=new_prev,
                     delta_vs_previous=delta_prev_total,
                     trend_status=trend_st,
+                    tool_version=r.tool_version,
+                    previous_tool_version=prev_ver,
+                    engine_version_changed=ver_changed,
+                    sandbox_verified=r.sandbox_verified,
+                    sandbox_label=r.sandbox_label,
                 )
             )
             prev_path = r.path

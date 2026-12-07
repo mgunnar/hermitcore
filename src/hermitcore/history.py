@@ -54,6 +54,8 @@ class AuditRunSummary:
     hours_friendly: str = ""
     partial: bool = False
     has_pdf: bool = False
+    sandbox_verified: bool = False
+    sandbox_label: str = ""
     valid_metadata: bool = True
 
     def to_dict(self) -> dict[str, Any]:
@@ -273,7 +275,51 @@ def summarize_audit_dir(audit_dir: Path) -> AuditRunSummary:
 
     pdf_dir = audit_dir / "pdf"
     summary.has_pdf = pdf_dir.is_dir() and any(pdf_dir.glob("*.pdf"))
+    sb_ok, sb_lbl = _detect_sandbox_verification(audit_dir)
+    summary.sandbox_verified = sb_ok
+    summary.sandbox_label = sb_lbl
     return summary
+
+
+def _detect_sandbox_verification(audit_dir: Path) -> tuple[bool, str]:
+    """Passively check whether optional external Sandbox Verifier artifacts exist inside `audit_dir`."""
+    candidates: list[Path] = []
+    for sub_name in ("sandbox_verification", "sandbox_verifier"):
+        sub_dir = audit_dir / sub_name
+        if not sub_dir.is_dir():
+            continue
+        direct = sub_dir / "verification_report.json"
+        if direct.is_file():
+            candidates.append(direct)
+        try:
+            for child in sorted(sub_dir.iterdir(), reverse=True):
+                if child.is_dir():
+                    rep = child / "verification_report.json"
+                    if rep.is_file():
+                        candidates.append(rep)
+        except OSError:
+            continue
+
+    if not candidates:
+        return False, ""
+
+    data = _read_json(candidates[0]) or {}
+    comp = str(
+        data.get("compiler_used")
+        or data.get("compiler")
+        or (data.get("config") or {}).get("compiler", "")
+    ).strip()
+    tidy_ran = bool(
+        data.get("clang_tidy_executed")
+        or data.get("clang_tidy_ran")
+        or data.get("clang_tidy_diagnostics")
+        or (data.get("config") or {}).get("run_clang_tidy")
+    )
+    if "clang" in comp.lower() or tidy_ran:
+        return True, "Clang Verificado"
+    if comp and comp.lower() != "auto":
+        return True, f"Sandbox Verificado ({comp})"
+    return True, "Sandbox Verificado"
 
 
 def list_audit_runs(

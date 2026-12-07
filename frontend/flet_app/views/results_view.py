@@ -421,11 +421,163 @@ def build_results_view(
             )
         )
     if spec_cards:
+        # Build collapsed-by-default expandable file/module tree for Advanced Structural Analyses (AST / ABI / Includes)
+        _ADV_TREE_COMPONENTS = frozenset({
+            "core.ast_declarations",
+            "core.abi_dependencies",
+            "core.include_preprocessor",
+            "core.x64",
+            "core.compiler_compat",
+        })
+        adv_findings = [
+            f
+            for f in audit.findings
+            if f.origin_component in _ADV_TREE_COMPONENTS
+            or f.rule_id.startswith(("AST-", "ABI-", "INC-"))
+        ]
+        adv_tree_controls: list[ft.Control] = []
+        if adv_findings:
+            by_folder_adv: dict[str, dict[str, dict[str, Any]]] = {}
+            root_norm_adv = (audit.root_path or "").replace("\\", "/").rstrip("/")
+            total_adv_evs = 0
+            for af_item in adv_findings:
+                for ev in af_item.evidence[:25]:
+                    if not ev.path:
+                        continue
+                    ev_norm = ev.path.replace("\\", "/")
+                    if root_norm_adv and ev_norm.lower().startswith(root_norm_adv.lower() + "/"):
+                        rel_ev = ev_norm[len(root_norm_adv) + 1 :]
+                    else:
+                        rel_ev = Path(ev.path).name
+                    parts_ev = rel_ev.split("/")
+                    folder_ev = "/".join(parts_ev[:-1]) if len(parts_ev) > 1 else "(raiz)"
+                    fmap = by_folder_adv.setdefault(folder_ev, {})
+                    rec = fmap.setdefault(rel_ev, {"path": ev.path, "rel": rel_ev, "hits": []})
+                    rec["hits"].append(
+                        {
+                            "rule_id": af_item.rule_id,
+                            "severity": af_item.severity,
+                            "line": int(ev.line_start or 1),
+                        }
+                    )
+                    total_adv_evs += 1
+
+            total_adv_files = sum(len(fm) for fm in by_folder_adv.values())
+            folder_tiles_adv: list[ft.Control] = []
+            for folder_k in sorted(by_folder_adv.keys())[:50]:
+                fmap = by_folder_adv[folder_k]
+                file_rows_adv: list[ft.Control] = []
+                for rel_k in sorted(fmap.keys())[:35]:
+                    rec = fmap[rel_k]
+                    first_ln_adv = int(rec["hits"][0]["line"]) if rec["hits"] else 1
+                    hit_btns: list[ft.Control] = []
+                    for h in rec["hits"][:6]:
+                        hit_btns.append(
+                            ft.OutlinedButton(
+                                content=f"[{h['severity'][0]}] L{h['line']}: {h['rule_id']}",
+                                on_click=lambda _e, _fp=rec["path"], _ln=h["line"], _rid=h["rule_id"]: _jump_to_code(
+                                    _fp,
+                                    _ln,
+                                    origin_tab_id="overview",
+                                    origin_label="Stack & Componentes",
+                                    origin_context=_rid,
+                                ),
+                            )
+                        )
+                    file_rows_adv.append(
+                        ft.Container(
+                            bgcolor=p.bg_surface,
+                            border=ft.Border.all(1, p.border_subtle),
+                            border_radius=6,
+                            padding=ft.Padding.symmetric(horizontal=10, vertical=6),
+                            content=ft.Column(
+                                spacing=4,
+                                controls=[
+                                    ft.Row(
+                                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                        controls=[
+                                            ft.Text(
+                                                f"{Path(rel_k).name}  ({len(rec['hits'])} ocorr.)",
+                                                size=12,
+                                                weight=ft.FontWeight.W_600,
+                                                color=p.accent_primary,
+                                                expand=True,
+                                            ),
+                                            ft.FilledButton(
+                                                content=f"Ver no Código (L{first_ln_adv})",
+                                                icon=icon("CODE"),
+                                                bgcolor=p.accent_primary,
+                                                color="#FFFFFF",
+                                                on_click=lambda _e, _fp=rec["path"], _ln=first_ln_adv, _nm=Path(rel_k).name: _jump_to_code(
+                                                    _fp,
+                                                    _ln,
+                                                    origin_tab_id="overview",
+                                                    origin_label="Stack & Componentes",
+                                                    origin_context=f"AST/ABI · {_nm}",
+                                                ),
+                                            ),
+                                        ],
+                                    ),
+                                    ft.Row(wrap=True, spacing=6, run_spacing=4, controls=hit_btns),
+                                ],
+                            ),
+                        )
+                    )
+                folder_tiles_adv.append(
+                    ft.Container(
+                        bgcolor=p.bg_elevated,
+                        border=ft.Border.all(1, p.border_subtle),
+                        border_radius=8,
+                        content=ft.ExpansionTile(
+                            leading=ft.Icon(icon("FOLDER"), size=16, color=p.accent_primary),
+                            title=ft.Text(folder_k, size=12, weight=ft.FontWeight.W_600, color=p.text_primary),
+                            subtitle=ft.Text(f"{len(fmap)} arquivo(s)", size=10, color=p.text_muted),
+                            expanded=False,
+                            tile_padding=ft.Padding.symmetric(horizontal=10, vertical=2),
+                            controls=file_rows_adv,
+                        ),
+                    )
+                )
+
+            if folder_tiles_adv:
+                adv_tree_controls.append(
+                    ft.Container(
+                        margin=ft.Margin.only(top=8) if hasattr(ft, "Margin") else None,
+                        bgcolor=p.bg_surface,
+                        border=ft.Border.all(1, p.accent_primary),
+                        border_radius=8,
+                        content=ft.ExpansionTile(
+                            leading=ft.Icon(icon("ACCOUNT_TREE"), size=18, color=p.accent_primary),
+                            title=ft.Text(
+                                f"Explorar por Árvore de Arquivos / Módulos — AST, ABI & Includes "
+                                f"({len(by_folder_adv)} pasta(s) · {total_adv_files} arquivo(s) · {total_adv_evs} ocorr.)",
+                                size=12,
+                                weight=ft.FontWeight.BOLD,
+                                color=p.accent_primary,
+                            ),
+                            subtitle=ft.Text(
+                                "Expanda para navegar por pasta/arquivo e saltar direto ao código (com '← Voltar para Stack & Componentes').",
+                                size=10.5,
+                                color=p.text_muted,
+                            ),
+                            expanded=False,
+                            controls=folder_tiles_adv,
+                        ),
+                    )
+                )
+
         overview_cards.append(
             surface_card(
                 "Análises Avançadas (AST, ABI, Qualidade, Segurança CWE & Supressões)",
                 subtitle="Resumo executivo das camadas estruturais e de segurança executadas 100% offline.",
-                content=ft.Row(wrap=True, spacing=10, run_spacing=10, controls=spec_cards),
+                content=ft.Column(
+                    spacing=8,
+                    controls=[
+                        ft.Row(wrap=True, spacing=10, run_spacing=10, controls=spec_cards),
+                        *adv_tree_controls,
+                    ],
+                ),
             )
         )
 
@@ -471,6 +623,10 @@ def build_results_view(
 
     # --- Tab 2: Full-Height Folder Tree View + 1-Row Issue Navigator Code Explorer ---
     nav_state = {"q": "", "tree_mode": True}
+    qt_highlight_state = {"enabled": False}
+    _QT_SYM_HL_RE = re.compile(
+        r"\b(?:Q[A-Z][A-Za-z0-9_]*|Qt::[A-Za-z0-9_]+|Q_OBJECT|Q_GADGET|Q_PROPERTY|Q_INVOKABLE|Q_SIGNALS|Q_SLOTS|SIGNAL|SLOT|emit)\b"
+    )
     files_nav_col = ft.Column(spacing=4, scroll=ft.ScrollMode.ALWAYS, expand=True)
     code_viewer_box = ft.Container(
         bgcolor=p.bg_code,
@@ -682,6 +838,87 @@ def build_results_view(
             ],
         )
 
+        # Compact Qt File Summary & Light Highlight Toggle (never creates noisy inline error boxes!)
+        qt_summary_bar: ft.Control | None = None
+        qt_sec_for_hl = sec_by_cid.get("plugin.qt")
+        if qt_sec_for_hl is not None and sf.source_available and sf.lines:
+            qt_sym_counts: dict[str, int] = {}
+            qt_total_refs = 0
+            for ln_s in sf.lines:
+                for m_q in _QT_SYM_HL_RE.finditer(ln_s):
+                    tok_q = m_q.group(0)
+                    qt_sym_counts[tok_q] = qt_sym_counts.get(tok_q, 0) + 1
+                    qt_total_refs += 1
+            matched_qt_unit: dict | None = None
+            qt_units_all = list((qt_sec_for_hl.metrics or {}).get("qt_units") or [])
+            sf_rel_l = (sf.rel_path or "").replace("\\", "/").lower()
+            sf_path_l = (sf.path or "").replace("\\", "/").lower()
+            for u_cand in qt_units_all:
+                up = str(u_cand.get("path") or "").replace("\\", "/").lower()
+                ur = str(u_cand.get("rel_path") or "").replace("\\", "/").lower()
+                ufiles = [str(x).replace("\\", "/").lower() for x in (u_cand.get("files") or [])]
+                if (up and up == sf_path_l) or (ur and ur == sf_rel_l) or (sf_rel_l in ufiles):
+                    matched_qt_unit = u_cand
+                    break
+            if qt_total_refs > 0 or matched_qt_unit is not None:
+                top_q_syms = [k for k, _ in sorted(qt_sym_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:6]]
+                tier_desc = (
+                    str(matched_qt_unit.get("tier_label") or f"Tier {matched_qt_unit.get('tier', 3)}")
+                    if matched_qt_unit
+                    else "Arquivo com símbolos Qt"
+                )
+                mods_desc = (
+                    f" ({', '.join((matched_qt_unit.get('modules') or [])[:4])})"
+                    if matched_qt_unit and matched_qt_unit.get("modules")
+                    else ""
+                )
+                surf_desc = (
+                    f" · {matched_qt_unit.get('qt_surface_label')}"
+                    if matched_qt_unit and matched_qt_unit.get("qt_surface_label")
+                    else ""
+                )
+                syms_desc = f" · Ex.: {', '.join(top_q_syms)}" if top_q_syms else ""
+                hl_on = bool(qt_highlight_state["enabled"])
+
+                def _toggle_qt_hl(_e, _fp=sf.path, _fl=eff_focus) -> None:
+                    qt_highlight_state["enabled"] = not qt_highlight_state["enabled"]
+                    _render_source_viewer(_fp, _fl)
+
+                hl_btn = (
+                    ft.FilledButton(
+                        content="✓ Destacar símbolos Qt (highlight leve): ON",
+                        bgcolor="#41CD52",
+                        color="#0B1120",
+                        on_click=_toggle_qt_hl,
+                    )
+                    if hl_on
+                    else ft.OutlinedButton(
+                        content="Destacar símbolos Qt (highlight leve): OFF",
+                        on_click=_toggle_qt_hl,
+                    )
+                )
+                qt_summary_bar = ft.Container(
+                    bgcolor="#064E3B33",
+                    border=ft.Border.all(1, "#41CD52"),
+                    border_radius=8,
+                    padding=ft.Padding.symmetric(horizontal=10, vertical=6),
+                    content=ft.Row(
+                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        spacing=8,
+                        controls=[
+                            ft.Text(
+                                f"Qt · {tier_desc}{mods_desc}{surf_desc} — {qt_total_refs} referência(s) Qt{syms_desc}",
+                                size=11.5,
+                                color=p.text_primary,
+                                weight=ft.FontWeight.W_600,
+                                expand=True,
+                            ),
+                            hl_btn,
+                        ],
+                    ),
+                )
+
         # Ultra-compact 1-row Issue Navigator (replaces multi-row pill wall so >85% is pure source code!)
         nav_bar: ft.Control | None = None
         if sf.annotations:
@@ -782,6 +1019,50 @@ def build_results_view(
                 anns = by_line.get(ln, [])
                 is_target = eff_focus == ln
                 row_bg = p.target_line_bg if is_target else (p.issue_line_bg if anns else None)
+                raw_code_ln = sf.lines[ln - 1]
+                if qt_highlight_state["enabled"] and _QT_SYM_HL_RE.search(raw_code_ln):
+                    code_spans: list[ft.TextSpan] = []
+                    last_pos = 0
+                    for m_hl in _QT_SYM_HL_RE.finditer(raw_code_ln):
+                        if m_hl.start() > last_pos:
+                            code_spans.append(
+                                ft.TextSpan(
+                                    raw_code_ln[last_pos : m_hl.start()],
+                                    style=ft.TextStyle(font_family="Consolas", size=font_sz, color=p.text_primary),
+                                )
+                            )
+                        code_spans.append(
+                            ft.TextSpan(
+                                m_hl.group(0),
+                                style=ft.TextStyle(
+                                    font_family="Consolas",
+                                    size=font_sz,
+                                    color="#41CD52",
+                                    bgcolor="#41CD5224",
+                                    decoration=ft.TextDecoration.UNDERLINE,
+                                    decoration_color="#41CD52",
+                                    weight=ft.FontWeight.W_600,
+                                ),
+                            )
+                        )
+                        last_pos = m_hl.end()
+                    if last_pos < len(raw_code_ln):
+                        code_spans.append(
+                            ft.TextSpan(
+                                raw_code_ln[last_pos:],
+                                style=ft.TextStyle(font_family="Consolas", size=font_sz, color=p.text_primary),
+                            )
+                        )
+                    code_text_ctrl = ft.Text(spans=code_spans, selectable=True, expand=True)
+                else:
+                    code_text_ctrl = ft.Text(
+                        raw_code_ln,
+                        size=font_sz,
+                        font_family="Consolas",
+                        color=p.text_primary,
+                        selectable=True,
+                        expand=True,
+                    )
                 line_controls.append(
                     ft.Container(
                         key=ft.ScrollKey(f"ln-{ln}") if hasattr(ft, "ScrollKey") else f"ln-{ln}",
@@ -799,14 +1080,7 @@ def build_results_view(
                                     weight=ft.FontWeight.BOLD if (is_target or anns) else None,
                                     width=44,
                                 ),
-                                ft.Text(
-                                    sf.lines[ln - 1],
-                                    size=font_sz,
-                                    font_family="Consolas",
-                                    color=p.text_primary,
-                                    selectable=True,
-                                    expand=True,
-                                ),
+                                code_text_ctrl,
                             ],
                         ),
                     )
@@ -1006,6 +1280,7 @@ def build_results_view(
             controls=[
                 *back_bar_controls,
                 header,
+                *([qt_summary_bar] if qt_summary_bar is not None else []),
                 *([nav_bar] if nav_bar is not None else []),
                 ft.Divider(height=1, color=p.border_subtle),
                 code_scroll_col,
@@ -1094,6 +1369,8 @@ def build_results_view(
         origin_label: str | None = None,
         origin_context: str = "",
     ) -> None:
+        if origin_tab_id == "qt":
+            qt_highlight_state["enabled"] = True
         code_idx = tab_index_by_id.get("code", 2)
         if origin_tab_id and origin_tab_id in tab_index_by_id:
             orig_idx = tab_index_by_id[origin_tab_id]

@@ -1,92 +1,59 @@
-# AGENTS.md — Instruções Permanentes para Agentes (HermitCore)
+# AGENTS.md — Instruções Permanentes (HermitCore)
 
-> **Leitura inicial obrigatória em novas conversas:**
-> 1. Este arquivo (`AGENTS.md`)
-> 2. `docs/antigravity/NEXT_TASKS.md` (estado atual e próximo passo)
-> 3. `docs/antigravity/ARCHITECTURE.md` e `docs/antigravity/IMPLEMENTATION_STATUS.md` (conforme a tarefa)
-> 4. `docs/antigravity/DECISIONS.md` e `docs/antigravity/PROJECT_CONTEXT.md` (quando tomar decisões arquiteturais)
+> **Contexto curto (8K):** leia apenas este arquivo + `LOCAL_AI_TASK.md` ao iniciar. Abra `GIT_WORKFLOW.md` só na etapa de Git e `docs/antigravity/*` só se houver dúvida arquitetural pontual. **Não leia o repositório inteiro** nem presuma memória de sessões anteriores.
 
----
+## 1. Ambiente e Shell
+- **Projeto:** `hermitcore` (auditor estático offline/read-only p/ C/C++/Ada/Qt) em `C:\dev\hermitcore\hermitcore`.
+- **Python:** `py -3.11` (Windows). Core `src/hermitcore/`: **100% stdlib** (`dependencies = []`).
+- **Opcionais:** `flet==1.1.4` (`frontend/flet_app/`), `fpdf2==2.8.2`, `pytest>=8.0`.
+- **PowerShell 5.1:** nunca use `&&` ou `||` (use `;` e cheque `$LASTEXITCODE`); não use utilitários/flags POSIX (`head -n`, `rm -rf`, `grep`).
 
-## 1. Identidade e Ambiente
-- **Projeto:** `hermitcore` (v0.11.0), workspace atual em `C:\dev\hermitcore\hermitcore`.
-- **Interpretador:** Python `3.11+` (`py -3.11` no Windows).
-- **Núcleo (`src/hermitcore/`):** **zero** dependências externas obrigatórias (`dependencies = []`, 100% stdlib).
-- **Opcionais:** `fpdf2==2.8.2` (PDF offline em `wheelhouse/pdf/`), `flet==1.1.4` (GUI isolada em `frontend/flet_app/`), `pytest>=8.0`.
+## 2. Mapa Rápido (Investigue Sob Demanda)
+- `src/hermitcore/`: `cli.py`, `pipeline.py`, `config.py`, `history.py` (`preferences.json` em `HERMITCORE_HOME`).
+- `src/hermitcore/service/`: `contracts.py` (DTOs) e `backend.py` (`AuditBackendService`) — **única porta** da GUI.
+- `src/hermitcore/{analyzers,languages,plugins,rules,reporting}/`: motores, catálogo JSON de regras e relatórios (`.md`, `html_report.py`, `pdf_report.py`, `pdf_charts.py`, `patch_suggestions.py`).
+- `frontend/flet_app/`: `app.py`, `state.py`, `theme.py`, `components.py`, `views/{scan,results,history,settings}_view.py`.
+- `tests/{unit,integration}/`: testes funcionais e invariantes AST.
 
----
+## 3. Restrições Inegociáveis (Verificadas por Testes AST)
+1. **Read-only no projeto auditado:** nunca criar/alterar/compilar arquivos na árvore auditada; outputs sempre externos (`validate_output_outside_roots()`).
+2. **Core 100% offline (`src/hermitcore/`):** proibido importar `subprocess`, `socket`, `urllib`, `http`, `ftplib`, `smtplib`, `telnetlib`, `xmlrpc`, `requests`, `httpx`, `aiohttp`, `webbrowser`; proibido chamar `eval`, `exec`, `compile`; proibido `http://`/`https://` em HTML/PDF (`test_phase_g_safety_offline_stability.py`).
+3. **Fronteira Backend ↔ Frontend:** `frontend/flet_app/` **só importa** `hermitcore.service`; `src/hermitcore/` nunca importa `flet` ou `frontend` (`test_service_backend_and_gui_boundary.py`).
+4. **PDF agnóstico:** sem termos acoplados (`boost`, `codejock`, `vcproj`, `vs2005`, `cpp_lexical`, `toolkitpro`) em `pdf_report.py`/`pdf_charts.py`.
+5. **Privacidade:** com `anonymize_paths=True`, zero vazamento do caminho/pasta raiz (`<ROOT>`).
 
-## 2. Restrições Inegociáveis (Verificadas por Testes AST)
+## 4. Padrões Técnicos
+- **Regex:** nunca use `^\s*` com `re.MULTILINE`; use `^[ \t]*`.
+- **Flet 1.1.4 (validado por AST):** `ft.run(app_entry)`; botões com `content=` (não `text=`); `TextField` usa `helper=` (nunca `helper_text=`); `FilePicker` em `page.services` com `async def`; abas com `Tabs`+`TabBar`+`Container(expand=True)` (`animation_duration=0`, sem `TabBarView` em árvore/código); nunca `expand=True` dentro de `Row(wrap=True)`; `scroll_to` via `page.run_task` + `ScrollKey`; tema padrão atual `"system"` (`winreg`) com alternância no rodapé do `NavigationRail`.
+- **Regras:** cadastrar em `src/hermitcore/rules/{core,languages,platform,plugins}/*.json` (nunca hardcodar em Python); customizações do usuário apenas em `preferences.json`.
 
-1. **Estritamente somente leitura sobre o projeto auditado:** nunca modificar, criar, renomear ou compilar arquivos dentro da árvore auditada; todo output deve ser gravado em diretório externo validado por `validate_output_outside_roots()`.
-2. **100% Offline e sem execução externa no Core (`src/hermitcore/`):**
-   - **Proibido importar** em `src/hermitcore/`: `subprocess`, `socket`, `urllib`, `http`, `ftplib`, `smtplib`, `telnetlib`, `xmlrpc`, `requests`, `httpx`, `aiohttp`, `webbrowser`.
-   - **Proibido chamar** em `src/hermitcore/`: `eval`, `exec`, `compile`.
-   - **Proibido** gerar HTML/PDF com links externos (`http://` ou `https://` em assets/CDNs).
-   - Verificado por `tests/integration/test_phase_g_safety_offline_stability.py`.
-3. **Fronteira estrita Backend ↔ Frontend:**
-   - `frontend/flet_app/` **só pode importar** `hermitcore.service` (nunca `pipeline`, `core`, `config`, `analyzers`, `models`, `reporting`, `rules` ou `history`).
-   - `src/hermitcore/` **nunca pode importar** `flet` ou `frontend`.
-   - Verificado por `tests/unit/test_service_backend_and_gui_boundary.py`.
-4. **Motor PDF agnóstico a tecnologias:**
-   - `src/hermitcore/reporting/pdf_report.py` e `pdf_charts.py` não podem conter termos acoplados (`boost`, `codejock`, `vcproj`, `vs2005`, `cpp_lexical`, `toolkitpro`).
-   - Verificado por `tests/unit/test_pdf_reporting.py`.
-5. **Anonimização de privacidade:**
-   - Quando `anonymize_paths=True`, nenhum prefixo da raiz nem o nome da pasta raiz podem vazar em Markdown/PDF (`<ROOT>`).
-   - Verificado por `tests/integration/test_phase_f_reports_consistency.py`.
+## 5. Como Trabalhar com Autonomia (8K)
+1. **Entenda primeiro:** leia `LOCAL_AI_TASK.md` e defina em 3 linhas objetivo, escopo e critérios verificáveis.
+2. **Investigue incrementalmente:** busque símbolos/nomes antes de abrir arquivos; leia apenas trechos relevantes e rastreie dependências diretas (ex.: preferências = `history.py` → `service/contracts.py` → `service/backend.py` → `state.py` → `views/`).
+3. **Decida sem travar:** siga o padrão do módulo vizinho; escolha a solução mais simples, local e retrocompatível (compatível com `preferences.json` existente). Não pergunte detalhes triviais ao usuário.
+4. **Respeite o escopo:** altere só o necessário; não refatore código alheio, não altere versão/release nem configs sem pedido.
+5. **Divida em passos curtos:** execute em etapas pequenas (investigar → serviço/estado → UI → testes → Git), validando após cada etapa. Em tarefas longas, atualize `Progresso / Resultado` em `LOCAL_AI_TASK.md` (3–5 linhas) para preservar contexto.
+6. **Priorize execução sobre texto:** valide sempre com testes concretos.
 
----
-
-## 3. Regras Técnicas de Desenvolvimento
-
-- **Performance de Regex (Crítico):** nunca use `^\s*` com `re.MULTILINE` em código sanitizado (causa *catastrophic backtracking* $O(N^2)$ em headers grandes com comentários removidos). Use sempre `^[ \t]*`.
-- **Flet 1.1.4 (APIs obrigatórias):**
-  - Entrypoint: `ft.run(app_entry)` (não `ft.app`).
-  - Botões: `ft.FilledButton(content=...)` / `ft.OutlinedButton(content=...)` (não `text=`).
-  - `ft.FilePicker()` registrado em `page.services` com handlers `async def` (`await file_picker.get_directory_path(...)`, `save_file(...)`, `pick_files(...)`).
-  - Abas: **não usar `ft.TabBarView`** em views com árvore/código (causa deslize horizontal fantasma no Flutter); usar `ft.Tabs` + `ft.TabBar` + `ft.Container(expand=True)` controlado por `on_change` com `animation_duration=0`.
-  - Scroll programático: `code_scroll_col.scroll_to(...)` é `async` — agendar via `page.run_task(...)` com `ft.ScrollKey(...)`.
-  - Tema padrão: `"system"` (segue Windows via `winreg`), botão de alternância no canto inferior esquerdo (`NavigationRail(..., pin_trailing_to_bottom=True)`).
-- **Novas regras:** sempre cadastrar no arquivo de domínio apropriado sob `src/hermitcore/rules/{core,languages,platform,plugins}/*.json` (registrando novos arquivos em `RULE_CATALOG_FILES` de `src/hermitcore/rules/__init__.py`) com `effort_profile` e `explanation` completos (`why_problem`, `standard_ref`, `before_example`, `after_example`) — nunca hardcodar `RuleDefinition(...)` em módulos Python.
-- **Regras customizadas de usuário:** nunca sobrescrever os JSONs embutidos sob `src/hermitcore/rules/` ou `src/hermitcore/knowledge/`; salvar apenas no JSON unificado (`preferences.json`) com validação prévia de regex.
-
----
-
-## 4. Comandos de Verificação
-
+## 6. Validação Obrigatória
 ```powershell
-# Suíte completa de testes (obrigatório passar 100% antes de concluir alterações)
+# Testes direcionados (rápido)
+py -3.11 -m pytest tests/unit/<teste_relevante>.py -q
+# Se alterou frontend/flet_app/ (fronteira + kwargs Flet + zero RuntimeWarning)
+py -3.11 -W error::RuntimeWarning -m pytest tests/unit/test_service_backend_and_gui_boundary.py tests/integration/test_custom_rule_lifecycle.py -q
+# Suíte completa (obrigatório 100% verde antes de commitar)
 py -3.11 -m pytest -q
-
-# CLI sem instalação editável
-$env:PYTHONPATH = "src"
-py -3.11 -m hermitcore --version
-py -3.11 -m hermitcore doctor
-
-# GUI Desktop Flet
-py -3.11 frontend/flet_app/run_gui.py
-
-# Build pasta portátil Windows (PyInstaller onedir)
-py -3.11 -m PyInstaller --clean --noconfirm hermitcore.spec
 ```
+- Sempre adicione/atualize testes isolando `HERMITCORE_HOME` via `monkeypatch.setenv("HERMITCORE_HOME", str(tmp_path / "hc_home"))`.
+- Siga `GIT_WORKFLOW.md` para branch, commit e push. **Nunca trabalhe na `main`.**
 
-- Ao finalizar alterações de código, sempre rodar `py -3.11 -m pytest -q` (e smoke-test com `-W error::RuntimeWarning` quando tocar em `frontend/flet_app/`).
-- Evitar especulação: sempre distinguir fato observado, inferência, recomendação e item não determinado.
+## 7. Quando Parar e Perguntar
+Pare **somente** se:
+1. A tarefa exigir quebrar a Seção 3 ou instalar dependência externa nova.
+2. Houver ambiguidade de negócio/UX com alto impacto difícil de reverter.
+3. Houver alterações inesperadas em código no `git status`, conflito de merge ou falha de `git push`.
+4. Um teste continuar falhando após 2 tentativas concretas de correção.
+5. Envolver promoção para `main` ou tag/release `vX.Y.Z`.
 
----
-
-## 5. Fluxo Obrigatório de Git, Branches e Releases (`main` ↔ `develop`)
-
-- **Estrutura de branches:**
-  - `main`: branch estável de produção/releases. **Nunca commitar nem dar `push` direto em `main`** durante desenvolvimento.
-  - `develop`: branch intermediária de integração contínua. Toda tarefa nova nasce a partir de `develop` e é mesclada de volta em `develop` via PR.
-- **Branches por tarefa (a partir de `develop`):**
-  - `feat/<tema>` (nova funcionalidade ou onda arquitetural)
-  - `fix/<tema>` (correção de bug)
-  - `refactor/<tema>` (refatoração estrutural)
-  - `docs/<tema>` (alterações apenas documentais)
-- **Antes de commitar:** garantir `py -3.11 -m pytest -q` 100% verde (e smoke-test Flet com `-W error::RuntimeWarning` quando alterar `frontend/flet_app/`).
-- **Commit e Push:** escrever mensagem de commit objetiva resumindo *o quê* e *por quê*, e publicar a branch no GitHub via `git push -u origin <nome-da-branch>` para revisão/PR apontando para **`develop`**.
-- **Promoção para `main` e Release Versionada (SemVer + Rollback):**
-  - Quando `develop` estiver madura e validada (sob confirmação do usuário), promover `develop` → `main`, atualizar a versão SemVer (`MAJOR.MINOR.PATCH`) em `pyproject.toml`, `src/hermitcore/__init__.py` e `CHANGELOG.md`, e criar **tag anotada** `git tag -a vX.Y.Z -m "Release vX.Y.Z: ..."` + `git push origin vX.Y.Z`.
-  - **Rollback seguro:** qualquer release anterior pode ser restaurada a qualquer momento via `git checkout vX.Y.Z` (inspeção/build) ou `git checkout -b hotfix/rollback-vX.Y.Z vX.Y.Z` / `git revert`.
+## 8. Registro Final
+No resumo final e em `LOCAL_AI_TASK.md` (`Progresso / Resultado`), informe de forma concisa: **arquivos alterados**, **testes executados e resultado exato**, **decisões assumidas** e **limitações não verificadas** (nunca afirme como testado o que não foi executado).

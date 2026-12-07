@@ -204,6 +204,23 @@ def build_results_view(
     )
 
     tabs_ref: dict[str, object] = {}
+    nav_back_stack: list[dict[str, object]] = []
+    current_tab_state: dict[str, int] = {"index": 0}
+    tab_index_by_id: dict[str, int] = {}
+    tab_labels_by_idx: dict[int, str] = {}
+
+    def _pop_nav_back(_e=None) -> None:
+        if not nav_back_stack:
+            return
+        entry = nav_back_stack.pop()
+        target_idx = int(entry.get("tab_idx", 0))
+        switch_fn = tabs_ref.get("switch")
+        if callable(switch_fn):
+            switch_fn(target_idx)
+        elif "tabs" in tabs_ref:
+            tabs_ref["tabs"].selected_index = target_idx
+            current_tab_state["index"] = target_idx
+            page.update()
 
     # Compact executive Upgrade Readiness Verdict banner with clear traffic-light icon (red/yellow/green)
     verdict = audit.upgrade_verdict or {}
@@ -947,10 +964,46 @@ def build_results_view(
             spacing=1,
             controls=line_controls,
         )
+        back_bar_controls: list[ft.Control] = []
+        if nav_back_stack:
+            top_back = nav_back_stack[-1]
+            back_lbl = str(top_back.get("label") or "Origem")
+            ctx_lbl = str(top_back.get("context") or "")
+            btn_text = f"Voltar para {back_lbl}" + (f" ({ctx_lbl})" if ctx_lbl else "")
+            depth_txt = f"  •  histórico: {len(nav_back_stack)}" if len(nav_back_stack) > 1 else ""
+            back_bar_controls.append(
+                ft.Container(
+                    bgcolor="#1E3A5F44",
+                    border=ft.Border.all(1, p.accent_primary),
+                    border_radius=8,
+                    padding=ft.Padding.symmetric(horizontal=10, vertical=6),
+                    content=ft.Row(
+                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        spacing=8,
+                        controls=[
+                            ft.FilledButton(
+                                content=btn_text,
+                                icon=icon("ARROW_BACK"),
+                                bgcolor=p.accent_primary,
+                                color="#FFFFFF",
+                                on_click=_pop_nav_back,
+                            ),
+                            ft.Text(
+                                f"Retornar à referência original{depth_txt}",
+                                size=11,
+                                color=p.text_muted,
+                            ),
+                        ],
+                    ),
+                )
+            )
+
         code_viewer_box.content = ft.Column(
             spacing=8,
             expand=True,
             controls=[
+                *back_bar_controls,
                 header,
                 *([nav_bar] if nav_bar is not None else []),
                 ft.Divider(height=1, color=p.border_subtle),
@@ -1032,13 +1085,31 @@ def build_results_view(
         ],
     )
 
-    def _jump_to_code(file_path: str, line: int | None) -> None:
+    def _jump_to_code(
+        file_path: str,
+        line: int | None,
+        *,
+        origin_tab_id: str | None = None,
+        origin_label: str | None = None,
+        origin_context: str = "",
+    ) -> None:
+        code_idx = tab_index_by_id.get("code", 2)
+        if origin_tab_id and origin_tab_id in tab_index_by_id:
+            orig_idx = tab_index_by_id[origin_tab_id]
+        else:
+            orig_idx = int(current_tab_state.get("index", 0))
+        if orig_idx != code_idx:
+            lbl = origin_label or tab_labels_by_idx.get(orig_idx, "Origem")
+            nav_back_stack.append({"tab_idx": orig_idx, "label": lbl, "context": origin_context})
+            if len(nav_back_stack) > 30:
+                nav_back_stack.pop(0)
         _render_source_viewer(file_path, line)
         switch_fn = tabs_ref.get("switch")
         if callable(switch_fn):
-            switch_fn(2)
+            switch_fn(code_idx)
         elif "tabs" in tabs_ref:
-            tabs_ref["tabs"].selected_index = 2
+            tabs_ref["tabs"].selected_index = code_idx
+            current_tab_state["index"] = code_idx
             page.update()
 
     # --- Tab 3: Friendly Roadmap Tasks & Hours (Blockers / Critical / High pinned to top!) ---
@@ -1157,7 +1228,13 @@ def build_results_view(
                                     ft.OutlinedButton(
                                         content="Ver no Código",
                                         icon=icon("CODE"),
-                                        on_click=lambda _e, _p=ev.path, _ln=ev.line_start: _jump_to_code(_p, _ln),
+                                        on_click=lambda _e, _p=ev.path, _ln=ev.line_start, _rid=f.rule_id: _jump_to_code(
+                                            _p,
+                                            _ln,
+                                            origin_tab_id="findings",
+                                            origin_label="Findings",
+                                            origin_context=_rid,
+                                        ),
                                     ),
                                 ],
                             ),
@@ -1745,7 +1822,12 @@ def build_results_view(
                                                     ft.OutlinedButton(
                                                         content=f"Ir para Linha {old_ln}",
                                                         icon=icon("CODE"),
-                                                        on_click=lambda _ev, _fp=abs_target, _ln=old_ln: _jump_to_code(_fp, _ln),
+                                                        on_click=lambda _ev, _fp=abs_target, _ln=old_ln: _jump_to_code(
+                                                            _fp,
+                                                            _ln,
+                                                            origin_tab_id="patches",
+                                                            origin_label="Patches .diff",
+                                                        ),
                                                     )
                                                 ]
                                                 if abs_target
@@ -1800,7 +1882,12 @@ def build_results_view(
                             icon=icon("CODE"),
                             bgcolor=p.accent_primary,
                             color="#FFFFFF",
-                            on_click=lambda _ev, _fp=abs_target, _ln=first_ln: _jump_to_code(_fp, _ln),
+                            on_click=lambda _ev, _fp=abs_target, _ln=first_ln: _jump_to_code(
+                                _fp,
+                                _ln,
+                                origin_tab_id="patches",
+                                origin_label="Patches .diff",
+                            ),
                         )
                     )
                     action_btns.append(
@@ -2001,7 +2088,13 @@ def build_results_view(
                         ft.OutlinedButton(
                             content=lbl,
                             icon=icon("CODE"),
-                            on_click=lambda _e, _fp=ev.path, _ln=(ev.line_start or 1): _jump_to_code(_fp, _ln),
+                            on_click=lambda _e, _fp=ev.path, _ln=(ev.line_start or 1), _sid=sec_id, _rid=f_item.rule_id: _jump_to_code(
+                                _fp,
+                                _ln,
+                                origin_tab_id="quality" if _sid == "core.code_quality" else "security",
+                                origin_label="Qualidade" if _sid == "core.code_quality" else "Segurança CWE",
+                                origin_context=_rid,
+                            ),
                         )
                     )
                 ref_chips: list[ft.Control] = []
@@ -2137,17 +2230,25 @@ def build_results_view(
         "Nenhum padrão de vulnerabilidade CWE (CWE-78, CWE-120, CWE-134, CWE-416, CWE-190, CWE-327) detectado.",
     )
 
-    tab_bodies: list[ft.Control] = [
-        tab_overview,
-        tab_findings,
-        tab_code,
-        tab_tasks,
-        tab_quality,
-        tab_security,
-        tab_patches,
-        tab_md,
-        tab_artifacts,
+    tab_specs: list[tuple[str, str, ft.Tab, ft.Control]] = [
+        ("overview", "Stack & Componentes", ft.Tab(label="Stack & Componentes", icon=icon("DASHBOARD")), tab_overview),
+        ("findings", "Findings", ft.Tab(label=f"Findings ({audit.findings_total})", icon=icon("LIST_ALT")), tab_findings),
+        ("code", "Arquivos & Código", ft.Tab(label=f"Arquivos & Código ({len(audit.affected_files)})", icon=icon("CODE")), tab_code),
+        ("tasks", "Tarefas & Horas", ft.Tab(label=f"Tarefas & Horas ({len(audit.roadmap_tasks)})", icon=icon("SCHEDULE")), tab_tasks),
+        ("quality", "Qualidade", ft.Tab(label=f"Qualidade ({len(quality_findings)})", icon=icon("SPEED")), tab_quality),
+        ("security", "Segurança CWE", ft.Tab(label=f"Segurança CWE ({len(security_findings)})", icon=icon("SECURITY")), tab_security),
+        ("patches", "Patches .diff", ft.Tab(label=f"Patches .diff ({audit.suggested_patch_files_count})", icon=icon("DIFFERENCE")), tab_patches),
+        ("md", "Markdown (.md)", ft.Tab(label="Markdown (.md)", icon=icon("ARTICLE")), tab_md),
+        ("artifacts", "HTML & PDF", ft.Tab(label="HTML & PDF", icon=icon("PICTURE_AS_PDF")), tab_artifacts),
     ]
+    tab_bodies: list[ft.Control] = []
+    tab_headers: list[ft.Tab] = []
+    for _tidx, (_tid, _tlbl, _thdr, _tbody) in enumerate(tab_specs):
+        tab_index_by_id[_tid] = _tidx
+        tab_labels_by_idx[_tidx] = _tlbl
+        tab_headers.append(_thdr)
+        tab_bodies.append(_tbody)
+
     tab_body_host = ft.Container(
         expand=True,
         padding=ft.Padding.only(top=10),
@@ -2156,6 +2257,7 @@ def build_results_view(
 
     def _switch_tab(idx: int) -> None:
         safe_idx = max(0, min(len(tab_bodies) - 1, int(idx)))
+        current_tab_state["index"] = safe_idx
         tabs.selected_index = safe_idx
         tab_body_host.content = tab_bodies[safe_idx]
         page.update()
@@ -2169,6 +2271,7 @@ def build_results_view(
         except (TypeError, ValueError):
             idx = 0
         if 0 <= idx < len(tab_bodies):
+            current_tab_state["index"] = idx
             tab_body_host.content = tab_bodies[idx]
             page.update()
 
@@ -2182,25 +2285,16 @@ def build_results_view(
             expand=True,
             spacing=0,
             controls=[
-                ft.TabBar(
-                    tabs=[
-                        ft.Tab(label="Stack & Componentes", icon=icon("DASHBOARD")),
-                        ft.Tab(label=f"Findings ({audit.findings_total})", icon=icon("LIST_ALT")),
-                        ft.Tab(label=f"Arquivos & Código ({len(audit.affected_files)})", icon=icon("CODE")),
-                        ft.Tab(label=f"Tarefas & Horas ({len(audit.roadmap_tasks)})", icon=icon("SCHEDULE")),
-                        ft.Tab(label=f"Qualidade ({len(quality_findings)})", icon=icon("SPEED")),
-                        ft.Tab(label=f"Segurança CWE ({len(security_findings)})", icon=icon("SECURITY")),
-                        ft.Tab(label=f"Patches .diff ({audit.suggested_patch_files_count})", icon=icon("DIFFERENCE")),
-                        ft.Tab(label="Markdown (.md)", icon=icon("ARTICLE")),
-                        ft.Tab(label="HTML & PDF", icon=icon("PICTURE_AS_PDF")),
-                    ]
-                ),
+                ft.TabBar(tabs=tab_headers),
                 tab_body_host,
             ],
         ),
     )
     tabs_ref["tabs"] = tabs
     tabs_ref["switch"] = _switch_tab
+    tabs_ref["tab_index_by_id"] = tab_index_by_id
+    tabs_ref["nav_back_stack"] = nav_back_stack
+    tabs_ref["pop_nav_back"] = _pop_nav_back
 
     mig_desc = ""
     if audit.migration_profile:

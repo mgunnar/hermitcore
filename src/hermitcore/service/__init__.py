@@ -3,6 +3,8 @@
 from hermitcore.service.backend import AuditBackendService
 from hermitcore.service.contracts import (
     AffectedFileSummaryDTO,
+    AgentTaskItemDTO,
+    AgentTaskPackDTO,
     AuditBackendProtocol,
     AuditDetailView,
     AuditRunOverview,
@@ -51,6 +53,8 @@ def list_theme_definitions() -> list[ThemeDefinitionDTO]:
 
 __all__ = [
     "AffectedFileSummaryDTO",
+    "AgentTaskItemDTO",
+    "AgentTaskPackDTO",
     "AuditBackendProtocol",
     "AuditBackendService",
     "AuditDetailView",

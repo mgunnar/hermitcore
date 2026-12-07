@@ -327,6 +327,23 @@ def build_parser() -> argparse.ArgumentParser:
         help="Path to an existing audit_YYYYMMDD_HHMMSS_<id> directory.",
     )
 
+    # export-agent-tasks
+    agent_p = subparsers.add_parser(
+        "export-agent-tasks",
+        help="Export self-contained Markdown prompts + index.json for independent AI coding agents.",
+    )
+    agent_p.add_argument(
+        "audit_dir",
+        type=Path,
+        help="Path to an existing audit_YYYYMMDD_HHMMSS_<id> directory.",
+    )
+    agent_p.add_argument(
+        "--mode",
+        choices=["roadmap", "rule", "file"],
+        default="roadmap",
+        help="Task granularity: roadmap (default), rule (one task per rule), or file (100% parallel-safe per file).",
+    )
+
     return parser
 
 
@@ -491,6 +508,33 @@ def _dispatch_cli_command(args: argparse.Namespace, sess: SessionActivityLogger)
             return EXIT_FATAL_ERROR
         sess.log_activity("cli.export_html", details={"file": html_path.name})
         print(f"Exported interactive HTML report to: {html_path}")
+        return EXIT_OK
+
+    if args.command == "export-agent-tasks":
+        from hermitcore.reporting.agent_tasks import export_agent_tasks_for_audit_dir
+
+        try:
+            pack = export_agent_tasks_for_audit_dir(args.audit_dir, mode=args.mode)
+        except (FileNotFoundError, ValueError, UnsafePathError) as exc:
+            sess.log_error("cli.export_agent_tasks_error", exc, details={"mode": args.mode})
+            print(f"Agent tasks export error: {exc}", file=sys.stderr)
+            return EXIT_USAGE_OR_CONFIG_ERROR
+        except Exception as exc:
+            sess.log_error("cli.export_agent_tasks_fatal", exc, details={"mode": args.mode})
+            print(f"Fatal agent tasks export error: {exc}", file=sys.stderr)
+            return EXIT_FATAL_ERROR
+        sess.log_activity(
+            "cli.export_agent_tasks",
+            details={
+                "mode": pack.mode,
+                "total_tasks": pack.total_tasks,
+                "parallel_safe_count": pack.parallel_safe_count,
+            },
+        )
+        print(
+            f"Exported {pack.total_tasks} AI agent task(s) ({pack.parallel_safe_count} parallel-safe, mode={pack.mode}) "
+            f"into {pack.output_dir}"
+        )
         return EXIT_OK
 
     if args.command == "scan":

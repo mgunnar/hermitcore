@@ -43,6 +43,11 @@ from hermitcore.analyzers.risk_readiness import (
 from hermitcore.pipeline import run_audit_pipeline
 from hermitcore.plugins.misra_iso.plugin import VALID_MISRA_PROFILES
 from hermitcore.plugins.qt.plugin import QT_STRATEGY_LABELS, VALID_QT_STRATEGIES
+from hermitcore.reporting.agent_tasks import (
+    AgentTaskPack,
+    export_agent_tasks_for_audit_dir,
+    load_agent_tasks_for_audit_dir,
+)
 from hermitcore.reporting.html_report import export_html_for_audit_dir
 from hermitcore.reporting.report_model import build_canonical_report_model_from_inventory
 from hermitcore.reporting.stack_summary import summarize_detected_stack
@@ -62,6 +67,8 @@ from hermitcore.session_log import (
 from hermitcore.themes import list_theme_entries, normalize_theme_mode
 from hermitcore.service.contracts import (
     AffectedFileSummaryDTO,
+    AgentTaskItemDTO,
+    AgentTaskPackDTO,
     AuditDetailView,
     AuditRunOverview,
     CatalogInfoDTO,
@@ -638,6 +645,11 @@ class AuditBackendService:
                 "stage_timings_ms": {},
             }
 
+        try:
+            agent_pack_dto: AgentTaskPackDTO | None = self._pack_to_dto(load_agent_tasks_for_audit_dir(adir))
+        except Exception:
+            agent_pack_dto = None
+
         detail = AuditDetailView(
             audit_id=str(meta.get("audit_id", adir.name)),
             audit_dir=str(adir),
@@ -673,6 +685,7 @@ class AuditBackendService:
             suggested_patch_content=canonical.patches.diff_content,
             reference_snapshot=dict(meta.get("reference_snapshot", {}) or {}),
             engine_transparency=eng_trans,
+            agent_tasks_pack=agent_pack_dto,
         )
         get_active_session().log_activity(
             "audit.load",
@@ -736,6 +749,66 @@ class AuditBackendService:
             raise
         sess.log_activity("export.pdf", details={"mode": mode, "view": view, "files_count": len(paths)})
         return [str(p) for p in paths]
+
+    @staticmethod
+    def _pack_to_dto(pack: AgentTaskPack) -> AgentTaskPackDTO:
+        return AgentTaskPackDTO(
+            audit_id=pack.audit_id,
+            mode=pack.mode,
+            mode_label=pack.mode_label,
+            anonymize_paths=pack.anonymize_paths,
+            output_dir=pack.output_dir,
+            index_path=pack.index_path,
+            bundle_path=pack.bundle_path,
+            readme_path=pack.readme_path,
+            total_tasks=pack.total_tasks,
+            parallel_safe_count=pack.parallel_safe_count,
+            blocking_count=pack.blocking_count,
+            tasks=[
+                AgentTaskItemDTO(
+                    task_id=t.task_id,
+                    filename=t.filename,
+                    title=t.title,
+                    mode=t.mode,
+                    wave=t.wave,
+                    blocking=t.blocking,
+                    risk_tier=t.risk_tier,
+                    parallel_safe=t.parallel_safe,
+                    owned_files=list(t.owned_files),
+                    conflicts_with=list(t.conflicts_with),
+                    depends_on=list(t.depends_on),
+                    rule_ids=list(t.rule_ids),
+                    occurrences_count=t.occurrences_count,
+                    estimated_hours_min=t.estimated_hours_min,
+                    estimated_hours_max=t.estimated_hours_max,
+                    hours_friendly=t.hours_friendly,
+                    has_suggested_patch=t.has_suggested_patch,
+                    objective=t.objective,
+                    prompt_markdown=t.prompt_markdown,
+                )
+                for t in pack.tasks
+            ],
+        )
+
+    def export_agent_tasks(self, audit_dir: str, *, mode: str = "roadmap") -> AgentTaskPackDTO:
+        sess = get_active_session()
+        try:
+            pack = export_agent_tasks_for_audit_dir(Path(audit_dir), mode=mode)
+        except Exception as exc:
+            sess.log_error("export.agent_tasks_error", exc, details={"mode": mode})
+            raise
+        sess.log_activity(
+            "export.agent_tasks",
+            details={
+                "mode": pack.mode,
+                "total_tasks": pack.total_tasks,
+                "parallel_safe_count": pack.parallel_safe_count,
+            },
+        )
+        return self._pack_to_dto(pack)
+
+    def load_agent_tasks(self, audit_dir: str) -> AgentTaskPackDTO:
+        return self._pack_to_dto(load_agent_tasks_for_audit_dir(Path(audit_dir)))
 
     def export_html(self, audit_dir: str) -> str:
         sess = get_active_session()

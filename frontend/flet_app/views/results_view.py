@@ -1905,6 +1905,253 @@ def build_results_view(
     max_task_mid = max(
         [((t.estimated_hours_min + t.estimated_hours_max) / 2.0) for t in sorted_tasks] or [1.0]
     )
+
+    agent_pack_state: dict[str, Any] = {
+        "pack": audit.agent_tasks_pack,
+        "mode": (audit.agent_tasks_pack.mode if audit.agent_tasks_pack else "roadmap"),
+    }
+    agent_pack_by_tid: dict[str, Any] = (
+        {at.task_id: at for at in audit.agent_tasks_pack.tasks}
+        if audit.agent_tasks_pack is not None
+        else {}
+    )
+
+    def _open_agent_prompt_dialog(task_item: Any) -> None:
+        prompt_txt = str(getattr(task_item, "prompt_markdown", "") or "")
+        copy_status_lbl = ft.Text("", size=11, color=p.accent_success)
+
+        async def _copy_prompt_async() -> None:
+            try:
+                cb = getattr(ft, "Clipboard", None)
+                if cb is not None and hasattr(cb, "set"):
+                    await cb().set(prompt_txt)
+                elif hasattr(page, "set_clipboard"):
+                    res = page.set_clipboard(prompt_txt)
+                    if asyncio.iscoroutine(res):
+                        await res
+                copy_status_lbl.value = "Prompt copiado para a área de transferência."
+                page.update()
+            except Exception:
+                copy_status_lbl.value = "Selecione o texto acima (Ctrl+A / Ctrl+C) para copiar."
+                page.update()
+
+        def _on_copy_click(_e) -> None:
+            if hasattr(page, "run_task"):
+                try:
+                    page.run_task(_copy_prompt_async)
+                    return
+                except Exception:
+                    pass
+            copy_status_lbl.value = "Selecione o texto acima (Ctrl+A / Ctrl+C) para copiar."
+            page.update()
+
+        def _close_dlg(_e) -> None:
+            if hasattr(page, "pop_dialog"):
+                page.pop_dialog()
+            page.update()
+
+        dlg = ft.AlertDialog(
+            modal=True,
+            title=ft.Text(f"Prompt para Agente de IA — {task_item.task_id}", size=15, weight=ft.FontWeight.BOLD),
+            content=ft.Container(
+                width=780,
+                height=520,
+                content=ft.Column(
+                    spacing=8,
+                    expand=True,
+                    controls=[
+                        ft.Text(
+                            f"Arquivo: agent_tasks/{task_item.filename}  •  "
+                            f"Wave {task_item.wave}  •  Risco: {task_item.risk_tier}  •  "
+                            f"{'Paralelizável' if task_item.parallel_safe else 'Sequencial / Conflito'} "
+                            f"({len(task_item.owned_files)} arq.)",
+                            size=11,
+                            color=p.text_muted,
+                        ),
+                        ft.Container(
+                            expand=True,
+                            bgcolor=p.bg_code,
+                            border=ft.Border.all(1, p.border_subtle),
+                            border_radius=8,
+                            padding=10,
+                            content=ft.Column(
+                                scroll=ft.ScrollMode.ALWAYS,
+                                expand=True,
+                                controls=[
+                                    ft.Text(
+                                        prompt_txt or "(Prompt indisponível)",
+                                        size=11,
+                                        font_family="Consolas",
+                                        color=p.text_primary,
+                                        selectable=True,
+                                    )
+                                ],
+                            ),
+                        ),
+                        copy_status_lbl,
+                    ],
+                ),
+            ),
+            actions=[
+                ft.OutlinedButton(content="Fechar", on_click=_close_dlg),
+                ft.FilledButton(
+                    content="Copiar Prompt",
+                    icon=icon("CONTENT_COPY"),
+                    bgcolor=p.accent_primary,
+                    color="#FFFFFF",
+                    on_click=_on_copy_click,
+                ),
+            ],
+        )
+        if hasattr(page, "show_dialog"):
+            page.show_dialog(dlg)
+        page.update()
+
+    agent_pack_status_lbl = ft.Text("", size=11, color=p.text_muted)
+    agent_pack_list_col = ft.Column(spacing=6)
+
+    def _refresh_agent_pack_ui() -> None:
+        pk = agent_pack_state["pack"]
+        if pk is None:
+            agent_pack_status_lbl.value = "Clique em 'Exportar Pacote' para gerar prompts autocontidos em agent_tasks/."
+            agent_pack_list_col.controls = []
+            return
+        agent_pack_status_lbl.value = (
+            f"Pacote ativo ({pk.mode_label}): {pk.total_tasks} tarefa(s)  •  "
+            f"{pk.blocking_count} bloqueadora(s)  •  "
+            f"{pk.parallel_safe_count} paralelizável(is) sem conflito de arquivo  •  "
+            f"Pasta: agent_tasks/ (index.json + *.md)"
+        )
+        rows_pk: list[ft.Control] = []
+        for at in pk.tasks[:40]:
+            par_col = p.accent_success if at.parallel_safe else p.accent_warning
+            par_lbl = (
+                f"Paralelizável ({len(at.owned_files)} arq.)"
+                if at.parallel_safe
+                else (f"Conflito c/ {len(at.conflicts_with)} tarefa(s)" if at.conflicts_with else "Escopo global")
+            )
+            rows_pk.append(
+                ft.Container(
+                    bgcolor=p.bg_elevated,
+                    border=ft.Border.all(1, p.border_subtle),
+                    border_radius=8,
+                    padding=ft.Padding.symmetric(horizontal=10, vertical=6),
+                    content=ft.Row(
+                        spacing=8,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        controls=[
+                            _meta_pill(f"Wave {at.wave}", p.accent_danger if at.blocking else p.accent_primary),
+                            _meta_pill(par_lbl, par_col),
+                            *([_meta_pill("Patch .diff", "#2DD4BF")] if at.has_suggested_patch else []),
+                            ft.Text(
+                                f"{at.task_id} — {at.title}",
+                                size=11.5,
+                                weight=ft.FontWeight.W_600,
+                                color=p.text_primary,
+                                expand=True,
+                                max_lines=2,
+                                overflow=ft.TextOverflow.ELLIPSIS,
+                            ),
+                            ft.OutlinedButton(
+                                content="Prompt p/ IA",
+                                icon=icon("SMART_TOY"),
+                                on_click=lambda _e, _at=at: _open_agent_prompt_dialog(_at),
+                            ),
+                        ],
+                    ),
+                )
+            )
+        agent_pack_list_col.controls = rows_pk
+
+    agent_mode_dd = ft.Dropdown(
+        label="Granularidade para Agentes",
+        dense=True,
+        width=260,
+        value=agent_pack_state["mode"],
+        options=[
+            ft.DropdownOption(key="roadmap", text="Por Tarefa do Roadmap"),
+            ft.DropdownOption(key="rule", text="Por Regra"),
+            ft.DropdownOption(key="file", text="Por Arquivo (100% Paralelo)"),
+        ],
+        on_select=lambda e: agent_pack_state.__setitem__("mode", e.control.value or "roadmap"),
+    )
+
+    def _export_agent_pack(_e) -> None:
+        try:
+            pk = state.backend.export_agent_tasks(audit.audit_dir, mode=agent_pack_state["mode"])
+            agent_pack_state["pack"] = pk
+            audit.agent_tasks_pack = pk
+            _refresh_agent_pack_ui()
+            agent_pack_status_lbl.color = p.accent_success
+            agent_pack_status_lbl.value = (
+                f"Exportado com sucesso ({pk.mode_label}): {pk.total_tasks} arquivo(s) .md + index.json em {pk.output_dir}"
+            )
+        except Exception as exc:
+            agent_pack_status_lbl.color = p.accent_danger
+            agent_pack_status_lbl.value = f"Erro ao exportar agent_tasks/: {exc}"
+        page.update()
+
+    def _open_agent_tasks_folder(_e) -> None:
+        pk = agent_pack_state["pack"]
+        target_dir = Path(pk.output_dir) if pk and pk.output_dir else (Path(audit.audit_dir) / "agent_tasks")
+        if not target_dir.is_dir():
+            _export_agent_pack(_e)
+        open_local_file(str(target_dir))
+
+    _refresh_agent_pack_ui()
+
+    agent_pack_card = surface_card(
+        "Pacote de Tarefas para Agentes de IA (agent_tasks/)",
+        subtitle=(
+            "Gera arquivos Markdown autocontidos + index.json com propriedade exclusiva de arquivos (owned_files), "
+            "detecção de conflitos para execução paralela, patches .diff embutidos e guardrails de falsos positivos."
+        ),
+        content=ft.Column(
+            spacing=10,
+            controls=[
+                ft.Row(
+                    wrap=True,
+                    spacing=10,
+                    run_spacing=8,
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    controls=[
+                        agent_mode_dd,
+                        ft.FilledButton(
+                            content="Exportar Pacote (agent_tasks/)",
+                            icon=icon("SMART_TOY"),
+                            bgcolor=p.accent_primary,
+                            color="#FFFFFF",
+                            on_click=_export_agent_pack,
+                        ),
+                        ft.OutlinedButton(
+                            content="Abrir Pasta agent_tasks/",
+                            icon=icon("FOLDER_OPEN"),
+                            on_click=_open_agent_tasks_folder,
+                        ),
+                    ],
+                ),
+                agent_pack_status_lbl,
+                ft.Container(
+                    bgcolor=p.bg_surface,
+                    border=ft.Border.all(1, p.border_subtle),
+                    border_radius=8,
+                    content=ft.ExpansionTile(
+                        leading=ft.Icon(icon("SMART_TOY"), size=16, color=p.accent_primary),
+                        title=ft.Text(
+                            "Inspecionar / Copiar Prompts Individuais do Pacote",
+                            size=12,
+                            weight=ft.FontWeight.W_600,
+                            color=p.text_primary,
+                        ),
+                        expanded=False,
+                        controls_padding=ft.Padding.only(left=10, right=10, bottom=10),
+                        controls=[agent_pack_list_col],
+                    ),
+                ),
+            ],
+        ),
+    )
+
     task_cards: list[ft.Control] = []
     for t in sorted_tasks:
         t_rank, t_lbl, t_col = _task_priority(t)
@@ -1919,6 +2166,29 @@ def build_results_view(
             padding=ft.Padding.symmetric(horizontal=8, vertical=2),
             content=ft.Text(t_lbl, size=10, weight=ft.FontWeight.BOLD, color=t_col),
         )
+        matched_agent_task = agent_pack_by_tid.get(t.task_id)
+        agent_badges: list[ft.Control] = []
+        if matched_agent_task is not None:
+            par_c = p.accent_success if matched_agent_task.parallel_safe else p.accent_warning
+            par_t = (
+                f"Paralelizável ({len(matched_agent_task.owned_files)} arq.)"
+                if matched_agent_task.parallel_safe
+                else (
+                    f"Sequencial ({len(matched_agent_task.owned_files)} arq.)"
+                    if matched_agent_task.owned_files
+                    else "Escopo global"
+                )
+            )
+            agent_badges.append(_meta_pill(par_t, par_c))
+            if matched_agent_task.has_suggested_patch:
+                agent_badges.append(_meta_pill("Patch .diff incluso", "#2DD4BF"))
+            agent_badges.append(
+                ft.OutlinedButton(
+                    content="Prompt p/ IA",
+                    icon=icon("SMART_TOY"),
+                    on_click=lambda _e, _at=matched_agent_task: _open_agent_prompt_dialog(_at),
+                )
+            )
         task_cards.append(
             surface_card(
                 f"{t.task_id} — {t.title}",
@@ -1940,6 +2210,11 @@ def build_results_view(
                     spacing=8,
                     controls=[
                         ft.ProgressBar(value=ratio, height=6, color=t_col if t_rank < 2 else p.accent_primary, bgcolor=p.bg_elevated),
+                        *(
+                            [ft.Row(wrap=True, spacing=8, run_spacing=4, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=agent_badges)]
+                            if agent_badges
+                            else []
+                        ),
                         ft.Text(t.objective, size=12, color=p.text_muted),
                         *(
                             [ft.Text(t.hours_breakdown, size=12, color=p.accent_success, weight=ft.FontWeight.W_600)]
@@ -1965,6 +2240,7 @@ def build_results_view(
                 "Estimativa indicativa baseada nas evidências estáticas (calibrar com o contexto da equipe).",
                 "info",
             ),
+            agent_pack_card,
             *task_cards,
         ],
     )

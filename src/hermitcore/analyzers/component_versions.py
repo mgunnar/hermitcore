@@ -618,6 +618,8 @@ def run_component_version_and_vuln_intel_analysis(
     known_norms = {c.component_norm for c in detected}
     for tp in context.result.third_party_dependencies or []:
         cname = str(getattr(tp, "name", "") or "").strip()
+        if not cname or cname.startswith(("-", "$", "/", "@")) or "$<" in cname or "${" in cname:
+            continue
         cnorm = normalize_component_name(cname)
         if cnorm and cnorm not in known_norms:
             known_norms.add(cnorm)

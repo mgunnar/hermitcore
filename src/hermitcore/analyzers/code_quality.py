@@ -199,12 +199,36 @@ def run_code_quality_analysis(
     tables = [
         {
             "title": "Indicadores de Qualidade & Manutenibilidade",
-            "headers": ["Regra", "Indicador", "Ocorrências"],
+            "headers": ["Regra", "Dimensão Principal", "Indicador", "Impacto (Manutenção vs. Performance)", "Ocorrências"],
             "rows": [
-                ["QUAL-HIGH-CYCLOMATIC-COMPLEXITY", f"Complexidade ciclomática >= {CYCLOMATIC_THRESHOLD}", str(summary.high_complexity_count)],
-                ["QUAL-DEEP-NESTING-DEPTH", f"Aninhamento de controle >= {NESTING_THRESHOLD}", str(summary.deep_nesting_count)],
-                ["QUAL-OVERSIZED-FUNCTION", f"Funções longas >= {FUNCTION_LINES_THRESHOLD} linhas", str(summary.oversized_function_count)],
-                ["QUAL-GOD-CLASS-SURFACE", f"Classes extensas (>= {GOD_CLASS_METHODS_THRESHOLD} métodos ou >= {GOD_CLASS_FIELDS_THRESHOLD} campos)", str(summary.god_class_count)],
+                [
+                    "QUAL-HIGH-CYCLOMATIC-COMPLEXITY",
+                    "Manutenibilidade & Testabilidade",
+                    f"Complexidade ciclomática >= {CYCLOMATIC_THRESHOLD}",
+                    "Manutenção/testes (risco de regressão); performance apenas se em hot path (branch misprediction).",
+                    str(summary.high_complexity_count),
+                ],
+                [
+                    "QUAL-DEEP-NESTING-DEPTH",
+                    "Manutenibilidade & Legibilidade",
+                    f"Aninhamento de controle >= {NESTING_THRESHOLD}",
+                    "Manutenção/RAII (dificulta rastrear liberações/locks e facilita vazamentos).",
+                    str(summary.deep_nesting_count),
+                ],
+                [
+                    "QUAL-OVERSIZED-FUNCTION",
+                    "Manutenibilidade & Performance (I-Cache)",
+                    f"Funções longas >= {FUNCTION_LINES_THRESHOLD} linhas",
+                    "Manutenção + performance indireta (dificulta inlining e aumenta pressão no cache de instruções).",
+                    str(summary.oversized_function_count),
+                ],
+                [
+                    "QUAL-GOD-CLASS-SURFACE",
+                    "Arquitetura, Compilação & Cache (D-Cache)",
+                    f"Classes extensas (>= {GOD_CLASS_METHODS_THRESHOLD} métodos ou >= {GOD_CLASS_FIELDS_THRESHOLD} campos)",
+                    "Arquitetura/acoplamento + tempo de compilação (fan-in) e localidade de dados (sizeof / D-cache).",
+                    str(summary.god_class_count),
+                ],
             ],
         }
     ]

@@ -19,6 +19,13 @@ from hermitcore.rules import RuleDefinition, get_rules_for_owner
 
 VALID_MISRA_PROFILES = ("all", "misra_c_2012", "misra_cpp_2023", "iso_cert")
 
+MISRA_PROFILE_LABELS: dict[str, str] = {
+    "all": "MISRA C:2012 (C) + MISRA C++:2023 (C++) + ISO/IEC CERT (C/C++)",
+    "misra_c_2012": "MISRA C:2012 (foco em linguagem C)",
+    "misra_cpp_2023": "MISRA C++:2023 (foco em linguagem C++)",
+    "iso_cert": "ISO/IEC TS 17961 / SEI CERT C/C++",
+}
+
 MISRA_LIMITATION = (
     "Lexical static compliance screening for MISRA C:2012 / MISRA C++:2023 / ISO CERT C/C++: "
     "does not perform full semantic AST/control-flow/data-flow proof and does not replace a certified MISRA checker."
@@ -136,16 +143,21 @@ class MisraIsoPlugin:
         for f in own_findings:
             by_rule.setdefault(f.rule_id, []).append(f)
 
+        active_std_label = MISRA_PROFILE_LABELS.get(profile, profile)
         matrix_rows: list[list[str]] = []
         for rid, flist in sorted(by_rule.items()):
             meta = rules_meta.get(rid, {})
             occ = sum(len(f.evidence) for f in flist)
             projs = sorted({p for f in flist for p in f.affected_projects})
             lo, hi = sum_findings_hours(flist)
+            langs_m = meta.get("languages", ["c", "cpp"])
+            lang_scope = "C/C++" if ("c" in langs_m and "cpp" in langs_m) else ("C++" if "cpp" in langs_m else "C")
+            std_name = str(meta.get("standard") or ("ISO/IEC CERT" if rid.startswith("ISO-CERT-") else "MISRA"))
             matrix_rows.append(
                 [
                     rid,
-                    str(meta.get("official_ref", meta.get("standard", "MISRA/ISO"))),
+                    f"{std_name} ({lang_scope})",
+                    str(meta.get("official_ref", std_name)),
                     str(meta.get("obligation", "Required")),
                     str(occ),
                     ", ".join(projs[:4]) or "global",
@@ -160,14 +172,18 @@ class MisraIsoPlugin:
                 dimension="technology_plugin",
                 display_name=self.display_name,
                 summary=(
-                    f"Perfil `{profile}` avaliado em {len(c_family_files)} arquivo(s) C/C++: "
-                    f"{len(own_findings)} finding(s) em {len(by_rule)} regra(s) MISRA/ISO CERT "
+                    f"Perfil ativo `{profile}` [{active_std_label}] avaliado em {len(c_family_files)} arquivo(s) "
+                    f"({len(c_files)} C, {len(cpp_files)} C++/headers): "
+                    f"{len(own_findings)} finding(s) em {len(by_rule)} regra(s) "
                     f"(estimativa total de remediação: {format_hours_range(tot_lo, tot_hi)})."
                 ),
                 detected=True,
                 metrics={
                     "profile": profile,
+                    "active_standards_label": active_std_label,
                     "files_checked": len(c_family_files),
+                    "c_files_checked": len(c_files),
+                    "cpp_files_checked": len(cpp_files),
                     "rules_triggered": len(by_rule),
                     "findings_emitted": len(own_findings),
                     "estimated_hours_min": tot_lo,
@@ -175,16 +191,19 @@ class MisraIsoPlugin:
                 },
                 tables=[
                     {
-                        "title": f"Matriz de Conformidade MISRA C/C++ & ISO CERT (Perfil: {profile})",
-                        "headers": ["Regra", "Referência Oficial", "Categoria", "Ocorrências", "Projetos", "Horas Est."],
+                        "title": f"Matriz de Conformidade MISRA C/C++ & ISO CERT — Perfil `{profile}` ({active_std_label})",
+                        "headers": ["Regra", "Norma / Escopo", "Referência Oficial", "Categoria", "Ocorrências", "Projetos", "Horas Est."],
                         "rows": matrix_rows,
                     }
                 ],
                 observed_facts=[
-                    f"Arquivos C/C++ inspecionados sob perfil `{profile}`: {len(c_family_files)}.",
+                    f"Normas ativas nesta execução (perfil `{profile}`): {active_std_label}.",
+                    f"Escopo analisado: {len(c_files)} arquivo(s) C e {len(cpp_files)} arquivo(s) C++/headers compartilhados (total {len(c_family_files)}).",
+                    "Regras `MISRA-C-*` verificam construções de C (MISRA C:2012) com equivalentes mapeados em MISRA C++:2023 quando aplicáveis a C++; regras `MISRA-CPP-*` aplicam-se exclusivamente a C++.",
                     f"Estimativa agregada indicativa de remediação MISRA/ISO: {format_hours_range(tot_lo, tot_hi)}.",
                 ],
                 recommendations=[
+                    "Se desejar restringir a auditoria a uma única norma, selecione `misra_cpp_2023` (apenas C++), `misra_c_2012` (apenas C) ou `iso_cert` (apenas CERT) no perfil MISRA/ISO antes do scan.",
                     "Priorizar regras `Required` com impacto direto de segurança (`setjmp`/`longjmp`, `system()`/`abort()`, `atoi()` sem validação e funções não-reentrantes).",
                     "Registrar desvios formalmente justificados (MISRA deviation records) apenas para código de baixo nível/FFI inevitável.",
                     "Para desativar esta camada em projetos não-críticos, utilize `--disable-plugin misra_iso` ou o seletor na GUI.",

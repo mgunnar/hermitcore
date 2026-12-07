@@ -307,6 +307,15 @@ def compute_compile_risk_and_readiness(context: AnalysisContext) -> RiskReadines
     tgt_lang = (mig.target_language or "same").strip().lower()
     tgt_std = (mig.target_standard or "c++23").strip().lower()
 
+    if "23" in tgt_std and "c++" in tgt_std:
+        cpp_modern_label = "ISO C++23"
+    elif "20" in tgt_std and "c++" in tgt_std:
+        cpp_modern_label = "ISO C++20"
+    elif "26" in tgt_std and "c++" in tgt_std:
+        cpp_modern_label = "ISO C++26"
+    else:
+        cpp_modern_label = "ISO C++20 / C++23"
+
     target_specs: list[tuple[str, str, tuple[str, ...], tuple[str, ...]]] = [
         (
             "cpp17",
@@ -328,7 +337,7 @@ def compute_compile_risk_and_readiness(context: AnalysisContext) -> RiskReadines
         ),
         (
             "cpp20_23",
-            "ISO C++20 / C++23",
+            cpp_modern_label,
             (
                 "CPP-AUTO-PTR",
                 "CPP-FUNC-ADAPTERS",
@@ -521,6 +530,16 @@ def compute_compile_risk_and_readiness(context: AnalysisContext) -> RiskReadines
     if extra_critical_blockers:
         verdict_score = min(verdict_score, max(15, verdict_score - 20 * len(extra_critical_blockers)))
 
+    has_earlier_cpp_blocker = primary_row.target_id == "cpp20_23" and "23" in tgt_std and any(
+        f.rule_id.upper().startswith(("CPP17-", "CPP20-", "CPP-AUTO-PTR", "CPP-FUNC-ADAPTERS", "CPP-RANDOM-SHUFFLE", "CPP-REGISTER-KEYWORD", "CPP-DYNAMIC-EXCEPT-SPEC"))
+        for f in all_verdict_blockers
+    )
+    cumul_note = (
+        " Padrões ISO C++ são cumulativos: construções removidas em C++17/C++20 permanecem bloqueantes em C++23."
+        if has_earlier_cpp_blocker
+        else ""
+    )
+
     if len(all_verdict_blockers) == 0 and verdict_score >= 85:
         v_status = "PRONTO"
         v_code = "ready"
@@ -536,6 +555,7 @@ def compute_compile_risk_and_readiness(context: AnalysisContext) -> RiskReadines
         v_rationale = (
             f"Foram detectados {len(all_verdict_blockers)} bloqueador(es) de compilação/portabilidade "
             f"(Critical: {critical_blockers_cnt}, High: {high_blockers_cnt}) que precisam ser resolvidos antes de trocar o padrão/compilador."
+            f"{cumul_note}"
         )
     else:
         v_status = "ATENÇÃO"
@@ -543,7 +563,7 @@ def compute_compile_risk_and_readiness(context: AnalysisContext) -> RiskReadines
         v_headline = f"QUASE PRONTO (ATENÇÃO) — ajustes pontuais antes de migrar para {primary_row.target_name}"
         v_rationale = (
             f"Foram encontrados {len(all_verdict_blockers)} bloqueador(es) pontuais e {len(primary_warnings)} aviso(s); "
-            "o upgrade é viável após endereçar os itens listados abaixo."
+            f"o upgrade é viável após endereçar os itens listados abaixo.{cumul_note}"
         )
 
     unblock_lo, unblock_hi = sum_findings_hours(all_verdict_blockers)

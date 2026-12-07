@@ -2115,6 +2115,52 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
           </div>`).join("")
       : "";
 
+    let qualityGuideHtml = "";
+    if (secId === "core.code_quality") {
+      qualityGuideHtml = `
+        <div class="card" style="padding:12px 16px;">
+          <h3 style="margin:0 0 6px 0;">Guia de Dimens&otilde;es de Qualidade &mdash; Manuten&ccedil;&atilde;o vs. Testabilidade vs. Arquitetura vs. Performance</h3>
+          <div style="font-size:11.5px;color:var(--muted);margin-bottom:10px;">Como interpretar cada alerta estrutural (AST) antes de priorizar refatora&ccedil;&otilde;es.</div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;">
+            <div style="background:var(--elevated);border:1px solid #38bdf8;border-radius:8px;padding:10px;">
+              <div style="font-weight:700;font-size:12px;color:#38bdf8;margin-bottom:4px;">Manutenibilidade &amp; Legibilidade</div>
+              <div style="font-size:11.5px;color:var(--text);">Aninhamento profundo (&gt;= 5) e fun&ccedil;&otilde;es longas (&gt;= 120 linhas) dificultam leitura, revis&atilde;o e rastreio de RAII/locks.</div>
+            </div>
+            <div style="background:var(--elevated);border:1px solid #f59e0b;border-radius:8px;padding:10px;">
+              <div style="font-weight:700;font-size:12px;color:#f59e0b;margin-bottom:4px;">Testabilidade &amp; Regress&atilde;o</div>
+              <div style="font-size:11.5px;color:var(--text);">Complexidade Ciclom&aacute;tica McCabe (&gt;= 15) mede caminhos de decis&atilde;o independentes; eleva custo de testes e risco de regress&atilde;o em upgrades.</div>
+            </div>
+            <div style="background:var(--elevated);border:1px solid #a855f7;border-radius:8px;padding:10px;">
+              <div style="font-weight:700;font-size:12px;color:#a855f7;margin-bottom:4px;">Arquitetura &amp; Acoplamento</div>
+              <div style="font-size:11.5px;color:var(--text);">God Classes (&gt;= 25 m&eacute;todos ou &gt;= 20 campos) concentram responsabilidades e ampliam o raio de explos&atilde;o em headers.</div>
+            </div>
+            <div style="background:var(--elevated);border:1px solid #10b981;border-radius:8px;padding:10px;">
+              <div style="font-weight:700;font-size:12px;color:#10b981;margin-bottom:4px;">Performance &amp; Compila&ccedil;&atilde;o</div>
+              <div style="font-size:11.5px;color:var(--text);">Impacto prim&aacute;rio &eacute; manuten&ccedil;&atilde;o, mas h&aacute; reflexos em performance: fun&ccedil;&otilde;es gigantes prejudicam inlining/I-cache, God Classes afetam sizeof/D-cache e tempo de build, e CC alta em hot paths penaliza branch prediction.</div>
+            </div>
+          </div>
+        </div>`;
+    }
+
+    function qualityPillarsHtml(ruleId) {
+      if (secId !== "core.code_quality") return "";
+      const ridU = String(ruleId || "").toUpperCase();
+      let pills = [];
+      if (ridU.includes("CYCLOMATIC")) {
+        pills = [["Testabilidade & Regress\u00e3o", "#f59e0b"], ["Manutenibilidade", "#38bdf8"], ["Performance: apenas em hot paths", "#10b981"]];
+      } else if (ridU.includes("NESTING")) {
+        pills = [["Manutenibilidade & Legibilidade", "#38bdf8"], ["Seguran\u00e7a de Recursos (RAII)", "#a855f7"]];
+      } else if (ridU.includes("OVERSIZED")) {
+        pills = [["Manutenibilidade", "#38bdf8"], ["Performance indireta (I-Cache / Inlining)", "#10b981"]];
+      } else if (ridU.includes("GOD-CLASS")) {
+        pills = [["Arquitetura & Acoplamento", "#a855f7"], ["Compila\u00e7\u00e3o & D-Cache (sizeof)", "#10b981"]];
+      }
+      if (!pills.length) return "";
+      return `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;">` +
+        pills.map(([lbl, col]) => `<span style="display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:700;border:1px solid ${col};color:${col};background:var(--elevated);">${esc(lbl)}</span>`).join("") +
+        `</div>`;
+    }
+
     const issueCardsHtml = domainIssues.length
       ? domainIssues.map(it => {
           const evBtns = (it.evidence || []).slice(0, 6).map(ev => {
@@ -2130,6 +2176,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
                 <span style="font-size:14px;font-weight:700;">${esc(it.title)}</span>
                 <span class="pill" style="margin-left:auto;color:#93c5fd;">${it.evidence.length} ocorr. &bull; ${esc(it.hours_label)}</span>
               </div>
+              ${qualityPillarsHtml(it.rule_id)}
               <p style="margin:8px 0 6px 0;color:var(--muted);font-size:12.5px;">${esc(it.description)}</p>
               <p style="margin:0 0 6px 0;color:#6ee7b7;font-size:12.5px;"><strong>Recomenda&ccedil;&atilde;o:</strong> ${esc(it.recommendation)}</p>
               ${refPillsHtml(it.references)}
@@ -2197,6 +2244,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         <div style="font-size:12px;color:var(--muted);">${esc(sec ? sec.summary : subtitle)}</div>
       </div>
       <div class="kpi-strip" style="padding:0 0 14px 0;">${kpiCards}</div>
+      ${qualityGuideHtml}
       ${tblsHtml}
       <h3 style="margin:8px 0 10px 0;font-size:14px;">Apontamentos Detectados (${domainIssues.length})</h3>
       ${issueCardsHtml}

@@ -818,6 +818,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         <option value="migration">Migra&ccedil;&atilde;o / Upgrade</option>
         <option value="quality">Qualidade &amp; AST</option>
         <option value="security">Seguran&ccedil;a CWE</option>
+        <option value="compliance">MISRA / ISO CERT</option>
         <option value="abi">ABI / Build / Includes</option>
       </select>
       <select id="f-sev">
@@ -940,8 +941,11 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
   function classifyIssueDomain(ruleId, originComponent) {
     const rid = String(ruleId || "").toUpperCase();
     const oc = String(originComponent || "").toLowerCase();
-    if (rid.startsWith("SEC-") || rid.includes("CWE") || rid.startsWith("MISRA-") || rid.startsWith("CERT-") || oc === "core.security_cwe") {
+    if (rid.startsWith("SEC-") || rid.includes("CWE") || oc === "core.security_cwe") {
       return "security";
+    }
+    if (rid.startsWith("MISRA-") || rid.startsWith("ISO-CERT-") || rid.startsWith("CERT-") || oc === "plugin.misra_iso") {
+      return "compliance";
     }
     if (rid.startsWith("QUAL-") || rid.startsWith("AST-") || oc === "core.code_quality" || oc === "core.ast_declarations") {
       return "quality";
@@ -972,6 +976,12 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         "#f87171",
         "#7f1d1d66",
         `<svg width="11" height="11" viewBox="0 0 24 24" style="vertical-align:-1px;"><path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3z" fill="#fca5a5"/></svg>`
+      ],
+      compliance: [
+        "MISRA / CERT",
+        "#f59e0b",
+        "#78350f66",
+        `<svg width="11" height="11" viewBox="0 0 24 24" style="vertical-align:-1px;"><path d="M5 21h14v-2H5v2zm14.7-9.3l-5.4-5.4-1.4 1.4 1.3 1.3-5.2 5.2-1.3-1.3-1.4 1.4 5.4 5.4 1.4-1.4-1.3-1.3 5.2-5.2 1.3 1.3 1.4-1.4z" fill="#fcd34d"/></svg>`
       ],
       abi: [
         "ABI / Build",
@@ -1057,7 +1067,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
   }
 
   const qualityIssues = DATA.issues.filter(it => String(it.rule_id || "").startsWith("QUAL-") || it.origin_component === "core.code_quality");
-  const securityIssues = DATA.issues.filter(it => String(it.rule_id || "").startsWith("SEC-") || it.origin_component === "core.security_cwe");
+  const securityIssues = DATA.issues.filter(it => classifyIssueDomain(it.rule_id, it.origin_component) === "security");
   const qtSection = DATA.sections.find(s => s.component_id === "plugin.qt") || null;
   const otherSections = DATA.sections.filter(s =>
     s.component_id !== "core.code_quality" &&
@@ -1334,15 +1344,15 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         </div>`;
     }
 
-    const domCounts = { migration: 0, quality: 0, security: 0, abi: 0 };
+    const domCounts = { migration: 0, quality: 0, security: 0, compliance: 0, abi: 0 };
     DATA.issues.forEach(it => { domCounts[classifyIssueDomain(it.rule_id, it.origin_component)]++; });
     const domStripHtml = `
       <div class="card" style="padding:12px 16px;">
         <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
-          <h3 style="margin:0;">Separa&ccedil;&atilde;o por Natureza: Migra&ccedil;&atilde;o vs. Qualidade vs. Seguran&ccedil;a vs. ABI/Build</h3>
+          <h3 style="margin:0;">Separa&ccedil;&atilde;o por Natureza: Migra&ccedil;&atilde;o vs. Qualidade vs. Seguran&ccedil;a CWE vs. MISRA/CERT vs. ABI/Build</h3>
           <span style="font-size:11px;color:var(--muted);">Clique em qualquer categoria para filtrar os apontamentos</span>
         </div>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;">
           <div class="kpi" data-filter-domain="migration" style="cursor:pointer;border-color:#7c3aed88;">
             <div class="lbl" style="color:#c4b5fd;">Migra&ccedil;&atilde;o / Upgrade</div>
             <div class="val" style="color:#a78bfa;">${domCounts.migration}</div>
@@ -1356,7 +1366,12 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
           <div class="kpi" data-filter-domain="security" style="cursor:pointer;border-color:#dc262688;">
             <div class="lbl" style="color:#fca5a5;">Seguran&ccedil;a CWE</div>
             <div class="val" style="color:#f87171;">${domCounts.security}</div>
-            <div style="font-size:10.5px;color:var(--muted);margin-top:2px;">Fraquezas CWE, MISRA/CERT e vulnerabilidades</div>
+            <div style="font-size:10.5px;color:var(--muted);margin-top:2px;">Fraquezas MITRE CWE e vulnerabilidades</div>
+          </div>
+          <div class="kpi" data-filter-domain="compliance" style="cursor:pointer;border-color:#d9770688;">
+            <div class="lbl" style="color:#fcd34d;">MISRA / ISO CERT</div>
+            <div class="val" style="color:#f59e0b;">${domCounts.compliance}</div>
+            <div style="font-size:10.5px;color:var(--muted);margin-top:2px;">Conformidade MISRA C/C++ e ISO/IEC CERT</div>
           </div>
           <div class="kpi" data-filter-domain="abi" style="cursor:pointer;border-color:#0d948888;">
             <div class="lbl" style="color:#5eead4;">ABI / Build / Includes</div>
@@ -1778,7 +1793,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     renderFilesList();
     const viewer = document.getElementById("file-viewer");
     const annsRaw = f.annotations || [];
-    const fileDomCounts = { migration: 0, quality: 0, security: 0, abi: 0 };
+    const fileDomCounts = { migration: 0, quality: 0, security: 0, compliance: 0, abi: 0 };
     annsRaw.forEach(a => { fileDomCounts[classifyIssueDomain(a.rule_id, a.origin_component)]++; });
     const annsAll = fileDomainFilter === "ALL"
       ? annsRaw
@@ -1815,7 +1830,8 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
       ["ALL", `Todos (${annsRaw.length})`, "#94a3b8"],
       ["migration", `Migra\u00e7\u00e3o (${fileDomCounts.migration})`, "#a78bfa"],
       ["quality", `Qualidade (${fileDomCounts.quality})`, "#38bdf8"],
-      ["security", `Seguran\u00e7a (${fileDomCounts.security})`, "#f87171"],
+      ["security", `Seguran\u00e7a CWE (${fileDomCounts.security})`, "#f87171"],
+      ["compliance", `MISRA/CERT (${fileDomCounts.compliance})`, "#f59e0b"],
       ["abi", `ABI/Build (${fileDomCounts.abi})`, "#2dd4bf"]
     ].map(([k, lbl, col]) => {
       const active = fileDomainFilter === k;

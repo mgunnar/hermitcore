@@ -276,6 +276,7 @@ class AuditMetadata:
     analysis_profile_label: str = ""
     scan_parameters: dict[str, Any] = field(default_factory=dict)
     reference_snapshot: dict[str, Any] = field(default_factory=dict)
+    engine_transparency: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

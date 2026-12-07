@@ -77,15 +77,98 @@ def parse_cmake_file(
 
     # Scan full stripped text for `cxx_std_XX`, `c_std_XX`, and `CXX_STANDARD` / `C_STANDARD` properties
     # (handles nested generator expressions like `$<$<...>:cxx_std_20>` that break simple `([^)]*)` matching)
-    for m_s in _STD_FLAG_RE.finditer(stripped_text):
-        _add_cpp_std(f"c++{m_s.group(1).lower()}", m_s.group(0))
-    for m_c in _C_STD_FLAG_RE.finditer(stripped_text):
-        if "cxx" not in m_c.group(0).lower() and "++" not in m_c.group(0):
-            _add_c_std(f"c{m_c.group(1).lower()}", m_c.group(0))
-    for m_p in _PROP_CXX_STD_RE.finditer(stripped_text):
-        _add_cpp_std(f"c++{m_p.group(1)}", f"CXX_STANDARD {m_p.group(1)}")
-    for m_cp in _PROP_C_STD_RE.finditer(stripped_text):
-        _add_c_std(f"c{m_cp.group(1)}", f"C_STANDARD {m_cp.group(1)}")
+    def _scan_cmake_standards_text(text: str, rel_origin: str) -> None:
+        for m_s in _STD_FLAG_RE.finditer(text):
+            tok = f"c++{m_s.group(1).lower()}"
+            if tok not in detected_cpp_stds:
+                detected_cpp_stds.append(tok)
+                std_sources.append(f"{tok} ({rel_origin}: {m_s.group(0)})")
+        for m_c in _C_STD_FLAG_RE.finditer(text):
+            if "cxx" not in m_c.group(0).lower() and "++" not in m_c.group(0):
+                tok = f"c{m_c.group(1).lower()}"
+                if tok not in detected_c_stds:
+                    detected_c_stds.append(tok)
+                    std_sources.append(f"{tok} ({rel_origin}: {m_c.group(0)})")
+        for m_p in _PROP_CXX_STD_RE.finditer(text):
+            tok = f"c++{m_p.group(1)}"
+            if tok not in detected_cpp_stds:
+                detected_cpp_stds.append(tok)
+                std_sources.append(f"{tok} ({rel_origin}: CXX_STANDARD {m_p.group(1)})")
+        for m_cp in _PROP_C_STD_RE.finditer(text):
+            tok = f"c{m_cp.group(1)}"
+            if tok not in detected_c_stds:
+                detected_c_stds.append(tok)
+                std_sources.append(f"{tok} ({rel_origin}: C_STANDARD {m_cp.group(1)})")
+        for m_set in re.finditer(
+            r"\bset\s*\(\s*(CMAKE_CXX_STANDARD|CMAKE_C_STANDARD)\s+\"?(\d{2})\"?",
+            text,
+            re.IGNORECASE,
+        ):
+            var_u = m_set.group(1).upper()
+            val_d = m_set.group(2)
+            if var_u == "CMAKE_CXX_STANDARD":
+                tok = f"c++{val_d}"
+                if tok not in detected_cpp_stds:
+                    detected_cpp_stds.append(tok)
+                    std_sources.append(f"{tok} ({rel_origin}: CMAKE_CXX_STANDARD={val_d})")
+            else:
+                tok = f"c{val_d}"
+                if tok not in detected_c_stds:
+                    detected_c_stds.append(tok)
+                    std_sources.append(f"{tok} ({rel_origin}: CMAKE_C_STANDARD={val_d})")
+
+    _scan_cmake_standards_text(stripped_text, rel_cmake)
+
+    # Also inspect local auxiliary `.cmake` modules included by this CMakeLists.txt (strictly read-only inside primary_root)
+    aux_cmake_candidates: list[Path] = []
+    seen_aux: set[str] = set()
+    root_res = primary_root.resolve(strict=False)
+
+    def _queue_aux_cmake(cand: Path) -> None:
+        if len(aux_cmake_candidates) >= 20:
+            return
+        try:
+            c_res = cand.resolve(strict=False)
+            c_res.relative_to(root_res)
+        except ValueError:
+            return
+        ck = canonical_key(c_res)
+        if ck in seen_aux or not c_res.is_file() or c_res.is_symlink():
+            return
+        seen_aux.add(ck)
+        aux_cmake_candidates.append(c_res)
+
+    for m_inc in re.finditer(r"\binclude\s*\(\s*\"?([^\s\"()]+)\"?", stripped_text, re.IGNORECASE):
+        raw_mod = m_inc.group(1).strip()
+        if not raw_mod or "$" in raw_mod:
+            continue
+        mod_rel = raw_mod if raw_mod.lower().endswith(".cmake") else f"{raw_mod}.cmake"
+        _queue_aux_cmake(base_dir / mod_rel)
+        _queue_aux_cmake(base_dir / "cmake" / mod_rel)
+        _queue_aux_cmake(base_dir / "cmake" / "Modules" / mod_rel)
+        _queue_aux_cmake(root_res / "cmake" / mod_rel)
+        _queue_aux_cmake(root_res / "cmake" / "Modules" / mod_rel)
+
+    if base_dir.resolve(strict=False) == root_res:
+        for sub_dir in (root_res / "cmake", root_res / "cmake" / "Modules"):
+            if sub_dir.is_dir() and not sub_dir.is_symlink():
+                try:
+                    for cmf in sorted(sub_dir.glob("*.cmake"))[:20]:
+                        _queue_aux_cmake(cmf)
+                except OSError:
+                    pass
+
+    for aux_path in aux_cmake_candidates:
+        try:
+            aux_dec = read_text_safely(aux_path, max_bytes=262_144, fallback_encoding=fallback_encoding)
+            aux_stripped = "\n".join(ln.split("#", 1)[0] for ln in aux_dec.text.split("\n"))
+            try:
+                aux_rel = aux_path.relative_to(root_res).as_posix()
+            except ValueError:
+                aux_rel = aux_path.name
+            _scan_cmake_standards_text(aux_stripped, aux_rel)
+        except Exception:
+            continue
 
     for match in _CMAKE_CALL_RE.finditer(stripped_text):
         cmd = match.group(1).lower()

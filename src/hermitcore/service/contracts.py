@@ -165,6 +165,8 @@ class FindingItemDTO:
     estimated_hours_max: float = 0.0
     hours_friendly: str = ""
     effort_summary: str = ""
+    detection_method: str = ""
+    false_positive_notes: str = ""
     references: list[dict[str, str]] = field(default_factory=list)
 
 
@@ -222,6 +224,10 @@ class SourceAnnotationDTO:
     before_example: str = ""
     after_example: str = ""
     false_positive_notes: str = ""
+    detection_method: str = ""
+    evidence_nature: str = "observed_fact"
+    confidence: str = "Medium"
+    status: str = "Confirmed"
     references: list[dict[str, Any]] = field(default_factory=list)
 
 
@@ -414,6 +420,7 @@ class AuditDetailView:
     suggested_patch_hunks_count: int = 0
     suggested_patch_content: str = ""
     reference_snapshot: dict[str, Any] = field(default_factory=dict)
+    engine_transparency: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -589,3 +596,12 @@ class AuditBackendProtocol(Protocol):
     ) -> None: ...
 
     def get_session_log_path(self) -> str: ...
+
+    def list_session_logs(self, limit: int = 10) -> list[dict[str, Any]]: ...
+
+    def get_recent_session_events(
+        self,
+        *,
+        limit: int = 25,
+        errors_only: bool = False,
+    ) -> list[dict[str, Any]]: ...

@@ -50,11 +50,13 @@ from hermitcore.reporting.pdf_report import (
     export_pdfs_for_audit_dir,
     is_pdf_backend_available,
 )
-from hermitcore.rules import get_rule_references, load_catalog
+from hermitcore.rules import get_builtin_rule, get_rule_references, load_catalog
 from hermitcore.rules.explanations import get_rule_explanation
 from hermitcore.session_log import (
     get_active_session,
     install_unhandled_exception_hooks,
+    list_session_log_files,
+    read_recent_session_events,
     start_session as _start_session,
 )
 from hermitcore.themes import list_theme_entries, normalize_theme_mode
@@ -485,10 +487,26 @@ class AuditBackendService:
                     else "A definir"
                 )
 
+            rid_str = str(rf.get("rule_id", ""))
+            rdef = get_builtin_rule(rid_str)
+            if rid_str.upper().startswith("CUSTOM-"):
+                det_method = "custom_regex"
+            elif rdef is not None and rdef.detection_method:
+                det_method = rdef.detection_method
+            elif comp in ("core.ast_declarations", "core.code_quality"):
+                det_method = "ast"
+            elif comp in ("core.build_config", "build.msvc", "build.cmake"):
+                det_method = "build_config"
+            elif comp == "platform.windows":
+                det_method = "binary_pe"
+            else:
+                det_method = "structural"
+            fp_notes = str(rf.get("false_positive_notes") or (rdef.false_positives if rdef else "") or "").strip()
+
             finding_dtos.append(
                 FindingItemDTO(
                     finding_id=str(rf.get("finding_id", "")),
-                    rule_id=str(rf.get("rule_id", "")),
+                    rule_id=rid_str,
                     title=str(rf.get("title", "")),
                     severity=sev,
                     confidence=str(rf.get("confidence", "Low")),
@@ -507,7 +525,9 @@ class AuditBackendService:
                     estimated_hours_max=round(h_max, 1),
                     hours_friendly=format_hours_friendly(h_min, h_max, include_days=False),
                     effort_summary=eff_summary,
-                    references=get_rule_references(str(rf.get("rule_id", ""))),
+                    detection_method=det_method,
+                    false_positive_notes=fp_notes,
+                    references=get_rule_references(rid_str),
                 )
             )
 
@@ -583,6 +603,41 @@ class AuditBackendService:
         mermaid = mmd_path.read_text(encoding="utf-8", errors="replace") if mmd_path.is_file() else ""
         canonical = build_canonical_report_model_from_inventory(inv, audit_dir=adir)
 
+        eng_trans = dict(meta.get("engine_transparency", {}) or {})
+        if not eng_trans:
+            # Backward-compatible synthesis for audits created before engine_transparency was persisted
+            by_m: dict[str, int] = {}
+            by_n: dict[str, int] = {}
+            for fd in finding_dtos:
+                by_m[fd.detection_method or "structural"] = by_m.get(fd.detection_method or "structural", 0) + 1
+                by_n[fd.evidence_nature or "observed_fact"] = by_n.get(fd.evidence_nature or "observed_fact", 0) + 1
+            eng_trans = {
+                "ast_engine": "não registrado (auditoria anterior)",
+                "languages_executed": [s.component_id for s in section_dtos if s.dimension == "language" and s.detected],
+                "languages_skipped": {},
+                "plugins_executed": [s.component_id for s in section_dtos if s.dimension == "technology_plugin" and s.detected],
+                "plugins_disabled": [],
+                "rules_summary": {
+                    "findings_by_method": by_m,
+                    "findings_by_nature": by_n,
+                },
+                "coverage_breakdown": {
+                    "total_discovered": int(cov.get("total_files_discovered", 0) or 0),
+                    "files_analyzed": int(cov.get("files_analyzed", 0) or 0),
+                    "files_discovered_only": int(cov.get("files_discovered_only", 0) or 0),
+                    "skipped_too_large": int(cov.get("files_skipped_too_large", 0) or 0),
+                    "unsupported": int(cov.get("files_unsupported", 0) or 0),
+                    "inaccessible": int(cov.get("files_inaccessible", 0) or 0),
+                    "parse_failed": int(cov.get("files_parse_failed", 0) or 0),
+                    "excluded_dirs": int(cov.get("excluded_directories_count", 0) or 0),
+                    "excluded_files": int(cov.get("excluded_files_count", 0) or 0),
+                    "skipped_symlinks": int(cov.get("skipped_symlinks_count", 0) or 0),
+                    "includes_resolved": int(cov.get("includes_resolved", 0) or 0),
+                    "includes_unresolved": int(cov.get("includes_unresolved", 0) or 0),
+                },
+                "stage_timings_ms": {},
+            }
+
         detail = AuditDetailView(
             audit_id=str(meta.get("audit_id", adir.name)),
             audit_dir=str(adir),
@@ -617,6 +672,7 @@ class AuditBackendService:
             suggested_patch_hunks_count=canonical.patches.hunks_count,
             suggested_patch_content=canonical.patches.diff_content,
             reference_snapshot=dict(meta.get("reference_snapshot", {}) or {}),
+            engine_transparency=eng_trans,
         )
         get_active_session().log_activity(
             "audit.load",
@@ -775,6 +831,17 @@ class AuditBackendService:
     def get_session_log_path(self) -> str:
         return str(get_active_session().log_path)
 
+    def list_session_logs(self, limit: int = 10) -> list[dict[str, Any]]:
+        return list_session_log_files(limit=limit)
+
+    def get_recent_session_events(
+        self,
+        *,
+        limit: int = 25,
+        errors_only: bool = False,
+    ) -> list[dict[str, Any]]:
+        return read_recent_session_events(limit=limit, errors_only=errors_only)
+
     def _build_affected_files(
         self,
         root_path: str,
@@ -905,6 +972,11 @@ class AuditBackendService:
                             standard_ref=expl.standard_ref,
                             before_example=expl.before_example,
                             after_example=expl.after_example,
+                            false_positive_notes=f.false_positive_notes,
+                            detection_method=f.detection_method,
+                            evidence_nature=f.evidence_nature,
+                            confidence=f.confidence,
+                            status=f.status,
                             references=refs,
                         )
                     )

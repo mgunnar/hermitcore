@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import queue
 import threading
+from pathlib import Path
 from typing import Any, Callable
 
 import flet as ft
@@ -1098,6 +1100,84 @@ def build_settings_view(
         + [["Plataforma", a["id"], a["display_name"]] for a in cat.platforms]
     )
 
+    logs_dir_str = str(env.diagnostics.get("session_logs_dir") or "")
+    cur_log_path = state.backend.get_session_log_path()
+    logs_filter_state = {"errors_only": False}
+    logs_events_col = ft.Column(spacing=4)
+    logs_meta_lbl = ft.Text(
+        f"Pasta: {logs_dir_str or '(padrão)'}  •  Sessão ativa: {Path(cur_log_path).name if cur_log_path else '-'}",
+        size=11,
+        color=p.text_muted,
+        selectable=True,
+    )
+
+    def _rebuild_session_logs_panel(_e=None) -> None:
+        evts = state.backend.get_recent_session_events(limit=20, errors_only=logs_filter_state["errors_only"])
+        if not evts:
+            logs_events_col.controls = [
+                ft.Text(
+                    "Nenhum erro registrado nesta sessão."
+                    if logs_filter_state["errors_only"]
+                    else "Nenhum evento de sessão registrado ainda.",
+                    size=11.5,
+                    color=p.accent_success if logs_filter_state["errors_only"] else p.text_muted,
+                )
+            ]
+        else:
+            rows_ev: list[ft.Control] = []
+            for ev in reversed(evts):
+                lvl = str(ev.get("level", "INFO")).upper()
+                lvl_col = (
+                    p.accent_danger
+                    if lvl == "ERROR"
+                    else (p.accent_warning if lvl == "WARNING" else p.accent_primary)
+                )
+                ts_short = str(ev.get("ts", ""))[11:19] or str(ev.get("ts", ""))
+                ev_name = str(ev.get("event", ""))
+                msg = str(ev.get("message") or "")
+                det = ev.get("details")
+                if not msg and isinstance(det, dict) and det:
+                    msg = ", ".join(f"{k}={v}" for k, v in list(det.items())[:4])
+                rows_ev.append(
+                    ft.Container(
+                        bgcolor=p.bg_elevated,
+                        border=ft.Border.all(1, lvl_col if lvl == "ERROR" else p.border_subtle),
+                        border_radius=6,
+                        padding=ft.Padding.symmetric(horizontal=8, vertical=4),
+                        content=ft.Row(
+                            spacing=8,
+                            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                            controls=[
+                                ft.Text(ts_short, size=10, font_family="Consolas", color=p.text_muted),
+                                ft.Text(lvl, size=10, weight=ft.FontWeight.BOLD, color=lvl_col),
+                                ft.Text(ev_name, size=11, weight=ft.FontWeight.W_600, color=p.text_primary),
+                                ft.Text(msg, size=10.5, color=p.text_muted, expand=True, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS),
+                            ],
+                        ),
+                    )
+                )
+            logs_events_col.controls = rows_ev
+        page.update()
+
+    def _open_logs_folder(_e) -> None:
+        target_dir = Path(logs_dir_str) if logs_dir_str else Path(cur_log_path).parent
+        try:
+            target_dir.mkdir(parents=True, exist_ok=True)
+            if hasattr(os, "startfile"):
+                os.startfile(str(target_dir))  # type: ignore[attr-defined]
+        except OSError:
+            pass
+
+    only_err_cb = ft.Checkbox(
+        label="Apenas Erros",
+        value=False,
+        on_change=lambda e: (
+            logs_filter_state.__setitem__("errors_only", bool(e.control.value)),
+            _rebuild_session_logs_panel(),
+        ),
+    )
+    _rebuild_session_logs_panel()
+
     tab_env = ft.Column(
         scroll=ft.ScrollMode.ALWAYS,
         expand=True,
@@ -1107,6 +1187,26 @@ def build_settings_view(
                 "Frontend Flet isolado em `frontend/flet_app/`, consumindo exclusivamente `AuditBackendProtocol` "
                 "(`src/hermitcore/service/`). Núcleo 100% offline, somente leitura e substituível.",
                 "success",
+            ),
+            surface_card(
+                "Logs de Sessão (Atividades & Erros)",
+                subtitle="Registro JSONL compacto por sessão (máx. 1 MiB/sessão · retenção de 30 arquivos · fora dos projetos auditados).",
+                trailing=ft.Row(
+                    tight=True,
+                    spacing=8,
+                    controls=[
+                        only_err_cb,
+                        ft.OutlinedButton(content="Atualizar", icon=icon("REFRESH"), on_click=_rebuild_session_logs_panel),
+                        ft.FilledButton(
+                            content="Abrir Pasta de Logs",
+                            icon=icon("FOLDER_OPEN"),
+                            bgcolor=p.accent_primary,
+                            color="#FFFFFF",
+                            on_click=_open_logs_folder,
+                        ),
+                    ],
+                ),
+                content=ft.Column(spacing=8, controls=[logs_meta_lbl, logs_events_col]),
             ),
             surface_card(
                 "Diagnóstico Passivo do Ambiente (doctor)",

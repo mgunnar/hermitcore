@@ -144,6 +144,7 @@ class UpgradeReadinessVerdict:
     static_disclaimer: str
     top_blockers: list[dict[str, Any]] = field(default_factory=list)
     targets: list[dict[str, Any]] = field(default_factory=list)
+    score_breakdown: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -587,6 +588,50 @@ def compute_compile_risk_and_readiness(context: AnalysisContext) -> RiskReadines
             }
         )
 
+    blocker_contributions: list[dict[str, Any]] = []
+    blockers_penalty_sum = 0.0
+    for bf in sorted_blockers[:8]:
+        pen = round(_SEV_WEIGHT.get(bf.severity, 8.0) * 0.9, 1)
+        blockers_penalty_sum += pen
+        blocker_contributions.append(
+            {
+                "rule_id": bf.rule_id,
+                "severity": bf.severity,
+                "penalty": pen,
+                "occurrences": max(1, len(bf.evidence)),
+            }
+        )
+    warnings_penalty_sum = round(sum(_SEV_WEIGHT.get(wf.severity, 3.0) * 0.35 for wf in primary_warnings), 1)
+    total_penalty_est = round(
+        sum(_SEV_WEIGHT.get(bf.severity, 8.0) * 0.9 for bf in primary_blockers) + warnings_penalty_sum,
+        1,
+    )
+    score_breakdown: dict[str, Any] = {
+        "readiness_formula": "100 × exp(-penalidade / 55) — cada bloqueador soma peso_severidade × 0,9 e cada aviso soma peso_severidade × 0,35",
+        "severity_weights": dict(_SEV_WEIGHT),
+        "primary_target": primary_row.target_name,
+        "penalty_total": total_penalty_est,
+        "blockers_penalty": round(sum(_SEV_WEIGHT.get(bf.severity, 8.0) * 0.9 for bf in primary_blockers), 1),
+        "warnings_penalty": warnings_penalty_sum,
+        "extra_critical_blockers": len(extra_critical_blockers),
+        "blocker_contributions": blocker_contributions,
+        "thresholds": "PRONTO: >= 85% e 0 bloqueadores | ATENÇÃO: >= 60% | BLOQUEADO: < 60%, ou bloqueador Critical, ou >= 3 High",
+        "compile_risk_formula": "média dos top-5 arquivos: 100 × (1 - exp(-(peso_severidade × blast_radius) / 45)), onde blast_radius = 1 + min(0,75; 0,18·ln(1 + fan_in + consumidores)) + 0,25 se em ciclo",
+        "top_risk_files": [
+            {
+                "file": rf.display_path,
+                "score": rf.risk_score,
+                "tier": rf.risk_tier,
+                "blocking_issues": rf.blocking_issues,
+                "fan_in": rf.fan_in,
+                "transitive_consumers": rf.transitive_consumers,
+                "in_cycle": rf.in_include_cycle,
+            }
+            for rf in risk_files[:5]
+        ],
+        "effort_methodology": "Cada regra combina effort_profile (mechanical / localized / semantic / architectural), ocorrências, arquivos distintos, projetos e severidade em uma faixa [mín, máx] de horas.",
+    }
+
     verdict = UpgradeReadinessVerdict(
         status=v_status,
         status_code=v_code,
@@ -608,6 +653,7 @@ def compute_compile_risk_and_readiness(context: AnalysisContext) -> RiskReadines
         ),
         top_blockers=top_blockers_out,
         targets=[r.to_dict() for r in readiness_rows],
+        score_breakdown=score_breakdown,
     )
 
     report = RiskReadinessReport(

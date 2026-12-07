@@ -14,6 +14,7 @@ from hermitcore.history import (
     format_audit_timestamp,
     list_audit_runs,
 )
+from hermitcore.knowledge.snapshots import format_reference_snapshot_lines
 from hermitcore.models.audit import AuditResult
 from hermitcore.models.finding import VALID_FINDING_CONFIDENCES, VALID_SEVERITIES, Finding
 from hermitcore.reporting.planning import synthesize_roadmap_and_questions
@@ -209,6 +210,19 @@ def _render_executive_summary(
             ]
         )
 
+    ref_snap_lines: list[str] = []
+    if result.metadata.reference_snapshot:
+        snap_bullets = format_reference_snapshot_lines(result.metadata.reference_snapshot)
+        if snap_bullets:
+            ref_snap_lines = [
+                "### 1.0.2 Reference Snapshot (Reprodutibilidade Offline)",
+                "",
+                "Versões exatas das bases de conhecimento utilizadas nesta execução:",
+                "",
+                *snap_bullets,
+                "",
+            ]
+
     lines = [
         "# 00 — Sumário Executivo da Auditoria Técnica",
         "",
@@ -230,6 +244,7 @@ def _render_executive_summary(
         f"| Resumo de Issues | **Total: {len(result.findings)}** (Critical: {sev_counts['Critical']} · High: {sev_counts['High']} · Medium: {sev_counts['Medium']} · Low: {sev_counts['Low']}) |",
         f"| Status Global | `{'PARCIAL (verificar cobertura)' if result.coverage.partial_audit else 'COMPLETO (dentro do escopo estático)'}` |",
         "",
+        *ref_snap_lines,
         "## 1.1 Stack e Versões Detectadas no Projeto",
         "",
         "| Dimensão | Versões / Tecnologias Encontradas | Detalhes |",

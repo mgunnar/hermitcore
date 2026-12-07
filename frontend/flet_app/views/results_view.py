@@ -396,6 +396,7 @@ def build_results_view(
         "core.code_quality",
         "core.security_cwe",
         "core.suppressions",
+        "plugin.qt",
     )
     spec_cards: list[ft.Control] = []
     sec_by_cid = {s.component_id: s for s in detected_sections}
@@ -429,7 +430,7 @@ def build_results_view(
         )
 
     for sec in detected_sections:
-        if sec.component_id in ("core.code_quality", "core.security_cwe"):
+        if sec.component_id in ("core.code_quality", "core.security_cwe", "plugin.qt"):
             continue
         body_controls: list[ft.Control] = [
             ft.Text(sec.summary, size=13, color=p.text_primary),
@@ -2230,6 +2231,378 @@ def build_results_view(
         "Nenhum padrão de vulnerabilidade CWE (CWE-78, CWE-120, CWE-134, CWE-416, CWE-190, CWE-327) detectado.",
     )
 
+    def _build_qt_tab(qt_sec) -> tuple[ft.Control, int]:
+        m = qt_sec.metrics or {}
+        deep = m.get("qt_deep") or {}
+        qt_units: list[dict] = list(m.get("qt_units") or [])
+        ev_loop = deep.get("event_loop_threading") or {}
+        sig_slots = deep.get("signals_slots") or {}
+        leaks = deep.get("domain_ui_leaks") or {}
+        subs = deep.get("subsystems_resources") or {}
+        brk = deep.get("breaking_apis") or {}
+        art_counts = m.get("artifact_counts") or {}
+
+        vers_list = m.get("detected_versions") or []
+        maj_list = m.get("major_versions") or []
+        vers_txt = (
+            ", ".join(str(v) for v in vers_list)
+            if vers_list
+            else (", ".join(f"Qt {v}.x" for v in maj_list) if maj_list else "não determinada")
+        )
+        art_summary = "  •  ".join(f"{ext}: {cnt}" for ext, cnt in art_counts.items() if int(cnt or 0) > 0)
+
+        def _sample_btn_row(samples: list[dict], ctx_lbl: str) -> ft.Control:
+            if not samples:
+                return ft.Text("Nenhuma ocorrência registrada.", size=11, color=p.text_muted)
+            btns: list[ft.Control] = []
+            for s in samples[:8]:
+                sp = str(s.get("path") or "")
+                sr = str(s.get("rel_path") or sp)
+                sln = int(s.get("line") or 1)
+                sym = str(s.get("symbol") or "")
+                lbl = f"{Path(sr).name}:{sln}" + (f" [{sym[:22]}]" if sym else "")
+                btns.append(
+                    ft.OutlinedButton(
+                        content=lbl,
+                        icon=icon("CODE"),
+                        on_click=lambda _e, _fp=sp, _ln=sln, _ctx=ctx_lbl: _jump_to_code(
+                            _fp,
+                            _ln,
+                            origin_tab_id="qt",
+                            origin_label="Qt Framework",
+                            origin_context=_ctx,
+                        ),
+                    )
+                )
+            return ft.Row(wrap=True, spacing=6, run_spacing=6, controls=btns)
+
+        qt_kpis = ft.Row(
+            spacing=8,
+            controls=[
+                kpi_card("Unidades Pareadas", str(len(qt_units)), "#41CD52", "WIDGETS"),
+                kpi_card("Tier 1 (std::)", str(m.get("projects_tier1_std", 0)), p.accent_success, "CHECK_CIRCLE"),
+                kpi_card("Tier 2 (MOC)", str(m.get("projects_tier2_moc", 0)), p.accent_primary, "HUB"),
+                kpi_card("Tier 3 (UI)", str(m.get("projects_tier3_ui", 0)), p.accent_warning, "DESKTOP_WINDOWS"),
+                kpi_card(
+                    "Event Loop / Threads",
+                    str(ev_loop.get("count", m.get("event_loop_count", 0))),
+                    "#C084FC" if int(ev_loop.get("count", 0) or 0) else p.accent_success,
+                    "SYNC",
+                ),
+                kpi_card(
+                    "Vazamentos Domínio→UI",
+                    str(leaks.get("count", m.get("domain_ui_leak_count", 0))),
+                    p.accent_danger if int(leaks.get("count", 0) or 0) else p.accent_success,
+                    "REPORT_PROBLEM",
+                ),
+            ],
+        )
+
+        # Deep Coupling Diagnostic Cards
+        ev_syms = ", ".join(f"{k}={v}" for k, v in list((ev_loop.get("symbols") or {}).items())[:8]) or "nenhum"
+        diag_cards: list[ft.Control] = [
+            surface_card(
+                f"Event Loop & Threading ({ev_loop.get('count', 0)} ocorr. · {ev_loop.get('files_count', 0)} arq.)",
+                subtitle=f"Símbolos: {ev_syms}",
+                content=_sample_btn_row(list(ev_loop.get("samples") or []), "Event Loop"),
+            ),
+            surface_card(
+                f"Signals, Slots & MOC ({sig_slots.get('moc_macro_count', 0)} macros MOC)",
+                subtitle=(
+                    f"connect() moderno (ponteiro): {sig_slots.get('modern_connect_count', 0)}  •  "
+                    f"SIGNAL()/SLOT() legado (string): {sig_slots.get('legacy_connect_count', 0)}"
+                ),
+                content=_sample_btn_row(
+                    list(sig_slots.get("legacy_samples") or sig_slots.get("moc_samples") or []),
+                    "MOC/Signals",
+                ),
+            ),
+            surface_card(
+                f"Fronteira Domínio ↔ UI ({leaks.get('count', 0)} vazamento(s) · {leaks.get('files_count', 0)} arq.)",
+                subtitle="Arquivos em base/core/domain/model/net/service importando QtWidgets/QtGui/QWidget.",
+                content=(
+                    _sample_btn_row(list(leaks.get("samples") or []), "Vazamento Domínio→UI")
+                    if int(leaks.get("count", 0) or 0) > 0
+                    else ft.Text(
+                        "Nenhum vazamento de UI detectado nas pastas de domínio/core.",
+                        size=12,
+                        color=p.accent_success,
+                        weight=ft.FontWeight.W_600,
+                    )
+                ),
+            ),
+            surface_card(
+                "Subsistemas, Recursos & i18n",
+                subtitle=(
+                    f".ui={subs.get('ui_files', 0)}  •  .qrc={subs.get('qrc_files', 0)}  •  "
+                    f".qml={subs.get('qml_files', 0)}  •  tr()/i18n={subs.get('i18n_count', 0)}  •  "
+                    f"QSettings={subs.get('settings_count', 0)}  •  QtNetwork={subs.get('network_count', 0)}  •  "
+                    f"QtSql={subs.get('sql_count', 0)}"
+                ),
+                content=_sample_btn_row(list(subs.get("samples") or []), "Subsistemas Qt"),
+            ),
+        ]
+
+        if brk.get("apis"):
+            brk_rows = [
+                [
+                    str(a.get("api", "")),
+                    str(a.get("severity", "High")),
+                    str(a.get("count", 0)),
+                    str(a.get("replacement", "")),
+                ]
+                for a in (brk.get("apis") or [])[:15]
+            ]
+            diag_cards.append(
+                surface_card(
+                    f"APIs Quebradas / Removidas na Migração Qt 4/5 → Qt 6 ({brk.get('count', 0)} ocorr.)",
+                    subtitle="Substitua antes de avançar a versão principal do Qt.",
+                    content=styled_data_table(["API Legada", "Severidade", "Ocorr.", "Substituição Recomendada"], brk_rows),
+                )
+            )
+
+        # Interactive Filterable Logical Units Explorer (fixed widths inside Row(wrap=True) — never expand=True!)
+        qt_filter_state: dict[str, str] = {"tier": "ALL", "mod": "ALL", "diag": "ALL", "q": ""}
+        all_qt_mods = sorted({str(md) for u in qt_units for md in (u.get("modules") or [])})
+        units_count_txt = ft.Text(
+            f"Exibindo {len(qt_units)} de {len(qt_units)} unidade(s) lógica(s) pareada(s)",
+            size=11,
+            color=p.text_muted,
+        )
+        units_list_col = ft.Column(spacing=6)
+
+        def _rebuild_qt_units() -> None:
+            tf = qt_filter_state["tier"]
+            mf = qt_filter_state["mod"]
+            df = qt_filter_state["diag"]
+            q = qt_filter_state["q"].strip().lower()
+            visible: list[dict] = []
+            for u in qt_units:
+                if tf != "ALL" and str(u.get("tier", "")) != tf:
+                    continue
+                if mf != "ALL" and mf not in (u.get("modules") or []):
+                    continue
+                if df == "consumers" and int(u.get("consumers", 0) or 0) <= 0:
+                    continue
+                if df == "loop" and int(u.get("event_loop_count", 0) or 0) <= 0:
+                    continue
+                if df == "leak" and int(u.get("domain_ui_leak_count", 0) or 0) <= 0:
+                    continue
+                if q:
+                    hay = (
+                        f"{u.get('unit_name', '')} {u.get('rel_path', '')} "
+                        f"{' '.join(u.get('files') or [])} {' '.join(u.get('modules') or [])}"
+                    ).lower()
+                    if q not in hay:
+                        continue
+                visible.append(u)
+
+            shown = visible[:120]
+            units_count_txt.value = (
+                f"Exibindo {len(shown)} de {len(visible)} unidade(s) filtrada(s) (total: {len(qt_units)})"
+            )
+            rows_ui: list[ft.Control] = []
+            for u in shown:
+                tier_i = int(u.get("tier", 3) or 3)
+                t_col = p.accent_success if tier_i == 1 else (p.accent_primary if tier_i == 2 else p.accent_warning)
+                fan_in = int(u.get("consumers", 0) or 0)
+                fan_col = p.accent_danger if fan_in >= 5 else (p.accent_warning if fan_in > 0 else p.text_muted)
+                u_path = str(u.get("path") or "")
+                u_line = int(u.get("line") or 1)
+                u_short = str(u.get("short_name") or u.get("unit_name") or "Unidade Qt")
+                acop = (
+                    f"MOC={u.get('moc_count', 0)} · UI={u.get('ui_count', 0)}"
+                    + (f" · Loop={u.get('event_loop_count', 0)}" if int(u.get("event_loop_count", 0) or 0) else "")
+                    + (f" · LeakUI={u.get('domain_ui_leak_count', 0)}" if int(u.get("domain_ui_leak_count", 0) or 0) else "")
+                )
+                u_btns: list[ft.Control] = []
+                if u_path:
+                    u_btns.append(
+                        ft.FilledButton(
+                            content=f"Ver no Código (L{u_line})",
+                            icon=icon("CODE"),
+                            bgcolor=p.accent_primary,
+                            color="#FFFFFF",
+                            on_click=lambda _e, _fp=u_path, _ln=u_line, _ctx=u_short: _jump_to_code(
+                                _fp,
+                                _ln,
+                                origin_tab_id="qt",
+                                origin_label="Qt Framework",
+                                origin_context=_ctx,
+                            ),
+                        )
+                    )
+                    if not u_path.startswith("<"):
+                        u_btns.append(
+                            ft.OutlinedButton(
+                                content="Abrir",
+                                icon=icon("OPEN_IN_NEW"),
+                                on_click=lambda _e, _fp=u_path: _open_file_action(_fp),
+                            )
+                        )
+                rows_ui.append(
+                    ft.Container(
+                        bgcolor=p.bg_elevated,
+                        border=ft.Border.all(1, p.accent_danger if int(u.get("domain_ui_leak_count", 0) or 0) else p.border_subtle),
+                        border_radius=8,
+                        padding=ft.Padding.symmetric(horizontal=10, vertical=8),
+                        content=ft.Row(
+                            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                            spacing=10,
+                            controls=[
+                                ft.Column(
+                                    spacing=2,
+                                    expand=True,
+                                    controls=[
+                                        ft.Row(
+                                            spacing=8,
+                                            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                            controls=[
+                                                ft.Container(
+                                                    bgcolor=p.bg_surface,
+                                                    border=ft.Border.all(1, t_col),
+                                                    border_radius=999,
+                                                    padding=ft.Padding.symmetric(horizontal=8, vertical=2),
+                                                    content=ft.Text(f"Tier {tier_i}", size=10, weight=ft.FontWeight.BOLD, color=t_col),
+                                                ),
+                                                ft.Text(
+                                                    str(u.get("unit_name") or ""),
+                                                    size=12,
+                                                    weight=ft.FontWeight.BOLD,
+                                                    color=p.text_primary,
+                                                    expand=True,
+                                                ),
+                                            ],
+                                        ),
+                                        ft.Text(
+                                            f"{u.get('wave', '')}  •  Fan-In: {fan_in}  •  "
+                                            f"Módulos: {', '.join(u.get('modules') or ['QtCore'])}  •  {acop}",
+                                            size=11,
+                                            color=fan_col if fan_in > 0 else p.text_muted,
+                                        ),
+                                    ],
+                                ),
+                                ft.Row(tight=True, spacing=6, controls=u_btns) if u_btns else ft.Container(),
+                            ],
+                        ),
+                    )
+                )
+            if not rows_ui:
+                rows_ui.append(info_banner("Nenhuma unidade lógica Qt corresponde aos filtros aplicados.", "info"))
+            elif len(visible) > 120:
+                rows_ui.append(
+                    ft.Text(
+                        f"Exibindo as 120 primeiras de {len(visible)} unidades. Use os filtros acima para refinar.",
+                        size=11,
+                        color=p.text_muted,
+                    )
+                )
+            units_list_col.controls = rows_ui
+
+        _rebuild_qt_units()
+
+        qt_filter_bar = ft.Row(
+            wrap=True,
+            spacing=8,
+            run_spacing=8,
+            controls=[
+                ft.Dropdown(
+                    width=210,
+                    dense=True,
+                    value="ALL",
+                    options=[
+                        ft.DropdownOption("ALL", "Camada: Todas"),
+                        ft.DropdownOption("1", "Tier 1 — std:: direto"),
+                        ft.DropdownOption("2", "Tier 2 — MOC / Signals"),
+                        ft.DropdownOption("3", "Tier 3 — UI / Subsistemas"),
+                    ],
+                    on_select=lambda e: (qt_filter_state.__setitem__("tier", e.control.value or "ALL"), _rebuild_qt_units(), page.update()),
+                ),
+                ft.Dropdown(
+                    width=190,
+                    dense=True,
+                    value="ALL",
+                    options=[ft.DropdownOption("ALL", "Módulo Qt: Todos")]
+                    + [ft.DropdownOption(md, md) for md in all_qt_mods],
+                    on_select=lambda e: (qt_filter_state.__setitem__("mod", e.control.value or "ALL"), _rebuild_qt_units(), page.update()),
+                ),
+                ft.Dropdown(
+                    width=230,
+                    dense=True,
+                    value="ALL",
+                    options=[
+                        ft.DropdownOption("ALL", "Diagnóstico: Todos"),
+                        ft.DropdownOption("consumers", "Com Consumidores (Fan-In > 0)"),
+                        ft.DropdownOption("loop", "Com Event Loop / Threading"),
+                        ft.DropdownOption("leak", "Com Vazamento Domínio → UI"),
+                    ],
+                    on_select=lambda e: (qt_filter_state.__setitem__("diag", e.control.value or "ALL"), _rebuild_qt_units(), page.update()),
+                ),
+                ft.TextField(
+                    width=250,
+                    dense=True,
+                    hint_text="Filtrar unidade lógica ou arquivo...",
+                    border_color=p.border_subtle,
+                    on_change=lambda e: (qt_filter_state.__setitem__("q", e.control.value or ""), _rebuild_qt_units(), page.update()),
+                ),
+            ],
+        )
+
+        qt_cards: list[ft.Control] = [
+            surface_card(
+                f"Análise Profunda do Qt Framework — Versão: {vers_txt} · Estratégia: {m.get('strategy', 'remove_framework')}",
+                subtitle=qt_sec.summary + (f"  •  Artefatos: {art_summary}" if art_summary else ""),
+                content=qt_kpis,
+            ),
+            *diag_cards,
+            surface_card(
+                "Unidades Lógicas Pareadas (.h / .cpp / .ui) & Fan-In Real",
+                subtitle="Clique em 'Ver no Código' para ir direto à linha exata e use '← Voltar para Qt Framework' para retornar.",
+                content=ft.Column(
+                    spacing=8,
+                    controls=[
+                        qt_filter_bar,
+                        units_count_txt,
+                        units_list_col,
+                    ],
+                ),
+            ),
+        ]
+
+        # Append concrete Qt -> std:: mapping table and Qt Modules reach table
+        for tbl in (qt_sec.tables or [])[1:]:
+            qt_cards.append(
+                surface_card(
+                    str(tbl.get("title", "Tabela Qt")),
+                    content=styled_data_table(
+                        list(tbl.get("headers", [])),
+                        list(tbl.get("rows", [])),
+                    ),
+                )
+            )
+
+        if qt_sec.recommendations:
+            qt_cards.append(
+                surface_card(
+                    "Recomendações de Estratégia Qt",
+                    content=ft.Column(
+                        spacing=4,
+                        controls=[ft.Text(f"• {r}", size=12, color=p.text_primary) for r in qt_sec.recommendations],
+                    ),
+                )
+            )
+
+        return ft.Column(scroll=ft.ScrollMode.ALWAYS, expand=True, spacing=12, controls=qt_cards), len(qt_units)
+
+    qt_sec_detected = sec_by_cid.get("plugin.qt")
+    qt_tab_entry: list[tuple[str, str, ft.Tab, ft.Control]] = []
+    if qt_sec_detected is not None:
+        tab_qt, qt_units_cnt = _build_qt_tab(qt_sec_detected)
+        qt_tab_entry.append(
+            ("qt", "Qt Framework", ft.Tab(label=f"Qt Framework ({qt_units_cnt})", icon=icon("WIDGETS")), tab_qt)
+        )
+
     tab_specs: list[tuple[str, str, ft.Tab, ft.Control]] = [
         ("overview", "Stack & Componentes", ft.Tab(label="Stack & Componentes", icon=icon("DASHBOARD")), tab_overview),
         ("findings", "Findings", ft.Tab(label=f"Findings ({audit.findings_total})", icon=icon("LIST_ALT")), tab_findings),
@@ -2237,6 +2610,7 @@ def build_results_view(
         ("tasks", "Tarefas & Horas", ft.Tab(label=f"Tarefas & Horas ({len(audit.roadmap_tasks)})", icon=icon("SCHEDULE")), tab_tasks),
         ("quality", "Qualidade", ft.Tab(label=f"Qualidade ({len(quality_findings)})", icon=icon("SPEED")), tab_quality),
         ("security", "Segurança CWE", ft.Tab(label=f"Segurança CWE ({len(security_findings)})", icon=icon("SECURITY")), tab_security),
+        *qt_tab_entry,
         ("patches", "Patches .diff", ft.Tab(label=f"Patches .diff ({audit.suggested_patch_files_count})", icon=icon("DIFFERENCE")), tab_patches),
         ("md", "Markdown (.md)", ft.Tab(label="Markdown (.md)", icon=icon("ARTICLE")), tab_md),
         ("artifacts", "HTML & PDF", ft.Tab(label="HTML & PDF", icon=icon("PICTURE_AS_PDF")), tab_artifacts),

@@ -151,13 +151,16 @@ def test_qt_deep_logical_unit_pairing_fan_in_and_coupling_diagnostics(tmp_path: 
     assert deep["subsystems_resources"]["network_count"] >= 1
     assert deep["subsystems_resources"]["i18n_count"] >= 1
 
-    # 5. HTML report contains universal back-navigation stack & passes `node --check`
+    # 5. HTML report contains universal back-navigation stack, conditional Qt tab & passes `node --check`
     html_file = run_dir / "html" / "audit_report.html"
     assert html_file.is_file()
     html_text = html_file.read_text(encoding="utf-8")
     assert "window._navBackStack" in html_text
     assert "window.navBackFromExplorer" in html_text
     assert "btn-nav-back" in html_text
+    assert 'id="tab-btn-qt"' in html_text
+    assert 'id="panel-qt"' in html_text
+    assert "function renderQtPanel" in html_text
     assert "http://" not in html_text and "https://" not in html_text
 
     node_bin = shutil.which("node")
@@ -168,6 +171,99 @@ def test_qt_deep_logical_unit_pairing_fan_in_and_coupling_diagnostics(tmp_path: 
         js_tmp.write_text("\n".join(scripts), encoding="utf-8")
         proc = subprocess.run([node_bin, "--check", str(js_tmp)], capture_output=True, text=True)
         assert proc.returncode == 0, f"HTML JS syntax error:\n{proc.stderr}"
+
+
+def test_qt_dedicated_tab_is_conditional_in_html_and_flet_gui(tmp_path: Path) -> None:
+    """Dedicated Qt Framework tab appears ONLY when Qt is detected and stays hidden on non-Qt projects."""
+    import sys
+
+    repo_root = Path(__file__).resolve().parents[2]
+    if str(repo_root) not in sys.path:
+        sys.path.insert(0, str(repo_root))
+
+    import flet as ft
+    from hermitcore.service import AuditBackendService
+    from frontend.flet_app.state import AuditAppState
+    from frontend.flet_app.views.results_view import build_results_view
+
+    class _DummyPage:
+        def __init__(self) -> None:
+            self.overlay: list = []
+            self.services: list = []
+            self.theme_mode = ft.ThemeMode.DARK
+
+        def update(self) -> None:
+            pass
+
+        def show_dialog(self, dlg) -> None:
+            self.overlay.append(dlg)
+
+        def pop_dialog(self) -> None:
+            if self.overlay:
+                self.overlay.pop()
+
+    def _find_tabs(ctrl):
+        if isinstance(ctrl, ft.Tabs):
+            return ctrl
+        for attr in ("content", "controls"):
+            child = getattr(ctrl, attr, None)
+            if isinstance(child, list):
+                for c in child:
+                    found = _find_tabs(c)
+                    if found is not None:
+                        return found
+            elif child is not None:
+                found = _find_tabs(child)
+                if found is not None:
+                    return found
+        return None
+
+    # A. Qt project -> Qt Framework tab MUST be rendered in Flet GUI (10 tabs)
+    qt_root = tmp_path / "with_qt"
+    qt_out = tmp_path / "out_with_qt"
+    _build_qt_cmake_workspace(qt_root)
+    _, qt_run_dir = run_audit_pipeline(
+        root=qt_root,
+        output_parent=qt_out,
+        config=AuditConfig(plugin_config={"qt": {"strategy": "remove_framework"}}),
+        quiet=True,
+    )
+    st_qt = AuditAppState(backend=AuditBackendService())
+    st_qt.load_audit(str(qt_run_dir))
+    view_qt = build_results_view(_DummyPage(), st_qt, file_picker=ft.FilePicker(), on_reload=lambda: None)
+    tabs_qt = _find_tabs(view_qt)
+    assert tabs_qt is not None
+    qt_tab_bar = tabs_qt.content.controls[0]
+    qt_labels = [str(t.label) for t in qt_tab_bar.tabs]
+    assert len(qt_labels) == 10
+    assert qt_labels[1].startswith("Findings")
+    assert qt_labels[2].startswith("Arquivos & Código")
+    assert any(lbl.startswith("Qt Framework (") for lbl in qt_labels)
+
+    # B. Pure non-Qt C++ project -> Qt Framework tab MUST NOT appear (9 standard tabs)
+    no_qt_root = tmp_path / "no_qt_cpp"
+    no_qt_out = tmp_path / "out_no_qt"
+    no_qt_root.mkdir()
+    (no_qt_root / "plain.cpp").write_text(
+        "#include <vector>\nint sum(const std::vector<int>& v) { int s = 0; for (int x : v) s += x; return s; }\n",
+        encoding="utf-8",
+    )
+    _, no_qt_run_dir = run_audit_pipeline(root=no_qt_root, output_parent=no_qt_out, config=AuditConfig(), quiet=True)
+    st_plain = AuditAppState(backend=AuditBackendService())
+    st_plain.load_audit(str(no_qt_run_dir))
+    view_plain = build_results_view(_DummyPage(), st_plain, file_picker=ft.FilePicker(), on_reload=lambda: None)
+    tabs_plain = _find_tabs(view_plain)
+    assert tabs_plain is not None
+    plain_labels = [str(t.label) for t in tabs_plain.content.controls[0].tabs]
+    assert len(plain_labels) == 9
+    assert all("Qt Framework" not in lbl for lbl in plain_labels)
+
+    # Also verify non-Qt HTML payload has no plugin.qt section (so #tab-btn-qt remains display:none)
+    html_plain = (no_qt_run_dir / "html" / "audit_report.html").read_text(encoding="utf-8")
+    m_json = re.search(r'<script id="audit-data" type="application/json">(.*?)</script>', html_plain, re.DOTALL)
+    assert m_json is not None
+    payload_plain = json.loads(m_json.group(1).replace("<\\/", "</"))
+    assert all(s.get("component_id") != "plugin.qt" for s in payload_plain.get("sections", []))
 
 
 def test_qt_deep_metrics_respect_anonymize_paths(tmp_path: Path) -> None:

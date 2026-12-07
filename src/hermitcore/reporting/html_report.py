@@ -2100,7 +2100,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     "Varredura est\u00e1tica offline de fraquezas de seguran\u00e7a em C/C++."
   );
 
-  // --- CONDITIONAL DEDICATED QT FRAMEWORK TAB ---
+  // --- CONDITIONAL DEDICATED QT FRAMEWORK TAB (REMOVAL WORKBENCH) ---
   function renderQtPanel(sec) {
     const el = document.getElementById("panel-qt");
     if (!el || !sec) return;
@@ -2112,22 +2112,29 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     const leaks = deep.domain_ui_leaks || {};
     const subs = deep.subsystems_resources || {};
     const brk = deep.breaking_apis || {};
+    const remSurf = deep.removal_surface || {};
     const artCounts = m.artifact_counts || {};
 
     const versTxt = (m.detected_versions && m.detected_versions.length)
       ? m.detected_versions.join(", ")
       : ((m.major_versions && m.major_versions.length) ? m.major_versions.map(v => `Qt ${v}.x`).join(", ") : "n\u00e3o determinada");
 
+    const stratLabel = m.strategy_label || m.strategy || "remove_framework";
+
     const artBadges = Object.entries(artCounts)
       .filter(([, cnt]) => Number(cnt) > 0)
       .map(([ext, cnt]) => `<span class="pill">${esc(ext)}: <strong>${cnt}</strong></span>`)
       .join("");
 
+    const quickWinsTotal = Number(m.quick_wins_count ?? remSurf.quick_wins_count ?? units.filter(u => u.is_quick_win).length);
+    const implOnlyTotal = Number(m.impl_only_count ?? remSurf.impl_only_count ?? units.filter(u => u.qt_surface === "impl_only").length);
+    const hdrPubTotal = Number(m.header_public_count ?? remSurf.header_public_count ?? units.filter(u => u.qt_surface === "header_public").length);
+
     const qtKpis = [
-      ["Unidades Pareadas", units.length, "#41cd52"],
-      ["Tier 1 (std:: direto)", Number(m.projects_tier1_std || 0), "#34d399"],
-      ["Tier 2 (MOC/Signals)", Number(m.projects_tier2_moc || 0), "#60a5fa"],
-      ["Tier 3 (UI/Subsist.)", Number(m.projects_tier3_ui || 0), "#f59e0b"],
+      ["Quick Wins (Trocar Hoje)", quickWinsTotal, quickWinsTotal ? "#10b981" : "var(--muted)"],
+      ["S\u00f3 .cpp (0 Quebra Externa)", implOnlyTotal, "#2dd4bf"],
+      ["API P\u00fablica .h (Fan-In > 0)", hdrPubTotal, hdrPubTotal ? "#f59e0b" : "#34d399"],
+      ["Tiers (T1 / T2 / T3)", `${Number(m.projects_tier1_std || 0)} / ${Number(m.projects_tier2_moc || 0)} / ${Number(m.projects_tier3_ui || 0)}`, "#60a5fa"],
       ["Event Loop / Threads", Number(evLoop.count || m.event_loop_count || 0), Number(evLoop.count || 0) ? "#c084fc" : "#34d399"],
       ["Vazamentos Dom\u00ednio\u2192UI", Number(leaks.count || m.domain_ui_leak_count || 0), Number(leaks.count || 0) ? "#ef4444" : "#34d399"]
     ].map(([l, v, c]) => `<div class="kpi"><div class="lbl">${esc(l)}</div><div class="val" style="color:${c}">${esc(v)}</div></div>`).join("");
@@ -2141,14 +2148,41 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
       }).join("") + `</div>`;
     }
 
+    function buildUnitPlaybookMarkdown(u) {
+      const lines = [
+        `### Plano de Remo\u00e7\u00e3o do Qt — ${u.unit_name}`,
+        `- **Camada / Onda:** ${u.tier_label || ("Tier " + u.tier)} | ${u.wave || ""}`,
+        `- **Superf\u00edcie Qt:** ${u.qt_surface_label || u.qt_surface || "-"} | **Fan-In (Consumidores):** ${Number(u.consumers || 0)}`,
+        `- **M\u00f3dulos Qt:** ${(u.modules || ["QtCore"]).join(", ")}`,
+        `- **Arquivos:** ${(u.files || [u.rel_path]).filter(Boolean).join(", ")}`
+      ];
+      if (u.header_std_groups && u.header_std_groups.length) {
+        lines.push(`- **Tipos Qt expostos na API (.h):** ${u.header_std_groups.join(", ")}`);
+      }
+      if (u.impl_std_groups && u.impl_std_groups.length) {
+        lines.push(`- **Tipos Qt apenas internos (.cpp):** ${u.impl_std_groups.join(", ")}`);
+      }
+      if (u.consumer_units && u.consumer_units.length) {
+        lines.push(`- **Consumidores impactados (${u.consumers}):** ${u.consumer_units.join(", ")}`);
+      }
+      lines.push("", "#### Checklist de Refatora\u00e7\u00e3o:");
+      (u.removal_steps || []).forEach(st => lines.push(`- [ ] ${st}`));
+      lines.push("- [ ] Remover includes `<Q...>` residuais e validar compila\u00e7\u00e3o + testes unit\u00e1rios.");
+      return lines.join("\\n");
+    }
+
     const evLoopSyms = Object.entries(evLoop.symbols || {})
       .slice(0, 8)
       .map(([k, v]) => `<span class="pill"><code>${esc(k)}</code>: ${v}</span>`)
       .join("");
 
+    const guardedNote = Number(brk.guarded_count || m.guarded_breaking_count || 0)
+      ? `<div style="font-size:11px;color:#86efac;margin-bottom:6px;">${Number(brk.guarded_count || m.guarded_breaking_count)} refer\u00eancia(s) legada(s) j\u00e1 isolada(s) por <code>#if QT_VERSION</code> foram ignoradas para eliminar falsos positivos.</div>`
+      : "";
     const brkHtml = (brk.apis && brk.apis.length)
       ? `<div class="card" style="border-left:4px solid #ef4444;">
            <h3 style="margin:0 0 6px 0;">APIs Quebradas / Removidas na Migra&ccedil;&atilde;o Qt 4/5 &rarr; Qt 6 (${brk.count || 0} ocorr.)</h3>
+           ${guardedNote}
            <div style="display:flex;flex-direction:column;gap:8px;">
              ${brk.apis.slice(0, 10).map(a => `
                <div style="padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg);">
@@ -2170,7 +2204,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
       </div>`).join("");
 
     const recsHtml = (sec.recommendations || []).length
-      ? `<div class="card"><h3>Recomenda&ccedil;&otilde;es de Estrat&eacute;gia Qt</h3><ul style="margin:0;padding-left:18px;line-height:1.65;">${sec.recommendations.map(r => `<li>${esc(r)}</li>`).join("")}</ul></div>`
+      ? `<div class="card"><h3>Roteiro Recomendado de Remo&ccedil;&atilde;o / Estrat&eacute;gia Qt</h3><ul style="margin:0;padding-left:18px;line-height:1.65;">${sec.recommendations.map(r => `<li>${esc(r)}</li>`).join("")}</ul></div>`
       : "";
 
     el.innerHTML = `
@@ -2179,15 +2213,20 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
           <div>
             <h2 style="margin:0;font-size:17px;display:flex;align-items:center;gap:8px;">
               <svg width="20" height="20" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="18" rx="4" fill="#41cd52"/><text x="12" y="16" text-anchor="middle" fill="#0b1120" font-size="11" font-weight="800">Qt</text></svg>
-              An&aacute;lise Profunda do Qt Framework
+              Mesa de Cirurgia Qt &mdash; Plano de Remo&ccedil;&atilde;o Gradual
             </h2>
             <div style="font-size:12px;color:var(--muted);margin-top:4px;">${esc(sec.summary)}</div>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
             <span class="pill" style="border-color:#41cd52;color:#86efac;">Vers&atilde;o: <strong>${esc(versTxt)}</strong></span>
-            <span class="pill">Estrat&eacute;gia: <strong>${esc(m.strategy || "remove_framework")}</strong></span>
+            <span class="pill" style="border-color:#60a5fa;color:#bfdbfe;">Estrat&eacute;gia: <strong>${esc(stratLabel)}</strong></span>
             ${artBadges}
           </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px solid var(--border);">
+          <span style="font-size:11.5px;color:var(--muted);font-weight:700;">Lente de Visualiza&ccedil;&atilde;o (sem re-escanear):</span>
+          <button class="btn-link primary" id="qt-lens-all" style="margin:0;padding:4px 10px;font-size:11.5px;">Remo&ccedil;&atilde;o Total (Todas as Camadas)</button>
+          <button class="btn-link" id="qt-lens-core" style="margin:0;padding:4px 10px;font-size:11.5px;">Foco no Core/Dom&iacute;nio (Ocultar Pasta UI)</button>
         </div>
       </div>
 
@@ -2236,11 +2275,16 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
       ${brkHtml}
 
       <div class="card">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
-          <div>
-            <h3 style="margin:0;">Unidades L&oacute;gicas Pareadas (<code>.h/.cpp/.ui</code>) &amp; Fan-In Real (<span id="qt-units-visible">${units.length}</span>/${units.length})</h3>
-            <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">Clique em <strong>Ver no C&oacute;digo</strong> em qualquer linha para abrir o arquivo exato e use <strong>&larr; Voltar para Qt Framework</strong> para retornar aqui.</div>
+        <div style="margin-bottom:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+            <div>
+              <h3 style="margin:0;">Fila de Remo&ccedil;&atilde;o por Unidade L&oacute;gica (<code>.h/.cpp/.ui</code>) (<span id="qt-units-visible">${units.length}</span>/${units.length})</h3>
+              <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">Use os atalhos de 1 clique abaixo para atacar primeiro os <strong>Quick Wins</strong>, clique em <strong>Raio-X</strong> para ver consumidores e roteiro passo a passo, ou <strong>Ver no C&oacute;digo</strong> (com <strong>&larr; Voltar</strong>).</div>
+            </div>
           </div>
+
+          <div id="qt-presets-bar" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;padding:8px 10px;border-radius:8px;background:var(--bg);border:1px solid var(--border);"></div>
+
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <select id="qt-f-tier">
               <option value="ALL">Camada: Todas</option>
@@ -2248,24 +2292,32 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
               <option value="2">Tier 2 &mdash; MOC / Signals</option>
               <option value="3">Tier 3 &mdash; UI / Subsistemas</option>
             </select>
+            <select id="qt-f-surf">
+              <option value="ALL">Superf&iacute;cie Qt: Todas</option>
+              <option value="impl_only">S&oacute; .cpp (Seguro Trocar Hoje)</option>
+              <option value="header_leaf">Header .h Folha (Fan-In 0)</option>
+              <option value="header_public">API P&uacute;blica .h (Fan-In &gt; 0)</option>
+              <option value="ui_artifact">Artefato UI / QRC / QML</option>
+            </select>
             <select id="qt-f-mod">
               <option value="ALL">M&oacute;dulo Qt: Todos</option>
               ${allMods.map(md => `<option value="${esc(md)}">${esc(md)}</option>`).join("")}
             </select>
             <select id="qt-f-diag">
-              <option value="ALL">Filtro: Todos</option>
+              <option value="ALL">Acoplamento: Todos</option>
+              <option value="quick_win">Apenas Quick Wins (Trocar Hoje)</option>
               <option value="consumers">Com Consumidores (Fan-In &gt; 0)</option>
               <option value="loop">Com Event Loop / Threading</option>
               <option value="leak">Com Vazamento Dom&iacute;nio &rarr; UI</option>
             </select>
-            <input type="search" id="qt-f-search" placeholder="Filtrar unidade ou arquivo..." style="min-width:210px;" />
+            <input type="search" id="qt-f-search" placeholder="Filtrar unidade, arquivo ou consumidor..." style="min-width:220px;" />
           </div>
         </div>
         <div style="overflow-x:auto;">
           <table>
             <thead>
               <tr>
-                <th>Unidade L&oacute;gica / Projeto</th>
+                <th>Unidade L&oacute;gica / Superf&iacute;cie</th>
                 <th>Camada &amp; Onda</th>
                 <th>Fan-In</th>
                 <th>M&oacute;dulos Qt</th>
@@ -2282,6 +2334,10 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
       ${recsHtml}
     `;
 
+    let qtLens = "all";
+    let qtPreset = "all";
+    const expandedUnits = new Set();
+
     function bindQtJumpButtons(rootEl) {
       rootEl.querySelectorAll("[data-qt-jump]").forEach(btn => {
         btn.addEventListener("click", () => {
@@ -2295,21 +2351,138 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     }
     bindQtJumpButtons(el);
 
+    function lensFilteredUnits() {
+      return qtLens === "core_only" ? units.filter(u => u.unit_layer !== "ui") : units;
+    }
+
+    function renderPresetBar() {
+      const bar = document.getElementById("qt-presets-bar");
+      if (!bar) return;
+      const base = lensFilteredUnits();
+      const cntQw = base.filter(u => u.is_quick_win).length;
+      const cntHdr = base.filter(u => u.qt_surface === "header_public").length;
+      const cntLeak = base.filter(u => Number(u.domain_ui_leak_count || 0) > 0).length;
+      const cntLoop = base.filter(u => Number(u.event_loop_count || 0) > 0).length;
+      const cntMoc = base.filter(u => Number(u.tier) === 2).length;
+      const presets = [
+        ["all", `Todas (${base.length})`, "#60a5fa"],
+        ["quick_wins", `Quick Wins \u2014 Trocar Hoje (${cntQw})`, "#10b981"],
+        ["header_public", `Limpar API .h c/ Consumidores (${cntHdr})`, "#f59e0b"],
+        ["leak", `Vazamento Dom\u00ednio\u2192UI (${cntLeak})`, "#ef4444"],
+        ["loop", `Event Loop / QThread (${cntLoop})`, "#c084fc"],
+        ["moc", `Desacoplar MOC / Tier 2 (${cntMoc})`, "#38bdf8"]
+      ];
+      bar.innerHTML = presets.map(([id, label, col]) => {
+        const active = qtPreset === id;
+        const st = active
+          ? `background:${col}28;border-color:${col};color:${col};font-weight:800;`
+          : `border-color:var(--border);color:var(--text);`;
+        return `<button class="btn-link" data-qt-preset="${id}" style="margin:0;padding:4px 10px;font-size:11.5px;${st}">${esc(label)}</button>`;
+      }).join("");
+      bar.querySelectorAll("[data-qt-preset]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          qtPreset = btn.dataset.qtPreset || "all";
+          const tfEl = document.getElementById("qt-f-tier");
+          const sfEl = document.getElementById("qt-f-surf");
+          const dfEl = document.getElementById("qt-f-diag");
+          if (tfEl) tfEl.value = qtPreset === "moc" ? "2" : "ALL";
+          if (sfEl) sfEl.value = qtPreset === "header_public" ? "header_public" : "ALL";
+          if (dfEl) {
+            dfEl.value = qtPreset === "quick_wins" ? "quick_win"
+              : (qtPreset === "leak" ? "leak"
+              : (qtPreset === "loop" ? "loop" : "ALL"));
+          }
+          renderPresetBar();
+          renderQtUnitsTable();
+        });
+      });
+    }
+
+    function renderXrayHtml(u, uIdx) {
+      const fEntries = Array.isArray(u.file_entries) && u.file_entries.length
+        ? u.file_entries
+        : (u.path ? [{ path: u.path, rel_path: u.rel_path || u.path, name: u.short_name || u.unit_name, role: "impl", line: u.line || 1 }] : []);
+      const filesBtns = fEntries.map(fe => {
+        const rCol = fe.role === "header" ? "#f59e0b" : (fe.role === "ui" ? "#c084fc" : "#34d399");
+        const cleanN = String(fe.path || "").replace(/\\\\/g, "/");
+        const vsLink = cleanN && !cleanN.startsWith("<")
+          ? `<a class="btn-link" style="margin:0 0 0 2px;padding:2px 6px;font-size:10.5px;" href="${esc("vscode://file/" + cleanN.replace(/^\\/+/, "") + ":" + Number(fe.line || 1))}">VS Code</a>`
+          : "";
+        return `<span style="display:inline-flex;align-items:center;gap:3px;">
+          <button class="btn-link" style="margin:0;padding:3px 8px;font-size:11px;border-color:${rCol};" data-qt-jump="${esc(fe.path)}" data-qt-line="${Number(fe.line || 1)}" data-qt-ctx="${esc(fe.name || u.short_name)}">${esc(fe.rel_path || fe.name)} (L${Number(fe.line || 1)})</button>${vsLink}
+        </span>`;
+      }).join("");
+
+      const hdrGrps = (u.header_std_groups && u.header_std_groups.length)
+        ? u.header_std_groups.map(g => `<span class="pill" style="border-color:#f59e0b;color:#fcd34d;">${esc(g)}</span>`).join(" ")
+        : `<span style="color:#6ee7b7;font-size:11.5px;">Nenhum tipo Qt exposto no header .h</span>`;
+      const implGrps = (u.impl_std_groups && u.impl_std_groups.length)
+        ? u.impl_std_groups.map(g => `<span class="pill" style="border-color:#2dd4bf;color:#99f6e4;">${esc(g)}</span>`).join(" ")
+        : `<span style="color:var(--muted);font-size:11.5px;">&mdash;</span>`;
+
+      const hdrIncs = (u.header_qt_includes && u.header_qt_includes.length)
+        ? `<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:5px;">` + u.header_qt_includes.map(hi =>
+            `<button class="btn-link" style="margin:0;padding:2px 7px;font-size:10.5px;border-color:#f59e0b;" data-qt-jump="${esc(hi.path)}" data-qt-line="${Number(hi.line || 1)}" data-qt-ctx="${esc(hi.include)}">#include &lt;${esc(hi.include)}&gt; (L${Number(hi.line || 1)})</button>`
+          ).join("") + `</div>`
+        : "";
+
+      const consumersHtml = (u.consumer_units && u.consumer_units.length)
+        ? `<div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:4px;">` + u.consumer_units.map(c =>
+            `<span class="pill" style="font-size:10.5px;border-color:#f59e0b66;color:#fde68a;">${esc(c)}</span>`
+          ).join("") + (Number(u.consumers || 0) > u.consumer_units.length ? `<span class="pill">+${Number(u.consumers) - u.consumer_units.length} mais</span>` : "") + `</div>`
+        : `<div style="color:#6ee7b7;font-size:11.5px;margin-top:4px;">Zero consumidores externos detectados &mdash; seguro migrar isoladamente!</div>`;
+
+      const stepsHtml = (u.removal_steps || []).length
+        ? `<ol style="margin:6px 0 0 18px;padding:0;font-size:12px;line-height:1.6;">${u.removal_steps.map(st => `<li>${esc(st)}</li>`).join("")}</ol>`
+        : "";
+
+      return `<tr class="qt-xray-row"><td colspan="6" style="background:#0b1222;border-left:3px solid #41cd52;padding:12px 14px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+          <strong style="color:#86efac;font-size:13px;">Raio-X de Remo&ccedil;&atilde;o: ${esc(u.unit_name)}</strong>
+          <button class="btn-link primary" data-qt-copy-plan="${uIdx}" style="margin:0;padding:3px 10px;font-size:11px;">Copiar Roteiro (Markdown p/ PR)</button>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;">
+          <div>
+            <div style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;margin-bottom:4px;">Arquivos da Unidade (clique para abrir)</div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;">${filesBtns}</div>
+          </div>
+          <div>
+            <div style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;margin-bottom:4px;">API P&uacute;blica (.h) vs. Interno (.cpp)</div>
+            <div style="font-size:11.5px;margin-bottom:4px;"><strong>Header (.h):</strong> ${hdrGrps}</div>
+            <div style="font-size:11.5px;"><strong>S&oacute; .cpp:</strong> ${implGrps}</div>
+            ${hdrIncs}
+          </div>
+          <div>
+            <div style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;margin-bottom:4px;">Quem Consome esta Unidade (Fan-In: ${Number(u.consumers || 0)})</div>
+            ${consumersHtml}
+          </div>
+        </div>
+        <div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--border);">
+          <div style="font-size:11px;font-weight:700;color:#86efac;text-transform:uppercase;">Roteiro Cir&uacute;rgico de Remo&ccedil;&atilde;o</div>
+          ${stepsHtml}
+        </div>
+      </td></tr>`;
+    }
+
     function renderQtUnitsTable() {
       const tf = document.getElementById("qt-f-tier").value;
+      const sf = document.getElementById("qt-f-surf").value;
       const mf = document.getElementById("qt-f-mod").value;
       const df = document.getElementById("qt-f-diag").value;
       const q = document.getElementById("qt-f-search").value.trim().toLowerCase();
       const tbody = document.getElementById("qt-units-tbody");
       const visEl = document.getElementById("qt-units-visible");
-      const filtered = units.filter(u => {
+      const base = lensFilteredUnits();
+      const filtered = base.filter(u => {
         if (tf !== "ALL" && String(u.tier) !== tf) return false;
+        if (sf !== "ALL" && String(u.qt_surface || "") !== sf) return false;
         if (mf !== "ALL" && !(u.modules || []).includes(mf)) return false;
+        if (df === "quick_win" && !u.is_quick_win) return false;
         if (df === "consumers" && Number(u.consumers || 0) <= 0) return false;
         if (df === "loop" && Number(u.event_loop_count || 0) <= 0) return false;
         if (df === "leak" && Number(u.domain_ui_leak_count || 0) <= 0) return false;
         if (q) {
-          const hay = `${u.unit_name} ${u.rel_path} ${(u.files || []).join(" ")} ${(u.modules || []).join(" ")}`.toLowerCase();
+          const hay = `${u.unit_name} ${u.rel_path} ${(u.files || []).join(" ")} ${(u.modules || []).join(" ")} ${(u.consumer_units || []).join(" ")}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
@@ -2319,10 +2492,26 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         tbody.innerHTML = `<tr><td colspan="6" style="color:var(--muted);text-align:center;padding:16px;">Nenhuma unidade Qt corresponde aos filtros.</td></tr>`;
         return;
       }
-      tbody.innerHTML = filtered.slice(0, 300).map(u => {
+      const shown = filtered.slice(0, 300);
+      tbody.innerHTML = shown.map((u, idx) => {
+        const uKey = `${u.unit_name}::${u.rel_path || idx}`;
+        const isOpen = expandedUnits.has(uKey);
         const tCol = u.tier === 1 ? "#34d399" : (u.tier === 2 ? "#60a5fa" : "#f59e0b");
         const tBg = u.tier === 1 ? "#064e3b44" : (u.tier === 2 ? "#1e3a8a44" : "#78350f44");
         const fanCol = Number(u.consumers || 0) >= 5 ? "#f87171" : (Number(u.consumers || 0) > 0 ? "#fbbf24" : "var(--muted)");
+        const surfMap = {
+          impl_only: ["#10b981", "#064e3b44", "S\u00f3 .cpp \u2014 Seguro"],
+          header_leaf: ["#38bdf8", "#0c4a6e44", "Header Folha"],
+          header_public: ["#f59e0b", "#78350f44", "API P\u00fablica .h"],
+          ui_artifact: ["#c084fc", "#581c8744", "Artefato UI"]
+        };
+        const [sCol, sBg, sTxt] = surfMap[u.qt_surface] || ["#94a3b8", "transparent", u.qt_surface_label || ""];
+        const surfPill = sTxt
+          ? `<span class="pill" style="font-size:10px;border-color:${sCol};background:${sBg};color:${sCol};font-weight:700;margin-left:6px;">${esc(sTxt)}</span>`
+          : "";
+        const qwPill = u.is_quick_win
+          ? `<span class="pill" style="font-size:10px;border-color:#10b981;background:#10b98122;color:#34d399;font-weight:800;margin-left:4px;">QUICK WIN</span>`
+          : "";
         const acopPills = [
           `<span class="pill" style="font-size:10.5px;">MOC=${u.moc_count || 0}</span>`,
           `<span class="pill" style="font-size:10.5px;">UI=${u.ui_count || 0}</span>`,
@@ -2333,10 +2522,12 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         const vscodeHref = cleanNorm && !cleanNorm.startsWith("<")
           ? `vscode://file/${cleanNorm.replace(/^\\/+/, "")}:${Number(u.line || 1)}`
           : "";
-        return `<tr>
+        const mainRow = `<tr>
           <td>
-            <strong style="word-break:break-all;">${esc(u.unit_name)}</strong>
-            ${(u.files && u.files.length > 1) ? `<div style="font-size:10.5px;color:var(--muted);margin-top:2px;">${esc(u.files.slice(0, 4).join(" · "))}</div>` : ""}
+            <div style="display:flex;align-items:center;flex-wrap:wrap;gap:2px;">
+              <strong style="word-break:break-all;">${esc(u.unit_name)}</strong>${qwPill}${surfPill}
+            </div>
+            ${(u.files && u.files.length > 1) ? `<div style="font-size:10.5px;color:var(--muted);margin-top:2px;">${esc(u.files.slice(0, 4).join(" \u00b7 "))}</div>` : ""}
           </td>
           <td>
             <span class="pill" style="border-color:${tCol};background:${tBg};color:${tCol};font-size:10.5px;font-weight:700;">${esc(u.tier_label)}</span>
@@ -2346,23 +2537,60 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
           <td>${esc((u.modules || []).join(", "))}</td>
           <td>${acopPills}</td>
           <td style="white-space:nowrap;">
+            <button class="btn-link" style="margin:0 4px 0 0;padding:3px 8px;font-size:11px;${isOpen ? "border-color:#41cd52;color:#86efac;" : ""}" data-qt-xray="${esc(uKey)}">${isOpen ? "Fechar Raio-X" : "Raio-X"}</button>
             ${u.path ? `<button class="btn-link primary" style="margin:0;padding:3px 8px;font-size:11px;" data-qt-jump="${esc(u.path)}" data-qt-line="${Number(u.line || 1)}" data-qt-ctx="${esc(u.short_name || u.unit_name)}">Ver no C&oacute;digo</button>` : ""}
             ${vscodeHref ? `<a class="btn-link" style="margin:0 0 0 4px;padding:3px 8px;font-size:11px;" href="${esc(vscodeHref)}">VS Code</a>` : ""}
           </td>
         </tr>`;
+        return isOpen ? (mainRow + renderXrayHtml(u, idx)) : mainRow;
       }).join("");
       if (filtered.length > 300) {
         tbody.innerHTML += `<tr><td colspan="6" style="color:var(--muted);text-align:center;">Exibindo as 300 primeiras unidades de ${filtered.length}. Use os filtros acima para refinar.</td></tr>`;
       }
       bindQtJumpButtons(tbody);
+      tbody.querySelectorAll("[data-qt-xray]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const k = btn.dataset.qtXray;
+          if (expandedUnits.has(k)) expandedUnits.delete(k);
+          else expandedUnits.add(k);
+          renderQtUnitsTable();
+        });
+      });
+      tbody.querySelectorAll("[data-qt-copy-plan]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const uObj = shown[Number(btn.dataset.qtCopyPlan)];
+          if (!uObj) return;
+          const mdTxt = buildUnitPlaybookMarkdown(uObj);
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(mdTxt).then(() => {
+              const old = btn.textContent;
+              btn.textContent = "Roteiro copiado!";
+              setTimeout(() => { btn.textContent = old; }, 1600);
+            }).catch(() => {});
+          }
+        });
+      });
     }
 
-    ["qt-f-tier", "qt-f-mod", "qt-f-diag"].forEach(id => {
+    const lensAllBtn = document.getElementById("qt-lens-all");
+    const lensCoreBtn = document.getElementById("qt-lens-core");
+    function setQtLens(nextLens) {
+      qtLens = nextLens;
+      if (lensAllBtn) lensAllBtn.classList.toggle("primary", qtLens === "all");
+      if (lensCoreBtn) lensCoreBtn.classList.toggle("primary", qtLens === "core_only");
+      renderPresetBar();
+      renderQtUnitsTable();
+    }
+    if (lensAllBtn) lensAllBtn.addEventListener("click", () => setQtLens("all"));
+    if (lensCoreBtn) lensCoreBtn.addEventListener("click", () => setQtLens("core_only"));
+
+    ["qt-f-tier", "qt-f-surf", "qt-f-mod", "qt-f-diag"].forEach(id => {
       const ctrl = document.getElementById(id);
-      if (ctrl) ctrl.addEventListener("change", renderQtUnitsTable);
+      if (ctrl) ctrl.addEventListener("change", () => { qtPreset = "custom"; renderPresetBar(); renderQtUnitsTable(); });
     });
     const qtSearch = document.getElementById("qt-f-search");
     if (qtSearch) qtSearch.addEventListener("input", renderQtUnitsTable);
+    renderPresetBar();
     renderQtUnitsTable();
   }
   if (qtSection) renderQtPanel(qtSection);

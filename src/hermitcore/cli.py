@@ -10,6 +10,7 @@ from typing import Sequence
 
 from hermitcore import __tool_name__, __version__
 from hermitcore.config import ConfigError, load_config
+from hermitcore.i18n import normalize_locale, set_locale
 from hermitcore.history import (
     compare_audits,
     format_comparison,
@@ -47,6 +48,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--version",
         action="version",
         version=f"{__tool_name__} {__version__}",
+    )
+    parser.add_argument(
+        "--lang",
+        default=None,
+        help="UI/report language locale (e.g. pt-BR, en-US).",
     )
 
     subparsers = parser.add_subparsers(dest="command")
@@ -113,6 +119,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         default=False,
         help="Anonymize root/external path prefixes in human-readable Markdown and PDF reports.",
+    )
+    scan_p.add_argument(
+        "--lang",
+        dest="scan_lang",
+        default=None,
+        help="Report language locale for HTML/agent_tasks (e.g. pt-BR, en-US).",
     )
     scan_p.add_argument(
         "--baseline",
@@ -343,6 +355,12 @@ def build_parser() -> argparse.ArgumentParser:
         default="roadmap",
         help="Task granularity: roadmap (default), rule (one task per rule), or file (100% parallel-safe per file).",
     )
+    agent_p.add_argument(
+        "--lang",
+        dest="agent_lang",
+        default=None,
+        help="Language locale for generated agent prompts (e.g. pt-BR, en-US).",
+    )
 
     return parser
 
@@ -358,6 +376,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not args.command:
         parser.print_help()
         return EXIT_USAGE_OR_CONFIG_ERROR
+
+    eff_cli_lang = getattr(args, "scan_lang", None) or getattr(args, "agent_lang", None) or getattr(args, "lang", None)
+    if eff_cli_lang:
+        set_locale(normalize_locale(eff_cli_lang))
 
     install_unhandled_exception_hooks()
     sess = start_session(mode="cli", details={"command": args.command})
@@ -513,8 +535,13 @@ def _dispatch_cli_command(args: argparse.Namespace, sess: SessionActivityLogger)
     if args.command == "export-agent-tasks":
         from hermitcore.reporting.agent_tasks import export_agent_tasks_for_audit_dir
 
+        eff_lang = getattr(args, "agent_lang", None) or getattr(args, "lang", None)
         try:
-            pack = export_agent_tasks_for_audit_dir(args.audit_dir, mode=args.mode)
+            pack = export_agent_tasks_for_audit_dir(
+                args.audit_dir,
+                mode=args.mode,
+                language=normalize_locale(eff_lang) if eff_lang else None,
+            )
         except (FileNotFoundError, ValueError, UnsafePathError) as exc:
             sess.log_error("cli.export_agent_tasks_error", exc, details={"mode": args.mode})
             print(f"Agent tasks export error: {exc}", file=sys.stderr)
@@ -578,6 +605,9 @@ def _dispatch_cli_command(args: argparse.Namespace, sess: SessionActivityLogger)
                 cfg.inspect_binaries = False
             if args.anonymize_paths:
                 cfg.anonymize_paths = True
+            eff_scan_lang = getattr(args, "scan_lang", None) or getattr(args, "lang", None)
+            if eff_scan_lang:
+                cfg.report_language = normalize_locale(eff_scan_lang)
             if args.baseline is not None:
                 cfg.baseline_path = str(args.baseline.resolve(strict=False))
             if getattr(args, "vuln_db_dir", None) is not None:

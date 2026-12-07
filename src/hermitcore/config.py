@@ -154,6 +154,7 @@ class AuditConfig:
     generate_pdf: bool = False
     pdf_mode: str = "all"
     pdf_view: str = "full"
+    report_language: str = "pt-BR"
     min_summary_severity: str = "Low"
     enabled_languages: list[str] = field(default_factory=list)
     disabled_languages: list[str] = field(default_factory=list)
@@ -184,6 +185,9 @@ class AuditConfig:
     custom_rules: list[dict[str, Any]] = field(default_factory=list)
 
     def validate(self) -> None:
+        from hermitcore.i18n import normalize_locale
+
+        self.report_language = normalize_locale(self.report_language)
         if self.max_file_size_mb <= 0:
             raise ConfigError("max_file_size_mb must be positive.")
         if self.max_files <= 0:

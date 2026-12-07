@@ -10,7 +10,14 @@ from frontend.flet_app.views.history_view import build_history_view
 from frontend.flet_app.views.results_view import build_results_view
 from frontend.flet_app.views.scan_view import build_scan_view
 from frontend.flet_app.views.settings_view import build_settings_view
-from hermitcore.service import AuditBackendProtocol, AuditBackendService, normalize_theme_mode
+from hermitcore.service import (
+    AuditBackendProtocol,
+    AuditBackendService,
+    normalize_locale,
+    normalize_theme_mode,
+    set_locale,
+    t,
+)
 
 
 def create_flet_app(backend: AuditBackendProtocol | None = None):
@@ -19,10 +26,15 @@ def create_flet_app(backend: AuditBackendProtocol | None = None):
 
     def main(page: ft.Page) -> None:
         state = AuditAppState(backend=svc)
+        set_locale(state.ui_language)
         p = set_theme_mode(state.theme_mode)
         svc.start_session(
             mode="gui",
-            details={"theme_mode": state.theme_mode, "tool_version": state.catalog.tool_version},
+            details={
+                "theme_mode": state.theme_mode,
+                "ui_language": state.ui_language,
+                "tool_version": state.catalog.tool_version,
+            },
         )
         page.on_error = lambda e: svc.log_error(
             "gui.page_error",
@@ -30,7 +42,7 @@ def create_flet_app(backend: AuditBackendProtocol | None = None):
             error_type="FletPageError",
         )
 
-        page.title = f"{state.catalog.tool_name} — Plataforma de Auditoria Estática"
+        page.title = t("app.title", tool_name=state.catalog.tool_name)
         page.theme_mode = (
             ft.ThemeMode.SYSTEM
             if state.theme_mode == "system"
@@ -50,7 +62,7 @@ def create_flet_app(backend: AuditBackendProtocol | None = None):
 
         theme_toggle_btn = ft.IconButton(
             icon=icon("LIGHT_MODE" if p.mode == "dark" else "DARK_MODE"),
-            tooltip="Alternar para Modo Claro" if p.mode == "dark" else "Alternar para Modo Escuro",
+            tooltip=t("theme.to_light") if p.mode == "dark" else t("theme.to_dark"),
             icon_color=p.accent_primary,
         )
         brand_icon = ft.Icon(icon("SECURITY"), color=p.accent_primary, size=28)
@@ -77,8 +89,21 @@ def create_flet_app(backend: AuditBackendProtocol | None = None):
             theme_toggle_btn.icon = icon("LIGHT_MODE" if pal.mode == "dark" else "DARK_MODE")
             theme_toggle_btn.icon_color = pal.accent_primary
             theme_toggle_btn.tooltip = (
-                "Alternar para Modo Claro" if pal.mode == "dark" else "Alternar para Modo Escuro"
+                t("theme.to_light") if pal.mode == "dark" else t("theme.to_dark")
             )
+            _render_route(active_index["idx"])
+
+        def _apply_language(new_lang: str) -> None:
+            norm_lang = normalize_locale(new_lang)
+            set_locale(norm_lang)
+            state.ui_language = norm_lang
+            svc.log_activity("gui.language_change", details={"ui_language": norm_lang})
+            page.title = t("app.title", tool_name=state.catalog.tool_name)
+            cur_pal = palette()
+            theme_toggle_btn.tooltip = t("theme.to_light") if cur_pal.mode == "dark" else t("theme.to_dark")
+            nav_keys = ("nav.scan", "nav.results", "nav.history", "nav.settings")
+            for dest, nk in zip(rail.destinations, nav_keys):
+                dest.label = t(nk)
             _render_route(active_index["idx"])
 
         def _quick_toggle_theme(_e) -> None:
@@ -124,6 +149,7 @@ def create_flet_app(backend: AuditBackendProtocol | None = None):
                         state,
                         file_picker=file_picker,
                         on_theme_changed=_apply_theme,
+                        on_language_changed=_apply_language,
                     )
                 page.update()
             except Exception as exc:
@@ -163,22 +189,22 @@ def create_flet_app(backend: AuditBackendProtocol | None = None):
                 ft.NavigationRailDestination(
                     icon=icon("PLAY_CIRCLE_OUTLINE"),
                     selected_icon=icon("PLAY_CIRCLE"),
-                    label="Auditoria",
+                    label=t("nav.scan"),
                 ),
                 ft.NavigationRailDestination(
                     icon=icon("ANALYTICS_OUTLINED"),
                     selected_icon=icon("ANALYTICS"),
-                    label="Resultados",
+                    label=t("nav.results"),
                 ),
                 ft.NavigationRailDestination(
                     icon=icon("TRENDING_UP"),
                     selected_icon=icon("TRENDING_UP"),
-                    label="Progresso",
+                    label=t("nav.history"),
                 ),
                 ft.NavigationRailDestination(
                     icon=icon("SETTINGS_OUTLINED"),
                     selected_icon=icon("SETTINGS"),
-                    label="Config.",
+                    label=t("nav.settings"),
                 ),
             ],
             on_change=lambda e: _render_route(int(e.control.selected_index or 0)),

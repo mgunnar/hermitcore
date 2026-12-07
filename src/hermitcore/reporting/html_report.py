@@ -24,6 +24,7 @@ from hermitcore.history import (
     format_audit_timestamp,
     list_audit_runs,
 )
+from hermitcore.i18n import get_locale, get_locale_bundle, normalize_locale
 from hermitcore.knowledge.references import get_reference_catalog_status
 from hermitcore.models.finding import VALID_SEVERITIES
 from hermitcore.reporting.agent_tasks import load_agent_tasks_for_audit_dir
@@ -506,9 +507,13 @@ def _collect_html_payload(audit_dir: Path) -> dict[str, Any]:
         agent_tasks_out = agent_pack_obj.to_bundle_dict()
     except Exception:
         agent_tasks_out = {}
+    report_lang = normalize_locale(str(meta.get("report_language") or "") or get_locale())
+    i18n_bundle = get_locale_bundle(report_lang)
     return {
         "meta": {
             "audit_id": current_aid,
+            "report_language": report_lang,
+            "i18n": i18n_bundle,
             "project_name": current_proj_name,
             "project_slug": current_proj_slug,
             "date_label": current_date_lbl,
@@ -551,7 +556,7 @@ def _collect_html_payload(audit_dir: Path) -> dict[str, Any]:
 
 
 _HTML_TEMPLATE = """<!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="__HTML_LANG__">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -935,6 +940,33 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
 (function() {
   const DATA = JSON.parse(document.getElementById("audit-data").textContent);
   const M = DATA.meta;
+  const I18N = (M && M.i18n) ? M.i18n : {};
+  function tr(key, fallback) {
+    return (Object.prototype.hasOwnProperty.call(I18N, key) && I18N[key]) ? I18N[key] : (fallback || key);
+  }
+  function _applyHtmlI18nTabs() {
+    const map = {
+      overview: "html.tab.overview",
+      issues: "html.tab.issues",
+      files: "html.tab.files",
+      tasks: "html.tab.tasks",
+      quality: "html.tab.quality",
+      security: "html.tab.security",
+      qt: "html.tab.qt",
+      components: "html.tab.components",
+      patches: "html.tab.patches",
+      markdown: "html.tab.md"
+    };
+    document.querySelectorAll(".tab-btn[data-tab]").forEach(btn => {
+      const k = map[btn.dataset.tab];
+      if (!k || !I18N[k]) return;
+      const svg = btn.querySelector("svg");
+      const cnt = btn.querySelector(".cnt");
+      const svgHtml = svg ? svg.outerHTML : "";
+      const cntHtml = cnt ? ` ${cnt.outerHTML}` : "";
+      btn.innerHTML = `${svgHtml}${esc(I18N[k])}${cntHtml}`;
+    });
+  }
 
   function esc(s) {
     return String(s == null ? "" : s)
@@ -1084,19 +1116,20 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
   const migTxt = mp.source_language
     ? `${mp.source_language} (${mp.source_standard || "auto"}) -> ${mp.target_language || "same"} (${mp.target_standard || "auto"})`
     : "Auditoria Estática";
+  _applyHtmlI18nTabs();
   pills.innerHTML =
-    `<span class="pill ok">100% Offline &amp; Somente Leitura</span>` +
+    `<span class="pill ok">${esc(tr("html.pill.offline", "100% Offline & Somente Leitura"))}</span>` +
     `<span class="pill">${esc(migTxt)}</span>` +
-    `<span class="pill">${M.partial_audit ? "PARCIAL" : "COMPLETO"}</span>`;
+    `<span class="pill">${M.partial_audit ? esc(tr("html.pill.partial", "PARCIAL")) : esc(tr("html.pill.complete", "COMPLETO"))}</span>`;
 
   const sev = M.by_severity || {};
   document.getElementById("kpi-strip").innerHTML = [
-    ["Projetos", M.projects_count, "#60a5fa"],
-    ["Arquivos Analisados", M.files_analyzed, "#34d399"],
-    ["Arquivos c/ Issues", DATA.files.length, "#fbbf24"],
-    ["Issues Totais", M.findings_total, M.findings_total ? "#fbbf24" : "#34d399"],
-    ["Critical / High", `${sev.Critical || 0} / ${sev.High || 0}`, (sev.Critical || sev.High) ? "#f87171" : "#34d399"],
-    ["Horas Estimadas", fmtHours(M.total_hours_min, M.total_hours_max), "#60a5fa"]
+    [tr("results.kpi.projects", "Projetos"), M.projects_count, "#60a5fa"],
+    [tr("results.kpi.files_analyzed", "Arquivos Analisados"), M.files_analyzed, "#34d399"],
+    [tr("results.kpi.files_with_issues", "Arquivos c/ Issues"), DATA.files.length, "#fbbf24"],
+    [tr("results.kpi.total_issues", "Issues Totais"), M.findings_total, M.findings_total ? "#fbbf24" : "#34d399"],
+    [tr("results.kpi.critical_high", "Critical / High"), `${sev.Critical || 0} / ${sev.High || 0}`, (sev.Critical || sev.High) ? "#f87171" : "#34d399"],
+    [tr("results.kpi.estimated_hours", "Horas Estimadas"), fmtHours(M.total_hours_min, M.total_hours_max), "#60a5fa"]
   ].map(([l, v, c]) => `<div class="kpi"><div class="lbl">${esc(l)}</div><div class="val" style="color:${c}">${esc(v)}</div></div>`).join("");
 
   const stackRows = M.detected_stack || [];
@@ -3272,6 +3305,7 @@ def render_html_report_for_audit_dir(audit_dir: Path) -> str:
     audit_id = payload["meta"]["audit_id"]
     return (
         _HTML_TEMPLATE.replace("__AUDIT_ID__", audit_id)
+        .replace("__HTML_LANG__", str(payload["meta"].get("report_language", "pt-BR")))
         .replace("__EMBEDDED_JSON__", embedded)
     )
 

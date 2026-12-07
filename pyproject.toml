@@ -55,6 +55,7 @@ hermitcore = [
     "rules/*/*.json",
     "knowledge/*.json",
     "themes/*.json",
+    "i18n/*.json",
 ]
 
 [tool.pytest.ini_options]

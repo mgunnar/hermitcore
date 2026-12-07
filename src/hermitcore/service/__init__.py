@@ -1,5 +1,13 @@
 """Frontend-agnostic backend service layer for CLI, Desktop (Flet/Qt/Tauri), and Web UIs."""
 
+from hermitcore.i18n import (
+    DEFAULT_LOCALE,
+    get_locale,
+    list_locales,
+    normalize_locale,
+    set_locale,
+    t,
+)
 from hermitcore.service.backend import AuditBackendService
 from hermitcore.service.contracts import (
     AffectedFileSummaryDTO,
@@ -82,4 +90,10 @@ __all__ = [
     "get_valid_theme_ids",
     "list_theme_definitions",
     "normalize_theme_mode",
+    "DEFAULT_LOCALE",
+    "get_locale",
+    "list_locales",
+    "normalize_locale",
+    "set_locale",
+    "t",
 ]

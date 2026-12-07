@@ -26,7 +26,9 @@ from hermitcore.service import (
     SourceAnnotationDTO,
     SourceFileViewDTO,
     WorkspacePreferencesDTO,
+    normalize_locale,
     normalize_theme_mode,
+    set_locale,
 )
 
 
@@ -75,6 +77,7 @@ class AuditAppState:
 
     # App UI preferences & rule customizations (persisted in unified JSON outside audited repos)
     theme_mode: str = "system"  # system | dark | light | <theme_id from themes.json>
+    ui_language: str = "pt-BR"  # pt-BR | en-US | ...
     code_font_size: int = 12
     source_max_mb: float = 16.0
     source_context_lines: int = 10
@@ -98,6 +101,8 @@ class AuditAppState:
         all_langs = {str(l["id"]) for l in self.catalog.languages}
         all_plugs = {str(p["id"]) for p in self.catalog.plugins}
         self.theme_mode = normalize_theme_mode(prefs.theme_mode)
+        self.ui_language = normalize_locale(prefs.ui_language)
+        set_locale(self.ui_language)
         self.code_font_size = prefs.code_font_size
         self.source_max_mb = prefs.source_max_mb
         self.source_context_lines = prefs.source_context_lines
@@ -146,6 +151,7 @@ class AuditAppState:
             enabled_languages=sorted(self.enabled_languages),
             enabled_plugins=sorted(self.enabled_plugins),
             theme_mode=self.theme_mode,
+            ui_language=normalize_locale(self.ui_language),
             code_font_size=self.code_font_size,
             source_max_mb=self.source_max_mb,
             source_context_lines=self.source_context_lines,
@@ -257,6 +263,7 @@ class AuditAppState:
             hash_binaries=self.hash_binaries,
             inspect_binaries=self.inspect_binaries,
             anonymize_paths=self.anonymize_paths,
+            report_language=normalize_locale(self.ui_language),
             rule_overrides=dict(self.rule_overrides),
             custom_rules=list(self.custom_rules),
         )

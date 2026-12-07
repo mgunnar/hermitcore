@@ -22,7 +22,14 @@ from frontend.flet_app.kb_manager_bridge import (
 )
 from frontend.flet_app.state import AuditAppState
 from frontend.flet_app.theme import get_theme_label, icon, list_theme_options, palette
-from hermitcore.service import RuleCatalogEntryDTO, normalize_theme_mode
+from hermitcore.service import (
+    RuleCatalogEntryDTO,
+    list_locales,
+    normalize_locale,
+    normalize_theme_mode,
+    set_locale,
+    t,
+)
 
 _VALID_SEVS = ("Critical", "High", "Medium", "Low", "Informational")
 
@@ -33,6 +40,7 @@ def build_settings_view(
     *,
     file_picker: ft.FilePicker,
     on_theme_changed: Callable[[str], None],
+    on_language_changed: Callable[[str], None] | None = None,
 ) -> ft.Control:
     """Build the 'Configurações e Ambiente' screen with Unified JSON Export/Import and Safe Rule Editor."""
     p = palette()
@@ -382,11 +390,44 @@ def build_settings_view(
             save_feedback.controls = [info_banner(f"JSON inválido ou incompatível: {exc}", "error")]
             page.update()
 
+    locale_options = list_locales()
+
+    def _on_lang_select(e) -> None:
+        chosen_lang = normalize_locale(e.control.value or state.ui_language)
+        state.ui_language = chosen_lang
+        set_locale(chosen_lang)
+        state.save_app_settings()
+        if on_language_changed is not None:
+            on_language_changed(chosen_lang)
+        else:
+            page.update()
+
+    lang_dd = ft.Dropdown(
+        label=t("settings.language.dropdown_label"),
+        value=normalize_locale(state.ui_language),
+        width=280,
+        options=[
+            ft.DropdownOption(key=loc["id"], text=loc["native_name"])
+            for loc in locale_options
+        ],
+        on_select=_on_lang_select,
+    )
+
     tab_prefs = ft.Column(
         scroll=ft.ScrollMode.ALWAYS,
         expand=True,
         spacing=14,
         controls=[
+            surface_card(
+                t("settings.language.card_title"),
+                subtitle=t("settings.language.card_subtitle"),
+                content=ft.Row(
+                    wrap=True,
+                    spacing=12,
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    controls=[lang_dd],
+                ),
+            ),
             surface_card(
                 "Configuração Unificada (JSON) — Exportar & Importar",
                 subtitle=(
@@ -1189,16 +1230,16 @@ def build_settings_view(
                 "success",
             ),
             surface_card(
-                "Logs de Sessão (Atividades & Erros)",
+                t("settings.logs.title"),
                 subtitle="Registro JSONL compacto por sessão (máx. 1 MiB/sessão · retenção de 30 arquivos · fora dos projetos auditados).",
                 trailing=ft.Row(
                     tight=True,
                     spacing=8,
                     controls=[
                         only_err_cb,
-                        ft.OutlinedButton(content="Atualizar", icon=icon("REFRESH"), on_click=_rebuild_session_logs_panel),
+                        ft.OutlinedButton(content=t("settings.logs.refresh"), icon=icon("REFRESH"), on_click=_rebuild_session_logs_panel),
                         ft.FilledButton(
-                            content="Abrir Pasta de Logs",
+                            content=t("settings.logs.open_folder"),
                             icon=icon("FOLDER_OPEN"),
                             bgcolor=p.accent_primary,
                             color="#FFFFFF",
@@ -1715,11 +1756,11 @@ def build_settings_view(
             controls=[
                 ft.TabBar(
                     tabs=[
-                        ft.Tab(label="Geral, Caminhos & JSON", icon=icon("SETTINGS")),
-                        ft.Tab(label="Plugins & Linguagens", icon=icon("EXTENSION")),
-                        ft.Tab(label="Editor de Regras", icon=icon("TUNE")),
-                        ft.Tab(label="Fontes de Conhecimento", icon=icon("MENU_BOOK")),
-                        ft.Tab(label="Ambiente & Catálogo", icon=icon("INFO_OUTLINE")),
+                        ft.Tab(label=t("settings.tab.general"), icon=icon("SETTINGS")),
+                        ft.Tab(label=t("settings.tab.plugins"), icon=icon("EXTENSION")),
+                        ft.Tab(label=t("settings.tab.rules"), icon=icon("TUNE")),
+                        ft.Tab(label=t("settings.tab.kb"), icon=icon("MENU_BOOK")),
+                        ft.Tab(label=t("settings.tab.env"), icon=icon("INFO_OUTLINE")),
                     ]
                 ),
                 tab_host,
@@ -1731,7 +1772,7 @@ def build_settings_view(
         expand=True,
         spacing=12,
         controls=[
-            ft.Text("Configurações, Regras e Ambiente", size=22, weight=ft.FontWeight.BOLD, color=p.text_primary),
+            ft.Text(t("settings.title"), size=22, weight=ft.FontWeight.BOLD, color=p.text_primary),
             tabs,
         ],
     )

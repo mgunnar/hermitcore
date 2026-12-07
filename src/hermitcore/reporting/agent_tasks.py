@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from hermitcore.analyzers.effort import format_hours_friendly, parse_range_to_hours
+from hermitcore.i18n import get_locale, normalize_locale, t as _tr
 from hermitcore.reporting.stack_summary import summarize_detected_stack
 from hermitcore.rules import get_builtin_rule
 from hermitcore.rules.explanations import get_rule_explanation
@@ -271,29 +272,31 @@ def _render_agent_prompt(
     proposed_actions: list[str],
     completion_criteria: list[str],
     diff_snippets: list[str],
+    locale: str = "pt-BR",
 ) -> str:
+    loc_id = normalize_locale(locale)
     lines: list[str] = [
-        f"# Agent Task: {spec.task_id} — {spec.title}",
+        f"# {_tr('agent.heading', locale=loc_id)}: {spec.task_id} — {spec.title}",
         "",
-        "## 1. Metadados de Execução",
-        f"- **Projeto:** `{project_name}`",
-        f"- **Perfil de Migração / Alvo:** `{migration_desc}`",
-        f"- **Onda (Wave):** `Wave {spec.wave}` ({'BLOQUEADOR' if spec.blocking else 'Não bloqueador'})",
-        f"- **Perfil de Risco:** `{spec.risk_tier}`",
-        f"- **Execução Paralela:** `{'SIM — arquivos exclusivos' if spec.parallel_safe else 'NÃO — compartilha arquivos com: ' + ', '.join(spec.conflicts_with)}`",
-        f"- **Dependências Prévias:** `{', '.join(spec.depends_on) if spec.depends_on else 'nenhuma'}`",
-        f"- **Estimativa Indicativa:** `{spec.hours_friendly or 'A definir'}` ({spec.occurrences_count} ocorrência(s))",
+        f"## {_tr('agent.sec.meta', locale=loc_id)}",
+        f"- **Projeto / Project:** `{project_name}`",
+        f"- **Perfil / Target:** `{migration_desc}`",
+        f"- **Wave:** `Wave {spec.wave}` ({'BLOCKER' if (loc_id.startswith('en') and spec.blocking) else ('BLOQUEADOR' if spec.blocking else ('Non-blocking' if loc_id.startswith('en') else 'Não bloqueador'))})",
+        f"- **Risk Tier:** `{spec.risk_tier}`",
+        f"- **Parallel Safe:** `{'YES — exclusive owned_files' if (loc_id.startswith('en') and spec.parallel_safe) else ('SIM — arquivos exclusivos' if spec.parallel_safe else 'NO/NÃO — shared files: ' + ', '.join(spec.conflicts_with))}`",
+        f"- **Depends On:** `{', '.join(spec.depends_on) if spec.depends_on else 'none'}`",
+        f"- **Effort Estimate:** `{spec.hours_friendly or 'TBD'}` ({spec.occurrences_count} occurrence(s))",
         "",
-        "## 2. Objetivo & Guardrails Obrigatórios",
-        spec.objective or f"Resolver os apontamentos listados abaixo mantendo equivalência funcional e segurança de ABI.",
+        f"## {_tr('agent.sec.objective', locale=loc_id)}",
+        spec.objective or "Resolve the static findings listed below while preserving functional equivalence and ABI safety.",
         "",
-        "> **Regras estritas para o agente executor:**",
-        "> 1. **Escopo fechado:** altere **somente** os arquivos listados em *Arquivos sob sua propriedade* abaixo.",
-        "> 2. **Não refatore código fora do escopo** nem altere regras de negócio não relacionadas.",
-        "> 3. **Valide falsos positivos antes de editar:** se uma ocorrência se encaixar nas notas de falso positivo, documente e não aplique alteração destrutiva.",
-        "> 4. **Compile e execute testes** no toolchain alvo após as mudanças (análise estática não substitui compilação real).",
+        _tr("agent.guardrails.header", locale=loc_id),
+        _tr("agent.guardrails.scope", locale=loc_id),
+        _tr("agent.guardrails.no_drift", locale=loc_id),
+        _tr("agent.guardrails.fp", locale=loc_id),
+        _tr("agent.guardrails.build", locale=loc_id),
         "",
-        "## 3. Arquivos sob sua Propriedade (`owned_files`)",
+        f"## {_tr('agent.sec.owned_files', locale=loc_id)}",
     ]
     if spec.owned_files:
         for of in spec.owned_files[:40]:
@@ -304,16 +307,16 @@ def _render_agent_prompt(
         lines.append("- *(Escopo de projeto / build / revisão arquitetural — sem arquivo-fonte único fixado)*")
 
     if stack_summary_lines:
-        lines.extend(["", "## 4. Contexto Técnico Detectado"])
+        lines.extend(["", f"## {_tr('agent.sec.context', locale=loc_id)}"])
         lines.extend(f"- {s}" for s in stack_summary_lines)
 
     if proposed_actions:
-        lines.extend(["", "## 5. Ações Propostas"])
+        lines.extend(["", f"## {_tr('agent.sec.actions', locale=loc_id)}"])
         for idx, act in enumerate(proposed_actions, start=1):
             lines.append(f"{idx}. {act}")
 
     if findings:
-        lines.extend(["", "## 6. Evidências Exatas para Resolver"])
+        lines.extend(["", f"## {_tr('agent.sec.evidence', locale=loc_id)}"])
         sorted_f = sorted(
             findings,
             key=lambda x: (_SEV_ORDER.get(str(x.get("severity", "Low")), 9), str(x.get("rule_id", ""))),
@@ -369,8 +372,8 @@ def _render_agent_prompt(
     if diff_snippets:
         lines.extend(
             [
-                "## 7. Patch Mecânico Sugerido (Ponto de Partida)",
-                "Revisar antes de aplicar (`git apply --check`):",
+                f"## {_tr('agent.sec.patch', locale=loc_id)}",
+                "Review before applying (`git apply --check`):" if loc_id.startswith("en") else "Revisar antes de aplicar (`git apply --check`):",
                 "```diff",
                 *diff_snippets[:6],
                 "```",
@@ -378,7 +381,7 @@ def _render_agent_prompt(
             ]
         )
 
-    lines.append("## 8. Critérios de Aceite & Verificação")
+    lines.append(f"## {_tr('agent.sec.criteria', locale=loc_id)}")
     crit = completion_criteria or [
         "Todas as ocorrências válidas nos arquivos sob sua propriedade foram corrigidas (ou justificadas se falso positivo).",
         "O build do projeto compila sem novos erros/warnings no padrão/compilador alvo.",
@@ -413,6 +416,7 @@ def build_agent_task_pack_from_audit_dir(
     audit_dir: Path,
     *,
     mode: str = "roadmap",
+    language: str | None = None,
 ) -> AgentTaskPack:
     """Build an in-memory `AgentTaskPack` strictly by reading persisted JSON/diff artifacts of `audit_dir`."""
     eff_mode = (mode or "roadmap").strip().lower()
@@ -423,6 +427,7 @@ def build_agent_task_pack_from_audit_dir(
     meta = _read_json_dict(adir / "metadata" / "audit_metadata.json")
     inv = _read_json_dict(adir / "inventory" / "inventory.json")
     fnd_payload = _read_json_dict(adir / "findings" / "findings.json")
+    eff_lang = normalize_locale(language or str(meta.get("report_language") or "") or get_locale())
 
     raw_findings: list[dict[str, Any]] = [f for f in (fnd_payload.get("findings") or []) if isinstance(f, dict)]
     raw_tasks: list[dict[str, Any]] = [t for t in (inv.get("roadmap_tasks") or []) if isinstance(t, dict)]
@@ -645,6 +650,7 @@ def build_agent_task_pack_from_audit_dir(
                 proposed_actions=clean_actions,
                 completion_criteria=clean_criteria,
                 diff_snippets=clean_diffs,
+                locale=eff_lang,
             ),
             root_path,
             anonymize=anon,
@@ -701,6 +707,7 @@ def export_agent_tasks_for_audit_dir(
     *,
     mode: str = "roadmap",
     audited_roots: list[Path] | None = None,
+    language: str | None = None,
 ) -> AgentTaskPack:
     """Generate and persist `<audit_dir>/agent_tasks/` safely outside any audited root."""
     adir = Path(audit_dir).resolve(strict=False)
@@ -717,7 +724,7 @@ def export_agent_tasks_for_audit_dir(
     if roots:
         validate_output_outside_roots(out_dir, roots)
 
-    pack = build_agent_task_pack_from_audit_dir(adir, mode=mode)
+    pack = build_agent_task_pack_from_audit_dir(adir, mode=mode, language=language)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     # Clean stale `.md` task prompts from previous exports of another mode

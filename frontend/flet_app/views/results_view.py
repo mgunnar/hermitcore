@@ -29,7 +29,7 @@ from frontend.flet_app.verifier_bridge import (
     detect_sandbox_toolchain,
     run_optional_sandbox_verification,
 )
-from hermitcore.service import AffectedFileSummaryDTO, FindingItemDTO
+from hermitcore.service import AffectedFileSummaryDTO, FindingItemDTO, t as _t
 
 
 def _fmt_hours_short(lo: float, hi: float, friendly: str = "") -> str:
@@ -121,11 +121,11 @@ def _domain_badge(rule_id: str, origin_component: str = "") -> ft.Control:
     p = palette()
     kind = _classify_issue_domain(rule_id, origin_component)
     meta = {
-        "migration": ("Migração", "#A78BFA", "UPGRADE"),
-        "quality": ("Qualidade", "#38BDF8", "SPEED"),
-        "security": ("Segurança CWE", "#F87171", "SECURITY"),
-        "compliance": ("MISRA / CERT", "#F59E0B", "GAVEL"),
-        "abi": ("ABI / Build", "#2DD4BF", "ACCOUNT_TREE"),
+        "migration": (_t("results.domain.migration"), "#A78BFA", "UPGRADE"),
+        "quality": (_t("results.domain.quality"), "#38BDF8", "SPEED"),
+        "security": (_t("results.domain.security"), "#F87171", "SECURITY"),
+        "compliance": (_t("results.domain.compliance"), "#F59E0B", "GAVEL"),
+        "abi": (_t("results.domain.abi"), "#2DD4BF", "ACCOUNT_TREE"),
     }[kind]
     return ft.Container(
         bgcolor=p.bg_elevated,
@@ -244,16 +244,16 @@ def build_results_view(
     kpis = ft.Row(
         spacing=10,
         controls=[
-            kpi_card("Projetos", str(audit.projects_count), p.accent_primary, "LAYERS"),
-            kpi_card("Arquivos c/ Issues", str(len(audit.affected_files)), p.accent_warning if audit.affected_files else p.accent_success, "CODE"),
-            kpi_card("Findings", str(audit.findings_total), p.accent_warning if audit.findings_total else p.accent_success, "BUG_REPORT"),
+            kpi_card(_t("results.kpi.projects"), str(audit.projects_count), p.accent_primary, "LAYERS"),
+            kpi_card(_t("results.kpi.files_with_issues"), str(len(audit.affected_files)), p.accent_warning if audit.affected_files else p.accent_success, "CODE"),
+            kpi_card(_t("results.kpi.findings"), str(audit.findings_total), p.accent_warning if audit.findings_total else p.accent_success, "BUG_REPORT"),
             kpi_card(
-                "Critical / High",
+                _t("results.kpi.critical_high"),
                 f"{audit.by_severity.get('Critical', 0)} / {audit.by_severity.get('High', 0)}",
                 p.accent_danger if (audit.by_severity.get("Critical") or audit.by_severity.get("High")) else p.accent_success,
                 "WARNING_AMBER",
             ),
-            kpi_card("Esforço Provável", _fmt_kpi_hours(audit.total_estimated_hours_min, audit.total_estimated_hours_max), p.accent_primary, "SCHEDULE"),
+            kpi_card(_t("results.kpi.effort"), _fmt_kpi_hours(audit.total_estimated_hours_min, audit.total_estimated_hours_max), p.accent_primary, "SCHEDULE"),
         ],
     )
 
@@ -527,8 +527,8 @@ def build_results_view(
     if audit.detected_stack:
         overview_cards.append(
             surface_card(
-                "Stack e Versões Detectadas no Projeto",
-                subtitle="Resumo consolidado das linguagens, padrões ISO, sistemas de build, frameworks e plataformas identificados.",
+                _t("results.stack.title"),
+                subtitle=_t("results.stack.subtitle"),
                 content=styled_data_table(
                     ["Dimensão", "Versões / Tecnologias Encontradas", "Detalhes"],
                     [[r["category"], r["detected"], r["details"]] for r in audit.detected_stack],
@@ -606,7 +606,7 @@ def build_results_view(
                 content=ft.ExpansionTile(
                     leading=ft.Icon(icon("FACT_CHECK"), size=18, color=p.accent_primary),
                     title=ft.Text(
-                        "Transparência do Motor & Metodologia da Análise",
+                        _t("results.transparency.title"),
                         size=13,
                         weight=ft.FontWeight.BOLD,
                         color=p.text_primary,
@@ -2101,7 +2101,7 @@ def build_results_view(
     _refresh_agent_pack_ui()
 
     agent_pack_card = surface_card(
-        "Pacote de Tarefas para Agentes de IA (agent_tasks/)",
+        _t("results.agent_pack.title"),
         subtitle=(
             "Gera arquivos Markdown autocontidos + index.json com propriedade exclusiva de arquivos (owned_files), "
             "detecção de conflitos para execução paralela, patches .diff embutidos e guardrails de falsos positivos."
@@ -2117,14 +2117,14 @@ def build_results_view(
                     controls=[
                         agent_mode_dd,
                         ft.FilledButton(
-                            content="Exportar Pacote (agent_tasks/)",
+                            content=_t("results.agent_pack.export_btn"),
                             icon=icon("SMART_TOY"),
                             bgcolor=p.accent_primary,
                             color="#FFFFFF",
                             on_click=_export_agent_pack,
                         ),
                         ft.OutlinedButton(
-                            content="Abrir Pasta agent_tasks/",
+                            content=_t("results.agent_pack.open_btn"),
                             icon=icon("FOLDER_OPEN"),
                             on_click=_open_agent_tasks_folder,
                         ),
@@ -4396,15 +4396,15 @@ def build_results_view(
         )
 
     tab_specs: list[tuple[str, str, ft.Tab, ft.Control]] = [
-        ("overview", "Stack & Componentes", ft.Tab(label="Stack & Componentes", icon=icon("DASHBOARD")), tab_overview),
-        ("findings", "Findings", ft.Tab(label=f"Findings ({audit.findings_total})", icon=icon("LIST_ALT")), tab_findings),
-        ("code", "Arquivos & Código", ft.Tab(label=f"Arquivos & Código ({len(audit.affected_files)})", icon=icon("CODE")), tab_code),
-        ("tasks", "Tarefas & Horas", ft.Tab(label=f"Tarefas & Horas ({len(audit.roadmap_tasks)})", icon=icon("SCHEDULE")), tab_tasks),
-        ("quality", "Qualidade", ft.Tab(label=f"Qualidade ({len(quality_findings)})", icon=icon("SPEED")), tab_quality),
-        ("security", "Segurança CWE", ft.Tab(label=f"Segurança CWE ({len(security_findings)})", icon=icon("SECURITY")), tab_security),
+        ("overview", _t("results.tab.overview"), ft.Tab(label=_t("results.tab.overview"), icon=icon("DASHBOARD")), tab_overview),
+        ("findings", "Findings", ft.Tab(label=_t("results.tab.findings", count=audit.findings_total), icon=icon("LIST_ALT")), tab_findings),
+        ("code", _t("results.tab.code", count=len(audit.affected_files)), ft.Tab(label=_t("results.tab.code", count=len(audit.affected_files)), icon=icon("CODE")), tab_code),
+        ("tasks", _t("results.tab.tasks", count=len(audit.roadmap_tasks)), ft.Tab(label=_t("results.tab.tasks", count=len(audit.roadmap_tasks)), icon=icon("SCHEDULE")), tab_tasks),
+        ("quality", _t("results.domain.quality"), ft.Tab(label=_t("results.tab.quality", count=len(quality_findings)), icon=icon("SPEED")), tab_quality),
+        ("security", _t("results.domain.security"), ft.Tab(label=_t("results.tab.security", count=len(security_findings)), icon=icon("SECURITY")), tab_security),
         *qt_tab_entry,
-        ("patches", "Patches .diff", ft.Tab(label=f"Patches .diff ({audit.suggested_patch_files_count})", icon=icon("DIFFERENCE")), tab_patches),
-        ("reports", "Relatórios (.md / HTML / PDF)", ft.Tab(label="Relatórios (.md / HTML / PDF)", icon=icon("DESCRIPTION")), tab_reports),
+        ("patches", "Patches .diff", ft.Tab(label=_t("results.tab.patches", count=audit.suggested_patch_files_count), icon=icon("DIFFERENCE")), tab_patches),
+        ("reports", _t("results.tab.reports"), ft.Tab(label=_t("results.tab.reports"), icon=icon("DESCRIPTION")), tab_reports),
     ]
     tab_bodies: list[ft.Control] = []
     tab_headers: list[ft.Tab] = []

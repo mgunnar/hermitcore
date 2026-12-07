@@ -277,6 +277,7 @@ class AuditMetadata:
     scan_parameters: dict[str, Any] = field(default_factory=dict)
     reference_snapshot: dict[str, Any] = field(default_factory=dict)
     engine_transparency: dict[str, Any] = field(default_factory=dict)
+    report_language: str = "pt-BR"
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

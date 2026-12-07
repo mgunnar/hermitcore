@@ -28,6 +28,7 @@ from hermitcore.history import (
     run_environment_diagnostics,
     save_preferences,
 )
+from hermitcore.i18n import list_locales, normalize_locale, set_locale
 from hermitcore.languages.common.standards import LANGUAGE_STANDARD_TIMELINES
 from hermitcore.models.finding import VALID_SEVERITIES
 from hermitcore.analyzers.effort import (
@@ -158,6 +159,7 @@ class AuditBackendService:
             cfg.plugin_config.setdefault("misra_iso", {})["profile"] = request.misra_profile.strip().lower()
 
         cfg.generate_pdf = bool(request.generate_pdf)
+        cfg.report_language = normalize_locale(getattr(request, "report_language", "pt-BR"))
         cfg.pdf_mode = request.pdf_mode or "all"
         cfg.pdf_view = request.pdf_view or "full"
         cfg.hash_binaries = bool(request.hash_binaries)
@@ -235,6 +237,7 @@ class AuditBackendService:
             pdf_modes=["all", "dossier", "individual"],
             pdf_views=["full", "executive", "technical"],
             themes=[entry.to_dict() for entry in list_theme_entries()],
+            locales=list_locales(),
         )
 
     def get_environment_info(self) -> EnvironmentInfoDTO:
@@ -686,6 +689,7 @@ class AuditBackendService:
             reference_snapshot=dict(meta.get("reference_snapshot", {}) or {}),
             engine_transparency=eng_trans,
             agent_tasks_pack=agent_pack_dto,
+            report_language=normalize_locale(str(meta.get("report_language") or "pt-BR")),
         )
         get_active_session().log_activity(
             "audit.load",
@@ -790,10 +794,16 @@ class AuditBackendService:
             ],
         )
 
-    def export_agent_tasks(self, audit_dir: str, *, mode: str = "roadmap") -> AgentTaskPackDTO:
+    def export_agent_tasks(
+        self,
+        audit_dir: str,
+        *,
+        mode: str = "roadmap",
+        language: str | None = None,
+    ) -> AgentTaskPackDTO:
         sess = get_active_session()
         try:
-            pack = export_agent_tasks_for_audit_dir(Path(audit_dir), mode=mode)
+            pack = export_agent_tasks_for_audit_dir(Path(audit_dir), mode=mode, language=language)
         except Exception as exc:
             sess.log_error("export.agent_tasks_error", exc, details={"mode": mode})
             raise
@@ -803,6 +813,7 @@ class AuditBackendService:
                 "mode": pack.mode,
                 "total_tasks": pack.total_tasks,
                 "parallel_safe_count": pack.parallel_safe_count,
+                "language": language or "",
             },
         )
         return self._pack_to_dto(pack)
@@ -1297,6 +1308,7 @@ class AuditBackendService:
             enabled_languages=list(prefs.enabled_languages),
             enabled_plugins=list(prefs.enabled_plugins),
             theme_mode=normalize_theme_mode(prefs.theme_mode),
+            ui_language=normalize_locale(prefs.ui_language),
             code_font_size=int(prefs.code_font_size or 12),
             source_max_mb=float(prefs.source_max_mb or 16.0),
             source_context_lines=int(prefs.source_context_lines or 10),
@@ -1349,6 +1361,8 @@ class AuditBackendService:
             if settings.enabled_plugins:
                 prefs.enabled_plugins = list(settings.enabled_plugins)
             prefs.theme_mode = normalize_theme_mode(settings.theme_mode)
+            prefs.ui_language = normalize_locale(settings.ui_language)
+            set_locale(prefs.ui_language)
             prefs.code_font_size = max(10, min(18, int(settings.code_font_size or 12)))
             prefs.source_max_mb = max(1.0, min(64.0, float(settings.source_max_mb or 16.0)))
             prefs.source_context_lines = max(3, min(40, int(settings.source_context_lines or 10)))

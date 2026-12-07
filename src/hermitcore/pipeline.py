@@ -153,6 +153,7 @@ def run_audit_pipeline(
             analysis_profile_label=profile_label,
             scan_parameters=scan_params,
             reference_snapshot=build_audit_reference_snapshot(vuln_db_dir=config.vuln_db_dir or None),
+            report_language=config.report_language,
         )
 
         result = AuditResult(metadata=metadata, coverage=coverage)

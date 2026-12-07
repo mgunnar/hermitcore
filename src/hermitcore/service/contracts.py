@@ -38,6 +38,7 @@ class ScanRequest:
     hash_binaries: bool = False
     inspect_binaries: bool = True
     anonymize_paths: bool = False
+    report_language: str = "pt-BR"
     rule_overrides: dict[str, dict[str, Any]] = field(default_factory=dict)
     custom_rules: list[dict[str, Any]] = field(default_factory=list)
 
@@ -393,6 +394,7 @@ class WorkspacePreferencesDTO:
     enabled_languages: list[str] = field(default_factory=list)
     enabled_plugins: list[str] = field(default_factory=list)
     theme_mode: str = "system"  # system | dark | light | <theme_id from themes.json>
+    ui_language: str = "pt-BR"  # pt-BR | en-US | ...
     code_font_size: int = 12
     source_max_mb: float = 16.0
     source_context_lines: int = 10
@@ -465,6 +467,7 @@ class AuditDetailView:
     reference_snapshot: dict[str, Any] = field(default_factory=dict)
     engine_transparency: dict[str, Any] = field(default_factory=dict)
     agent_tasks_pack: AgentTaskPackDTO | None = None
+    report_language: str = "pt-BR"
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -522,6 +525,7 @@ class CatalogInfoDTO:
     pdf_modes: list[str] = field(default_factory=list)
     pdf_views: list[str] = field(default_factory=list)
     themes: list[dict[str, Any]] = field(default_factory=list)
+    locales: list[dict[str, str]] = field(default_factory=list)
 
 
 @dataclass
@@ -575,7 +579,13 @@ class AuditBackendProtocol(Protocol):
 
     def export_html(self, audit_dir: str) -> str: ...
 
-    def export_agent_tasks(self, audit_dir: str, *, mode: str = "roadmap") -> AgentTaskPackDTO: ...
+    def export_agent_tasks(
+        self,
+        audit_dir: str,
+        *,
+        mode: str = "roadmap",
+        language: str | None = None,
+    ) -> AgentTaskPackDTO: ...
 
     def load_agent_tasks(self, audit_dir: str) -> AgentTaskPackDTO: ...
 

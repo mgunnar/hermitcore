@@ -569,3 +569,23 @@ class AuditBackendProtocol(Protocol):
     def import_settings_json(self, source_path: str) -> WorkspacePreferencesDTO: ...
 
     def validate_audit_dir(self, audit_dir: str) -> tuple[bool, list[str]]: ...
+
+    def start_session(self, mode: str = "service", details: dict[str, Any] | None = None) -> str: ...
+
+    def log_activity(
+        self,
+        event: str,
+        message: str = "",
+        details: dict[str, Any] | None = None,
+        level: str = "INFO",
+    ) -> None: ...
+
+    def log_error(
+        self,
+        event: str,
+        message: str = "",
+        error_type: str = "",
+        details: dict[str, Any] | None = None,
+    ) -> None: ...
+
+    def get_session_log_path(self) -> str: ...

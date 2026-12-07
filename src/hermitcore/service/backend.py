@@ -52,6 +52,11 @@ from hermitcore.reporting.pdf_report import (
 )
 from hermitcore.rules import get_rule_references, load_catalog
 from hermitcore.rules.explanations import get_rule_explanation
+from hermitcore.session_log import (
+    get_active_session,
+    install_unhandled_exception_hooks,
+    start_session as _start_session,
+)
 from hermitcore.themes import list_theme_entries, normalize_theme_mode
 from hermitcore.service.contracts import (
     AffectedFileSummaryDTO,
@@ -286,8 +291,27 @@ class AuditBackendService:
                 on_progress(ScanProgressEvent(stage=stage, message=msg, percent=pct))
 
         _emit("validate", "Validando caminhos e fronteira somente leitura...", 0.05)
+        sess = get_active_session()
+        sess.log_activity(
+            "scan.start",
+            details={
+                "root": "<ROOT>" if request.anonymize_paths else Path(request.root_path).name,
+                "source_language": request.source_language,
+                "target_language": request.target_language,
+                "target_standard": request.target_standard,
+                "migration_mode": request.migration_mode,
+                "generate_pdf": bool(request.generate_pdf),
+                "anonymize_paths": bool(request.anonymize_paths),
+            },
+        )
         check = self.validate_scan_request(request)
         if not check.valid:
+            sess.log_activity(
+                "scan.validation_failed",
+                message="; ".join(check.errors),
+                details={"errors_count": len(check.errors)},
+                level="WARNING",
+            )
             return ScanJobResult(success=False, exit_code=1, error_message="\n".join(check.errors))
 
         try:
@@ -322,6 +346,20 @@ class AuditBackendService:
 
             verdict = extract_upgrade_verdict_from_result(result)
             _emit("done", f"Análise concluída: {len(result.findings)} finding(s) | {len(result.roadmap_tasks)} tarefa(s).", 1.0)
+            sess.log_activity(
+                "scan.complete",
+                details={
+                    "audit_id": result.metadata.audit_id,
+                    "exit_code": result.metadata.exit_code,
+                    "partial_audit": bool(result.coverage.partial_audit),
+                    "duration_s": round(float(result.metadata.duration_seconds or 0.0), 2),
+                    "files_analyzed": result.coverage.files_analyzed,
+                    "findings_total": len(result.findings),
+                    "tasks_count": len(result.roadmap_tasks),
+                    "pdf_count": len(pdfs),
+                    "verdict": str(verdict.get("status", "")),
+                },
+            )
             return ScanJobResult(
                 success=True,
                 audit_id=result.metadata.audit_id,
@@ -348,6 +386,7 @@ class AuditBackendService:
                 verdict_effort_to_unblock=str(verdict.get("effort_to_unblock", "")),
             )
         except Exception as exc:
+            sess.log_error("scan.error", exc)
             _emit("error", f"Falha na auditoria: {exc}", 1.0)
             return ScanJobResult(success=False, exit_code=2, error_message=str(exc))
 
@@ -544,7 +583,7 @@ class AuditBackendService:
         mermaid = mmd_path.read_text(encoding="utf-8", errors="replace") if mmd_path.is_file() else ""
         canonical = build_canonical_report_model_from_inventory(inv, audit_dir=adir)
 
-        return AuditDetailView(
+        detail = AuditDetailView(
             audit_id=str(meta.get("audit_id", adir.name)),
             audit_dir=str(adir),
             root_path=str(meta.get("root_path", "")),
@@ -579,6 +618,16 @@ class AuditBackendService:
             suggested_patch_content=canonical.patches.diff_content,
             reference_snapshot=dict(meta.get("reference_snapshot", {}) or {}),
         )
+        get_active_session().log_activity(
+            "audit.load",
+            details={
+                "audit_id": detail.audit_id,
+                "findings_total": detail.findings_total,
+                "files_analyzed": detail.files_analyzed,
+                "partial_audit": detail.partial_audit,
+            },
+        )
+        return detail
 
     def filter_findings(
         self,
@@ -623,14 +672,42 @@ class AuditBackendService:
         mode: str = "all",
         view: str = "full",
     ) -> list[str]:
-        paths = export_pdfs_for_audit_dir(Path(audit_dir), mode=mode, view=view)
+        sess = get_active_session()
+        try:
+            paths = export_pdfs_for_audit_dir(Path(audit_dir), mode=mode, view=view)
+        except Exception as exc:
+            sess.log_error("export.pdf_error", exc, details={"mode": mode, "view": view})
+            raise
+        sess.log_activity("export.pdf", details={"mode": mode, "view": view, "files_count": len(paths)})
         return [str(p) for p in paths]
 
     def export_html(self, audit_dir: str) -> str:
-        return str(export_html_for_audit_dir(Path(audit_dir)))
+        sess = get_active_session()
+        try:
+            out_path = export_html_for_audit_dir(Path(audit_dir))
+        except Exception as exc:
+            sess.log_error("export.html_error", exc)
+            raise
+        sess.log_activity("export.html", details={"file": out_path.name})
+        return str(out_path)
 
     def compare_runs(self, baseline_dir: str, current_dir: str) -> ComparisonDeltaDTO:
-        comp = compare_audits(Path(baseline_dir), Path(current_dir))
+        sess = get_active_session()
+        try:
+            comp = compare_audits(Path(baseline_dir), Path(current_dir))
+        except Exception as exc:
+            sess.log_error("compare.error", exc)
+            raise
+        sess.log_activity(
+            "compare.runs",
+            details={
+                "baseline_id": comp.baseline_id,
+                "current_id": comp.current_id,
+                "new_count": len(comp.new_findings),
+                "resolved_count": len(comp.resolved_findings),
+                "comparable": bool(comp.comparable),
+            },
+        )
         return ComparisonDeltaDTO(
             baseline_id=comp.baseline_id,
             current_id=comp.current_id,
@@ -664,7 +741,39 @@ class AuditBackendService:
         )
 
     def validate_audit_dir(self, audit_dir: str) -> tuple[bool, list[str]]:
-        return validate_audit_directory(Path(audit_dir))
+        ok, issues = validate_audit_directory(Path(audit_dir))
+        get_active_session().log_activity(
+            "audit.validate",
+            details={"ok": ok, "issues_count": len(issues)},
+            level="INFO" if ok else "WARNING",
+        )
+        return ok, issues
+
+    def start_session(self, mode: str = "service", details: dict[str, Any] | None = None) -> str:
+        install_unhandled_exception_hooks()
+        sess = _start_session(mode=mode, details=details)
+        return str(sess.log_path)
+
+    def log_activity(
+        self,
+        event: str,
+        message: str = "",
+        details: dict[str, Any] | None = None,
+        level: str = "INFO",
+    ) -> None:
+        get_active_session().log_activity(event, message=message, details=details, level=level)
+
+    def log_error(
+        self,
+        event: str,
+        message: str = "",
+        error_type: str = "",
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        get_active_session().log_error(event, message=message, error_type=error_type, details=details)
+
+    def get_session_log_path(self) -> str:
+        return str(get_active_session().log_path)
 
     def _build_affected_files(
         self,
@@ -1111,8 +1220,18 @@ class AuditBackendService:
             if settings.custom_rules is not None:
                 prefs.custom_rules = list(settings.custom_rules)
             save_preferences(prefs)
-        except OSError:
-            pass
+            get_active_session().log_activity(
+                "settings.save",
+                details={
+                    "theme_mode": prefs.theme_mode,
+                    "target_standard": prefs.target_standard,
+                    "generate_pdf": bool(prefs.generate_pdf),
+                    "rule_overrides_count": len(prefs.rule_overrides or {}),
+                    "custom_rules_count": len(prefs.custom_rules or []),
+                },
+            )
+        except OSError as exc:
+            get_active_session().log_error("settings.save_error", exc)
         return self.get_workspace_preferences()
 
     def _origin_label(self, rule_id: str, category: str, origin_hint: str) -> str:
@@ -1314,6 +1433,10 @@ class AuditBackendService:
                 if isinstance(cr, dict) and str(cr.get("rule_id", "")).strip().upper() == rid.upper():
                     cr["enabled"] = bool(enabled)
         save_preferences(prefs)
+        get_active_session().log_activity(
+            "rules.override",
+            details={"rule_id": rid, "enabled": bool(enabled), "severity_override": sev or "default"},
+        )
         return (True, f"Regra '{rid}' atualizada.", self.list_rule_definitions())
 
     def reset_rule_override(self, rule_id: str | None = None) -> list[RuleCatalogEntryDTO]:
@@ -1323,6 +1446,10 @@ class AuditBackendService:
         else:
             prefs.rule_overrides.pop(rule_id.strip(), None)
         save_preferences(prefs)
+        get_active_session().log_activity(
+            "rules.reset",
+            details={"rule_id": rule_id.strip() if rule_id else "ALL"},
+        )
         return self.list_rule_definitions()
 
     def save_custom_rule(self, rule_data: dict[str, Any]) -> tuple[bool, str, list[RuleCatalogEntryDTO]]:
@@ -1389,6 +1516,10 @@ class AuditBackendService:
         else:
             prefs.rule_overrides.pop(rid, None)
         save_preferences(prefs)
+        get_active_session().log_activity(
+            "rules.custom_save",
+            details={"rule_id": rid, "severity": sev, "enabled": bool(cleaned["enabled"])},
+        )
         return (True, f"Regra customizada '{rid}' salva.", self.list_rule_definitions())
 
     def delete_custom_rule(self, rule_id: str) -> list[RuleCatalogEntryDTO]:
@@ -1397,13 +1528,26 @@ class AuditBackendService:
         prefs.custom_rules = [c for c in (prefs.custom_rules or []) if str(c.get("rule_id", "")).upper() != rid]
         prefs.rule_overrides.pop(rid, None)
         save_preferences(prefs)
+        get_active_session().log_activity("rules.custom_delete", details={"rule_id": rid})
         return self.list_rule_definitions()
 
     def export_settings_json(self, target_path: str) -> str:
-        prefs = load_preferences()
-        saved = export_preferences_json(prefs, Path(target_path))
+        sess = get_active_session()
+        try:
+            prefs = load_preferences()
+            saved = export_preferences_json(prefs, Path(target_path))
+        except Exception as exc:
+            sess.log_error("settings.export_error", exc)
+            raise
+        sess.log_activity("settings.export", details={"file": saved.name})
         return str(saved)
 
     def import_settings_json(self, source_path: str) -> WorkspacePreferencesDTO:
-        import_preferences_json(Path(source_path))
+        sess = get_active_session()
+        try:
+            import_preferences_json(Path(source_path))
+        except Exception as exc:
+            sess.log_error("settings.import_error", exc)
+            raise
+        sess.log_activity("settings.import", details={"file": Path(source_path).name})
         return self.get_workspace_preferences()

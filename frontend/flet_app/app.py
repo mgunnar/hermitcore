@@ -20,6 +20,15 @@ def create_flet_app(backend: AuditBackendProtocol | None = None):
     def main(page: ft.Page) -> None:
         state = AuditAppState(backend=svc)
         p = set_theme_mode(state.theme_mode)
+        svc.start_session(
+            mode="gui",
+            details={"theme_mode": state.theme_mode, "tool_version": state.catalog.tool_version},
+        )
+        page.on_error = lambda e: svc.log_error(
+            "gui.page_error",
+            message=str(getattr(e, "data", e) or "Flet page error"),
+            error_type="FletPageError",
+        )
 
         page.title = f"{state.catalog.tool_name} — Plataforma de Auditoria Estática"
         page.theme_mode = (
@@ -52,6 +61,7 @@ def create_flet_app(backend: AuditBackendProtocol | None = None):
             norm_mode = normalize_theme_mode(new_mode)
             pal = set_theme_mode(norm_mode)
             state.theme_mode = norm_mode
+            svc.log_activity("gui.theme_change", details={"theme_mode": norm_mode, "base_mode": pal.mode})
             page.theme_mode = (
                 ft.ThemeMode.SYSTEM
                 if norm_mode == "system"
@@ -79,38 +89,51 @@ def create_flet_app(backend: AuditBackendProtocol | None = None):
 
         theme_toggle_btn.on_click = _quick_toggle_theme
 
+        _ROUTE_NAMES = {0: "scan", 1: "results", 2: "history", 3: "settings"}
+
         def _render_route(index: int) -> None:
             active_index["idx"] = index
             rail.selected_index = index
-            if index == 0:
-                content_host.content = build_scan_view(
-                    page,
-                    state,
-                    file_picker=file_picker,
-                    on_scan_completed=lambda: _render_route(1),
+            route_name = _ROUTE_NAMES.get(index, f"route_{index}")
+            svc.log_activity("gui.navigate", details={"route": route_name})
+            try:
+                if index == 0:
+                    content_host.content = build_scan_view(
+                        page,
+                        state,
+                        file_picker=file_picker,
+                        on_scan_completed=lambda: _render_route(1),
+                    )
+                elif index == 1:
+                    content_host.content = build_results_view(
+                        page,
+                        state,
+                        file_picker=file_picker,
+                        on_reload=lambda: _render_route(1),
+                    )
+                elif index == 2:
+                    content_host.content = build_history_view(
+                        page,
+                        state,
+                        file_picker=file_picker,
+                        on_open_audit=lambda adir: (state.load_audit(adir), _render_route(1)),
+                    )
+                else:
+                    content_host.content = build_settings_view(
+                        page,
+                        state,
+                        file_picker=file_picker,
+                        on_theme_changed=_apply_theme,
+                    )
+                page.update()
+            except Exception as exc:
+                svc.log_error(
+                    "gui.route_error",
+                    message=str(exc),
+                    error_type=type(exc).__name__,
+                    details={"route": route_name},
                 )
-            elif index == 1:
-                content_host.content = build_results_view(
-                    page,
-                    state,
-                    file_picker=file_picker,
-                    on_reload=lambda: _render_route(1),
-                )
-            elif index == 2:
-                content_host.content = build_history_view(
-                    page,
-                    state,
-                    file_picker=file_picker,
-                    on_open_audit=lambda adir: (state.load_audit(adir), _render_route(1)),
-                )
-            else:
-                content_host.content = build_settings_view(
-                    page,
-                    state,
-                    file_picker=file_picker,
-                    on_theme_changed=_apply_theme,
-                )
-            page.update()
+                raise
 
         rail = ft.NavigationRail(
             selected_index=0,

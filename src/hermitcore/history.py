@@ -709,6 +709,7 @@ def run_environment_diagnostics() -> dict[str, str]:
     from hermitcore.knowledge.references import get_reference_catalog_status
     from hermitcore.knowledge.vuln_intel import inspect_vuln_db_status
     from hermitcore.reporting.pdf_report import is_pdf_backend_available
+    from hermitcore.session_log import session_logs_dir
     from hermitcore.util.environment import detect_local_toolchains_passively
 
     ref_st = get_reference_catalog_status()
@@ -738,6 +739,7 @@ def run_environment_diagnostics() -> dict[str, str]:
         "reference_intel_catalog": ref_summary,
         "vuln_intel_db": vdb_summary,
         "preferences_file": str(preferences_path()),
+        "session_logs_dir": str(session_logs_dir()),
     }
     for k, v in detect_local_toolchains_passively().items():
         diag[f"toolchain_{k}"] = v

@@ -54,20 +54,31 @@ def main() -> int:
         return 1
 
     from frontend.flet_app.app import create_flet_app
+    from hermitcore.service import AuditBackendService
 
-    app_entry = create_flet_app()
+    backend = AuditBackendService()
+    app_entry = create_flet_app(backend=backend)
     runner = getattr(ft, "run", None)
-    if runner is not None:
-        if args.web:
-            runner(app_entry, view=ft.AppView.WEB_BROWSER, port=args.port)
+    try:
+        if runner is not None:
+            if args.web:
+                runner(app_entry, view=ft.AppView.WEB_BROWSER, port=args.port)
+            else:
+                runner(app_entry)
         else:
-            runner(app_entry)
-    else:
-        # Fallback for legacy Flet 0.2x
-        if args.web:
-            ft.app(target=app_entry, view=ft.AppView.WEB_BROWSER, port=args.port)
-        else:
-            ft.app(target=app_entry)
+            # Fallback for legacy Flet 0.2x
+            if args.web:
+                ft.app(target=app_entry, view=ft.AppView.WEB_BROWSER, port=args.port)
+            else:
+                ft.app(target=app_entry)
+    except Exception as exc:
+        backend.log_error(
+            "gui.launch_error",
+            message=str(exc),
+            error_type=type(exc).__name__,
+            details={"web": bool(args.web), "port": int(args.port)},
+        )
+        raise
     return 0
 
 

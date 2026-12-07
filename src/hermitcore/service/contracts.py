@@ -171,6 +171,49 @@ class FindingItemDTO:
 
 
 @dataclass
+class AgentTaskItemDTO:
+    """Self-contained task prompt and parallelism metadata ready for an independent AI coding agent."""
+
+    task_id: str
+    filename: str
+    title: str
+    mode: str
+    wave: int
+    blocking: bool
+    risk_tier: str
+    parallel_safe: bool
+    owned_files: list[str] = field(default_factory=list)
+    conflicts_with: list[str] = field(default_factory=list)
+    depends_on: list[str] = field(default_factory=list)
+    rule_ids: list[str] = field(default_factory=list)
+    occurrences_count: int = 0
+    estimated_hours_min: float = 0.0
+    estimated_hours_max: float = 0.0
+    hours_friendly: str = ""
+    has_suggested_patch: bool = False
+    objective: str = ""
+    prompt_markdown: str = ""
+
+
+@dataclass
+class AgentTaskPackDTO:
+    """Exported pack of AI-agent-ready tasks (`<audit_dir>/agent_tasks/`)."""
+
+    audit_id: str
+    mode: str
+    mode_label: str
+    anonymize_paths: bool = False
+    output_dir: str = ""
+    index_path: str = ""
+    bundle_path: str = ""
+    readme_path: str = ""
+    total_tasks: int = 0
+    parallel_safe_count: int = 0
+    blocking_count: int = 0
+    tasks: list[AgentTaskItemDTO] = field(default_factory=list)
+
+
+@dataclass
 class RoadmapTaskDTO:
     """Actionable migration task with explicit numeric and friendly hour estimates."""
 
@@ -421,6 +464,7 @@ class AuditDetailView:
     suggested_patch_content: str = ""
     reference_snapshot: dict[str, Any] = field(default_factory=dict)
     engine_transparency: dict[str, Any] = field(default_factory=dict)
+    agent_tasks_pack: AgentTaskPackDTO | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -530,6 +574,10 @@ class AuditBackendProtocol(Protocol):
     ) -> list[str]: ...
 
     def export_html(self, audit_dir: str) -> str: ...
+
+    def export_agent_tasks(self, audit_dir: str, *, mode: str = "roadmap") -> AgentTaskPackDTO: ...
+
+    def load_agent_tasks(self, audit_dir: str) -> AgentTaskPackDTO: ...
 
     def compare_runs(self, baseline_dir: str, current_dir: str) -> ComparisonDeltaDTO: ...
 

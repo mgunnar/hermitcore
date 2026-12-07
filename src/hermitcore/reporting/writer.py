@@ -12,6 +12,7 @@ from hermitcore.config import AuditConfig
 from hermitcore.graph.exporters import write_graph_exports
 from hermitcore.history import summarize_audit_dir, update_project_history_json
 from hermitcore.models.audit import AuditResult
+from hermitcore.reporting.agent_tasks import export_agent_tasks_for_audit_dir
 from hermitcore.reporting.csv_report import write_csv_reports
 from hermitcore.reporting.html_report import export_html_for_audit_dir
 from hermitcore.reporting.json_report import write_json_reports
@@ -77,6 +78,20 @@ def write_all_reports(
     _prog("reports_markdown", "Gerando relatórios Markdown e roteiro por fases...", 0.93)
     logger.debug("Writing Markdown reports and phased instructions...")
     write_markdown_reports(run_dir, audited_roots, config, catalog, result)
+    try:
+        agent_pack = export_agent_tasks_for_audit_dir(
+            audit_dir=run_dir,
+            mode="roadmap",
+            audited_roots=audited_roots,
+        )
+        logger.info(
+            "Exported %d AI agent task(s) (%d parallel-safe) into %s",
+            agent_pack.total_tasks,
+            agent_pack.parallel_safe_count,
+            agent_pack.output_dir,
+        )
+    except Exception as exc:
+        logger.warning("Could not write agent_tasks pack: %s", exc)
     _prog("reports_html", "Gerando relatório HTML interativo offline...", 0.96)
     logger.debug("Writing interactive offline HTML report...")
     html_path = export_html_for_audit_dir(audit_dir=run_dir, audited_roots=audited_roots)

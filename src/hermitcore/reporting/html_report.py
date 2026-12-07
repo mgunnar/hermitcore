@@ -26,6 +26,7 @@ from hermitcore.history import (
 )
 from hermitcore.knowledge.references import get_reference_catalog_status
 from hermitcore.models.finding import VALID_SEVERITIES
+from hermitcore.reporting.agent_tasks import load_agent_tasks_for_audit_dir
 from hermitcore.reporting.report_model import build_canonical_report_model_from_inventory
 from hermitcore.reporting.stack_summary import summarize_detected_stack
 from hermitcore.rules import get_builtin_rule, get_rule_references
@@ -500,6 +501,11 @@ def _collect_html_payload(audit_dir: Path) -> dict[str, Any]:
         "hunks_count": canonical.patches.hunks_count,
         "diff_content": canonical.patches.diff_content,
     }
+    try:
+        agent_pack_obj = load_agent_tasks_for_audit_dir(audit_dir)
+        agent_tasks_out = agent_pack_obj.to_bundle_dict()
+    except Exception:
+        agent_tasks_out = {}
     return {
         "meta": {
             "audit_id": current_aid,
@@ -537,6 +543,7 @@ def _collect_html_payload(audit_dir: Path) -> dict[str, Any]:
         "issues": issues_out,
         "files": files_out,
         "tasks": tasks_out,
+        "agent_tasks": agent_tasks_out,
         "sections": sections_out,
         "patches": patches_out,
         "markdown_reports": md_reports,
@@ -2157,23 +2164,73 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
       <td style="white-space:nowrap;color:#93c5fd;">${esc(fmtHours(M.total_hours_min, M.total_hours_max))}</td>
       <td>Estimativa indicativa não-contratual</td>
     </tr>` : "";
+  const AT_PACK = DATA.agent_tasks || {};
+  const atList = Array.isArray(AT_PACK.tasks) ? AT_PACK.tasks : [];
+  const atById = {};
+  atList.forEach(at => { atById[at.task_id] = at; });
+  const agentPackBannerHtml = atList.length ? `
+    <div class="card" style="border-color:#3b82f6;">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+        <div>
+          <h3 style="margin:0;color:#93c5fd;">Pacote de Tarefas para Agentes de IA (<code>agent_tasks/</code>)</h3>
+          <div style="font-size:12px;color:var(--muted);margin-top:4px;">
+            <strong>${atList.length}</strong> tarefa(s) autocontidas (<code>agent_tasks/index.json</code> + arquivos <code>.md</code>) &bull;
+            <strong style="color:#34d399;">${Number(AT_PACK.parallel_safe_count || 0)}</strong> paraleliz&aacute;vel(is) sem conflito de arquivo &bull;
+            Para 100% de paralelismo por arquivo: <code>hermitcore export-agent-tasks &lt;audit_dir&gt; --mode file</code>
+          </div>
+        </div>
+        <span class="pill" style="border-color:#3b82f6;color:#93c5fd;">Modo: ${esc(AT_PACK.mode_label || AT_PACK.mode || "roadmap")}</span>
+      </div>
+    </div>` : "";
   const taskCards = sortedTasks.map(t => {
     const pm = taskPriorityMeta(t);
     const cardStyle = pm.rank === 0 ? `border-left:4px solid #ef4444;` : (pm.rank === 1 ? `border-left:4px solid #f59e0b;` : "");
+    const at = atById[t.task_id] || null;
+    let agentHtml = "";
+    if (at) {
+      const parCol = at.parallel_safe ? "#34d399" : "#fbbf24";
+      const parLbl = at.parallel_safe
+        ? `Paraleliz\u00e1vel (${(at.owned_files || []).length} arq.)`
+        : ((at.owned_files || []).length ? `Sequencial (${(at.owned_files || []).length} arq.)` : "Escopo global");
+      agentHtml = `
+        <div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+          <span class="pill" style="border-color:${parCol};color:${parCol};font-size:10.5px;font-weight:700;">${esc(parLbl)}</span>
+          ${at.has_suggested_patch ? `<span class="pill" style="border-color:#2dd4bf;color:#5eead4;font-size:10.5px;font-weight:700;">Patch .diff incluso</span>` : ""}
+          <button class="btn-link primary" data-copy-prompt="${esc(t.task_id)}" style="margin:0;">Copiar Prompt p/ IA</button>
+        </div>
+        <details style="margin-top:8px;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:6px 10px;">
+          <summary style="cursor:pointer;font-size:11.5px;font-weight:600;color:#93c5fd;">Ver Prompt Autocontido (<code>agent_tasks/${esc(at.filename || "")}</code>)</summary>
+          <pre style="white-space:pre-wrap;font-size:11px;margin:8px 0 0 0;color:var(--text);max-height:360px;overflow:auto;">${esc(at.prompt_markdown || "")}</pre>
+        </details>`;
+    }
     return `
     <div class="card" style="${cardStyle}">
       <h3><span class="pill" style="border-color:${pm.col};background:${pm.bg};color:${pm.col};font-size:10.5px;font-weight:700;margin-right:6px;">${esc(pm.label)}</span>${esc(t.task_id)} — ${esc(t.title)} <span class="pill" style="float:right;color:#93c5fd;">${esc(fmtHours(t.hours_min, t.hours_max))}</span></h3>
       <div style="color:var(--muted);font-size:12px;margin-bottom:8px;">${esc(t.phase_name)} | Trilha: ${esc(t.track)} | ${esc(t.hours_breakdown)}</div>
       <ul style="margin:0;padding-left:18px;">${(t.proposed_actions||[]).map(a => `<li>${esc(a)}</li>`).join("")}</ul>
+      ${agentHtml}
     </div>`;
   }).join("");
   tasksEl.innerHTML = `
+    ${agentPackBannerHtml}
     <div class="card">
       <h3>Cronograma Indicativo (Bloqueadores &amp; Alta Prioridade no Topo)</h3>
       <table><thead><tr><th>Prioridade</th><th>ID</th><th>Fase</th><th>Trilha</th><th>Tarefa</th><th>Horas</th><th>Detalhamento</th></tr></thead>
       <tbody>${taskRows}${totalRow}</tbody></table>
     </div>
     ${taskCards}`;
+  tasksEl.querySelectorAll("[data-copy-prompt]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const at = atById[btn.dataset.copyPrompt];
+      if (!at || !at.prompt_markdown) return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(at.prompt_markdown).then(() => {
+          btn.textContent = "Prompt Copiado!";
+          setTimeout(() => { btn.textContent = "Copiar Prompt p/ IA"; }, 1800);
+        }).catch(() => {});
+      }
+    });
+  });
 
   // --- DEDICATED QUALITY & COMPLEXITY TAB ---
   function renderDomainTab(elId, secId, domainIssues, emptyMsg, headerTitle, subtitle) {

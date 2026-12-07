@@ -1,12 +1,21 @@
-"""Dynamic Dark/Light theme palette, Flet version-safe icon helpers, and local file hyperlink opener."""
+"""Dynamic JSON-backed theme palettes, Flet version-safe icon helpers, and local file hyperlink opener."""
 
 from __future__ import annotations
 
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import flet as ft
+
+from hermitcore.service import (
+    ThemeDefinitionDTO,
+    get_system_theme_option,
+    get_valid_theme_ids,
+    list_theme_definitions,
+    normalize_theme_mode,
+)
 
 COLORS = getattr(ft, "Colors", getattr(ft, "colors", None))
 ICONS = getattr(ft, "Icons", getattr(ft, "icons", None))
@@ -14,7 +23,7 @@ ICONS = getattr(ft, "Icons", getattr(ft, "icons", None))
 
 @dataclass(frozen=True)
 class ThemePalette:
-    mode: str
+    mode: str  # "dark" | "light" (controls Flet ThemeMode brightness)
     bg_primary: str
     bg_surface: str
     bg_elevated: str
@@ -33,73 +42,46 @@ class ThemePalette:
     badge_hours_fg: str
     severity_colors: dict[str, tuple[str, str]]
     banner_colors: dict[str, tuple[str, str, str]]
+    theme_id: str = "dark"
+    name: str = ""
 
 
-DARK_PALETTE = ThemePalette(
-    mode="dark",
-    bg_primary="#0F172A",
-    bg_surface="#1E293B",
-    bg_elevated="#263349",
-    bg_code="#0B1120",
-    border_subtle="#334155",
-    text_primary="#F8FAFC",
-    text_muted="#94A3B8",
-    accent_primary="#3B82F6",
-    accent_success="#10B981",
-    accent_warning="#F59E0B",
-    accent_danger="#EF4444",
-    issue_line_bg="#7F1D1D44",
-    target_line_bg="#1D4ED844",
-    selected_bg="#1D4ED833",
-    badge_hours_bg="#1E3A8A",
-    badge_hours_fg="#93C5FD",
-    severity_colors={
-        "Critical": ("#7F1D1D", "#FCA5A5"),
-        "High": ("#78350F", "#FCD34D"),
-        "Medium": ("#1E3A8A", "#93C5FD"),
-        "Low": ("#134E4A", "#5EEAD4"),
-        "Informational": ("#334155", "#CBD5E1"),
-    },
-    banner_colors={
-        "info": ("#1E3A8A", "#60A5FA", "INFO_OUTLINE"),
-        "success": ("#064E3B", "#10B981", "CHECK_CIRCLE_OUTLINE"),
-        "warning": ("#78350F", "#F59E0B", "WARNING_AMBER"),
-        "error": ("#7F1D1D", "#EF4444", "ERROR_OUTLINE"),
-    },
-)
+def _palette_from_dto(dto: ThemeDefinitionDTO) -> ThemePalette:
+    c = dto.colors
+    sev_raw = c.get("severity_colors") or {}
+    ban_raw = c.get("banner_colors") or {}
+    return ThemePalette(
+        mode="light" if dto.base_mode == "light" else "dark",
+        bg_primary=str(c["bg_primary"]),
+        bg_surface=str(c["bg_surface"]),
+        bg_elevated=str(c["bg_elevated"]),
+        bg_code=str(c["bg_code"]),
+        border_subtle=str(c["border_subtle"]),
+        text_primary=str(c["text_primary"]),
+        text_muted=str(c["text_muted"]),
+        accent_primary=str(c["accent_primary"]),
+        accent_success=str(c["accent_success"]),
+        accent_warning=str(c["accent_warning"]),
+        accent_danger=str(c["accent_danger"]),
+        issue_line_bg=str(c["issue_line_bg"]),
+        target_line_bg=str(c["target_line_bg"]),
+        selected_bg=str(c["selected_bg"]),
+        badge_hours_bg=str(c["badge_hours_bg"]),
+        badge_hours_fg=str(c["badge_hours_fg"]),
+        severity_colors={str(k): (str(v[0]), str(v[1])) for k, v in sev_raw.items()},
+        banner_colors={str(k): (str(v[0]), str(v[1]), str(v[2])) for k, v in ban_raw.items()},
+        theme_id=dto.id,
+        name=dto.name,
+    )
 
-LIGHT_PALETTE = ThemePalette(
-    mode="light",
-    bg_primary="#F1F5F9",
-    bg_surface="#FFFFFF",
-    bg_elevated="#E2E8F0",
-    bg_code="#F8FAFC",
-    border_subtle="#CBD5E1",
-    text_primary="#0F172A",
-    text_muted="#475569",
-    accent_primary="#2563EB",
-    accent_success="#059669",
-    accent_warning="#D97706",
-    accent_danger="#DC2626",
-    issue_line_bg="#FEE2E2",
-    target_line_bg="#DBEAFE",
-    selected_bg="#DBEAFE",
-    badge_hours_bg="#DBEAFE",
-    badge_hours_fg="#1D4ED8",
-    severity_colors={
-        "Critical": ("#FEE2E2", "#991B1B"),
-        "High": ("#FEF3C7", "#92400E"),
-        "Medium": ("#DBEAFE", "#1E40AF"),
-        "Low": ("#CCFBF1", "#115E59"),
-        "Informational": ("#E2E8F0", "#334155"),
-    },
-    banner_colors={
-        "info": ("#EFF6FF", "#2563EB", "INFO_OUTLINE"),
-        "success": ("#ECFDF5", "#059669", "CHECK_CIRCLE_OUTLINE"),
-        "warning": ("#FFFBEB", "#D97706", "WARNING_AMBER"),
-        "error": ("#FEF2F2", "#DC2626", "ERROR_OUTLINE"),
-    },
-)
+
+def _load_palettes() -> dict[str, ThemePalette]:
+    return {dto.id: _palette_from_dto(dto) for dto in list_theme_definitions()}
+
+
+PALETTES: dict[str, ThemePalette] = _load_palettes()
+DARK_PALETTE: ThemePalette = PALETTES["dark"]
+LIGHT_PALETTE: ThemePalette = PALETTES["light"]
 
 _ACTIVE_PALETTE: ThemePalette = DARK_PALETTE
 
@@ -132,19 +114,70 @@ def detect_os_theme_mode() -> str:
 
 
 def resolve_effective_theme(mode: str) -> str:
-    """Resolve 'system' to the active OS theme ('light' or 'dark')."""
-    m = str(mode or "system").strip().lower()
-    if m in ("light", "dark"):
-        return m
+    """Resolve `'system'` to OS `'light'`/`'dark'`, or return a valid concrete theme ID from the JSON catalog."""
+    canonical = normalize_theme_mode(mode)
+    if canonical == "system":
+        return detect_os_theme_mode()
+    if canonical in PALETTES:
+        return canonical
     return detect_os_theme_mode()
 
 
+def get_theme_palette(mode: str) -> ThemePalette:
+    """Return the `ThemePalette` for the given mode/theme ID without mutating active state."""
+    eff = resolve_effective_theme(mode)
+    return PALETTES.get(eff, DARK_PALETTE)
+
+
+def list_theme_options() -> list[dict[str, Any]]:
+    """Return selectable theme options (`'system'` + all JSON-defined themes) with preview swatches."""
+    sys_opt = get_system_theme_option()
+    options: list[dict[str, Any]] = [
+        {
+            "id": "system",
+            "name": sys_opt["name"],
+            "description": sys_opt["description"],
+            "base_mode": "system",
+            "preview_swatches": [
+                DARK_PALETTE.bg_primary,
+                DARK_PALETTE.accent_primary,
+                LIGHT_PALETTE.bg_primary,
+                LIGHT_PALETTE.accent_primary,
+            ],
+        }
+    ]
+    for dto in list_theme_definitions():
+        options.append(
+            {
+                "id": dto.id,
+                "name": dto.name,
+                "description": dto.description,
+                "base_mode": dto.base_mode,
+                "preview_swatches": list(dto.preview_swatches),
+            }
+        )
+    return options
+
+
+def get_theme_label(mode: str) -> str:
+    """Return the human-readable display name for a theme ID."""
+    canonical = normalize_theme_mode(mode)
+    for opt in list_theme_options():
+        if opt["id"] == canonical:
+            return str(opt["name"])
+    return canonical
+
+
+def get_available_theme_ids() -> tuple[str, ...]:
+    """Return all accepted theme IDs (`'system'` + every concrete theme from JSON)."""
+    return get_valid_theme_ids()
+
+
 def set_theme_mode(mode: str) -> ThemePalette:
-    """Switch active palette ('system' follows Windows OS theme, or explicit 'dark'/'light')."""
+    """Switch active palette (`'system'` follows Windows OS theme, or any theme ID from `themes.json`)."""
     global _ACTIVE_PALETTE, BG_PRIMARY, BG_SURFACE, BG_ELEVATED, BORDER_SUBTLE
     global TEXT_PRIMARY, TEXT_MUTED, ACCENT_PRIMARY, ACCENT_SUCCESS, ACCENT_WARNING, ACCENT_DANGER
-    eff = resolve_effective_theme(mode)
-    _ACTIVE_PALETTE = LIGHT_PALETTE if eff == "light" else DARK_PALETTE
+    _ACTIVE_PALETTE = get_theme_palette(mode)
     BG_PRIMARY = _ACTIVE_PALETTE.bg_primary
     BG_SURFACE = _ACTIVE_PALETTE.bg_surface
     BG_ELEVATED = _ACTIVE_PALETTE.bg_elevated
@@ -159,7 +192,7 @@ def set_theme_mode(mode: str) -> ThemePalette:
 
 
 def palette() -> ThemePalette:
-    """Return the active Dark or Light ThemePalette."""
+    """Return the active `ThemePalette`."""
     return _ACTIVE_PALETTE
 
 

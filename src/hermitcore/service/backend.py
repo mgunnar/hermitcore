@@ -52,6 +52,7 @@ from hermitcore.reporting.pdf_report import (
 )
 from hermitcore.rules import get_rule_references, load_catalog
 from hermitcore.rules.explanations import get_rule_explanation
+from hermitcore.themes import list_theme_entries, normalize_theme_mode
 from hermitcore.service.contracts import (
     AffectedFileSummaryDTO,
     AuditDetailView,
@@ -217,6 +218,7 @@ class AuditBackendService:
             misra_profiles=list(VALID_MISRA_PROFILES),
             pdf_modes=["all", "dossier", "individual"],
             pdf_views=["full", "executive", "technical"],
+            themes=[entry.to_dict() for entry in list_theme_entries()],
         )
 
     def get_environment_info(self) -> EnvironmentInfoDTO:
@@ -1019,7 +1021,7 @@ class AuditBackendService:
             migration_mode=str(prefs.migration_mode or "upgrade"),
             enabled_languages=list(prefs.enabled_languages),
             enabled_plugins=list(prefs.enabled_plugins),
-            theme_mode=prefs.theme_mode if prefs.theme_mode in ("system", "dark", "light") else "system",
+            theme_mode=normalize_theme_mode(prefs.theme_mode),
             code_font_size=int(prefs.code_font_size or 12),
             source_max_mb=float(prefs.source_max_mb or 16.0),
             source_context_lines=int(prefs.source_context_lines or 10),
@@ -1071,7 +1073,7 @@ class AuditBackendService:
                 prefs.enabled_languages = list(settings.enabled_languages)
             if settings.enabled_plugins:
                 prefs.enabled_plugins = list(settings.enabled_plugins)
-            prefs.theme_mode = settings.theme_mode if settings.theme_mode in ("system", "dark", "light") else "system"
+            prefs.theme_mode = normalize_theme_mode(settings.theme_mode)
             prefs.code_font_size = max(10, min(18, int(settings.code_font_size or 12)))
             prefs.source_max_mb = max(1.0, min(64.0, float(settings.source_max_mb or 16.0)))
             prefs.source_context_lines = max(3, min(40, int(settings.source_context_lines or 10)))

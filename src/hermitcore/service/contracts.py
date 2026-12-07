@@ -342,7 +342,7 @@ class WorkspacePreferencesDTO:
     migration_mode: str = "upgrade"
     enabled_languages: list[str] = field(default_factory=list)
     enabled_plugins: list[str] = field(default_factory=list)
-    theme_mode: str = "system"  # system | dark | light
+    theme_mode: str = "system"  # system | dark | light | <theme_id from themes.json>
     code_font_size: int = 12
     source_max_mb: float = 16.0
     source_context_lines: int = 10
@@ -440,9 +440,21 @@ class ComparisonDeltaDTO:
         return asdict(self)
 
 
+@dataclass(frozen=True)
+class ThemeDefinitionDTO:
+    """Frontend-agnostic UI theme definition loaded from the JSON theme catalog."""
+
+    id: str
+    name: str
+    description: str
+    base_mode: str  # "dark" | "light"
+    colors: dict[str, Any] = field(default_factory=dict)
+    preview_swatches: list[str] = field(default_factory=list)
+
+
 @dataclass
 class CatalogInfoDTO:
-    """Metadata describing available languages, standards, plugins, and options for dynamic UI rendering."""
+    """Metadata describing available languages, standards, plugins, themes, and options for dynamic UI rendering."""
 
     tool_name: str
     tool_version: str
@@ -457,6 +469,7 @@ class CatalogInfoDTO:
     misra_profiles: list[str] = field(default_factory=list)
     pdf_modes: list[str] = field(default_factory=list)
     pdf_views: list[str] = field(default_factory=list)
+    themes: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass

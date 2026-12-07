@@ -19,8 +19,8 @@ from frontend.flet_app.kb_manager_bridge import (
     rollback_knowledge_source,
 )
 from frontend.flet_app.state import AuditAppState
-from frontend.flet_app.theme import icon, palette
-from hermitcore.service import RuleCatalogEntryDTO
+from frontend.flet_app.theme import get_theme_label, icon, list_theme_options, palette
+from hermitcore.service import RuleCatalogEntryDTO, normalize_theme_mode
 
 _VALID_SEVS = ("Critical", "High", "Medium", "Low", "Informational")
 
@@ -39,22 +39,155 @@ def build_settings_view(
     # =========================================================================
     # TAB 1: GERAL, CAMINHOS PERSISTIDOS & CONFIGURAÇÃO UNIFICADA (JSON)
     # =========================================================================
-    def _on_theme_select(e) -> None:
-        new_mode = str(e.control.value or "system")
-        state.theme_mode = new_mode
+    theme_options = list_theme_options()
+    current_theme_mode = normalize_theme_mode(state.theme_mode)
+
+    def _apply_selected_theme(new_mode: str, *, close_dialog: bool = False) -> None:
+        norm_mode = normalize_theme_mode(new_mode)
+        state.theme_mode = norm_mode
         state.save_app_settings()
-        on_theme_changed(new_mode)
+        theme_dd.value = norm_mode
+        if close_dialog:
+            page.pop_dialog()
+        on_theme_changed(norm_mode)
+
+    def _on_theme_select(e) -> None:
+        _apply_selected_theme(str(e.control.value or "system"))
 
     theme_dd = ft.Dropdown(
         label="Tema do Aplicativo",
-        value=state.theme_mode if state.theme_mode in ("system", "dark", "light") else "system",
+        value=current_theme_mode,
         width=280,
         options=[
-            ft.DropdownOption(key="system", text="Seguir tema do Windows (Padrão)"),
-            ft.DropdownOption(key="dark", text="Modo Escuro"),
-            ft.DropdownOption(key="light", text="Modo Claro"),
+            ft.DropdownOption(key=str(opt["id"]), text=str(opt["name"]))
+            for opt in theme_options
         ],
         on_select=_on_theme_select,
+    )
+
+    def _swatch_row(swatches: list[str], size: int = 16) -> ft.Row:
+        return ft.Row(
+            spacing=4,
+            tight=True,
+            controls=[
+                ft.Container(
+                    width=size,
+                    height=size,
+                    border_radius=4,
+                    bgcolor=str(hex_color),
+                    border=ft.Border.all(1, p.border_subtle),
+                )
+                for hex_color in swatches[:5]
+            ],
+        )
+
+    def _open_theme_picker_dialog(_e) -> None:
+        active_id = normalize_theme_mode(state.theme_mode)
+        mode_labels = {"system": "Automático", "dark": "Escuro", "light": "Claro"}
+        cards: list[ft.Control] = []
+        for opt in theme_options:
+            tid = str(opt["id"])
+            tname = str(opt["name"])
+            tdesc = str(opt.get("description") or "")
+            tmode = str(opt.get("base_mode") or "dark")
+            tswatches = [str(c) for c in (opt.get("preview_swatches") or [])]
+            is_active = tid == active_id
+
+            badge_text = mode_labels.get(tmode, tmode.title())
+            status_ctrl: ft.Control = (
+                ft.Container(
+                    bgcolor=p.accent_primary,
+                    border_radius=999,
+                    padding=ft.Padding.symmetric(horizontal=8, vertical=2),
+                    content=ft.Row(
+                        spacing=4,
+                        tight=True,
+                        controls=[
+                            ft.Icon(icon("CHECK"), size=12, color="#FFFFFF"),
+                            ft.Text("Ativo", size=11, weight=ft.FontWeight.W_600, color="#FFFFFF"),
+                        ],
+                    ),
+                )
+                if is_active
+                else ft.Container(
+                    bgcolor=p.bg_surface,
+                    border=ft.Border.all(1, p.border_subtle),
+                    border_radius=999,
+                    padding=ft.Padding.symmetric(horizontal=8, vertical=2),
+                    content=ft.Text(badge_text, size=11, color=p.text_muted),
+                )
+            )
+
+            cards.append(
+                ft.Container(
+                    bgcolor=p.selected_bg if is_active else p.bg_elevated,
+                    border=ft.Border.all(2 if is_active else 1, p.accent_primary if is_active else p.border_subtle),
+                    border_radius=10,
+                    padding=12,
+                    ink=True,
+                    on_click=lambda _ev, _tid=tid: _apply_selected_theme(_tid, close_dialog=True),
+                    content=ft.Row(
+                        spacing=12,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        controls=[
+                            _swatch_row(tswatches, size=18),
+                            ft.Column(
+                                spacing=2,
+                                expand=True,
+                                controls=[
+                                    ft.Text(tname, size=13, weight=ft.FontWeight.W_600, color=p.text_primary),
+                                    ft.Text(tdesc, size=11, color=p.text_muted),
+                                ],
+                            ),
+                            status_ctrl,
+                        ],
+                    ),
+                )
+            )
+
+        dlg = ft.AlertDialog(
+            modal=True,
+            title=ft.Row(
+                spacing=8,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                controls=[
+                    ft.Icon(icon("PALETTE"), color=p.accent_primary, size=22),
+                    ft.Text("Selecionar Tema de Cores", size=16, weight=ft.FontWeight.BOLD),
+                ],
+            ),
+            content=ft.Container(
+                width=560,
+                content=ft.Column(
+                    tight=True,
+                    spacing=8,
+                    scroll=ft.ScrollMode.AUTO,
+                    controls=[
+                        ft.Text(
+                            "Clique em qualquer tema abaixo para aplicar imediatamente (salvo no preferences.json).",
+                            size=12,
+                            color=p.text_muted,
+                        ),
+                        *cards,
+                    ],
+                ),
+            ),
+            actions=[
+                ft.TextButton(content="Fechar", on_click=lambda _: (page.pop_dialog(), page.update())),
+            ],
+        )
+        page.show_dialog(dlg)
+        page.update()
+
+    active_theme_swatches = next(
+        (list(opt.get("preview_swatches") or []) for opt in theme_options if opt["id"] == current_theme_mode),
+        [p.bg_primary, p.bg_surface, p.accent_primary, p.accent_success, p.accent_danger],
+    )
+    select_theme_btn = ft.FilledButton(
+        content=f"Selecionar Tema ({get_theme_label(current_theme_mode)})",
+        icon=icon("PALETTE"),
+        bgcolor=p.accent_primary,
+        color="#FFFFFF",
+        on_click=_open_theme_picker_dialog,
     )
 
     font_dd = ft.Dropdown(
@@ -223,7 +356,7 @@ def build_settings_view(
             default_root_tf.value = loaded.last_root_path
             default_out_tf.value = loaded.last_output_dir
             default_cfg_tf.value = loaded.last_config_file
-            theme_dd.value = loaded.theme_mode
+            theme_dd.value = normalize_theme_mode(loaded.theme_mode)
             font_dd.value = str(loaded.code_font_size)
             max_mb_dd.value = str(int(round(loaded.source_max_mb)))
             ctx_dd.value = str(loaded.source_context_lines)
@@ -320,8 +453,29 @@ def build_settings_view(
             ),
             surface_card(
                 "Aparência & Visualizador de Código",
-                subtitle="Segue o tema do Windows por padrão; ajuste limites para headers grandes e fonte.",
-                content=ft.Row(wrap=True, spacing=12, run_spacing=12, controls=[theme_dd, max_mb_dd, ctx_dd, font_dd]),
+                subtitle="Escolha o tema de cores (catálogo JSON) ou siga o Windows; ajuste limites para headers grandes e fonte.",
+                content=ft.Column(
+                    spacing=12,
+                    controls=[
+                        ft.Row(
+                            wrap=True,
+                            spacing=12,
+                            run_spacing=10,
+                            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                            controls=[
+                                select_theme_btn,
+                                _swatch_row(active_theme_swatches, size=18),
+                                theme_dd,
+                            ],
+                        ),
+                        ft.Row(
+                            wrap=True,
+                            spacing=12,
+                            run_spacing=12,
+                            controls=[max_mb_dd, ctx_dd, font_dd],
+                        ),
+                    ],
+                ),
             ),
             surface_card(
                 "Padrões de Auditoria e Relatórios",

@@ -17,6 +17,7 @@ from typing import Any
 
 from hermitcore import __version__
 from hermitcore.models.finding import VALID_SEVERITIES
+from hermitcore.themes import normalize_theme_mode
 from hermitcore.util.safe_paths import atomic_write_text
 
 PREFS_ENV_VAR = "HERMITCORE_HOME"
@@ -120,7 +121,7 @@ class UserPreferences:
     pdf_view: str = "full"
     anonymize_paths: bool = False
     hash_binaries: bool = False
-    theme_mode: str = "system"  # system | dark | light
+    theme_mode: str = "system"  # system | dark | light | <theme_id from themes.json>
     code_font_size: int = 12
     source_max_mb: float = 16.0
     source_context_lines: int = 10
@@ -770,8 +771,7 @@ def _coerce_preferences(data: dict[str, Any]) -> UserPreferences:
     if not prefs.last_config_file and prefs.default_config:
         prefs.last_config_file = prefs.default_config
 
-    if prefs.theme_mode not in ("system", "dark", "light"):
-        prefs.theme_mode = "system"
+    prefs.theme_mode = normalize_theme_mode(prefs.theme_mode)
     prefs.code_font_size = max(10, min(18, int(prefs.code_font_size or 12)))
     prefs.source_max_mb = max(1.0, min(64.0, float(prefs.source_max_mb or 16.0)))
     prefs.source_context_lines = max(3, min(40, int(prefs.source_context_lines or 10)))

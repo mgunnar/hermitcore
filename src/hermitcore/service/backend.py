@@ -1254,6 +1254,11 @@ class AuditBackendService:
                 "display_name": "" if (base and clean_name == base.default_title) else clean_name,
                 "justification": justification.strip()[:400],
             }
+        # Keep custom rule's own enabled flag in sync so orchestrator respects re-enabling/disabling cleanly
+        if base is not None and base.is_custom:
+            for cr in prefs.custom_rules or []:
+                if isinstance(cr, dict) and str(cr.get("rule_id", "")).strip().upper() == rid.upper():
+                    cr["enabled"] = bool(enabled)
         save_preferences(prefs)
         return (True, f"Regra '{rid}' atualizada com segurança.", self.list_rule_definitions())
 
@@ -1318,6 +1323,17 @@ class AuditBackendService:
         }
         prefs.custom_rules = [c for c in (prefs.custom_rules or []) if str(c.get("rule_id", "")).upper() != rid]
         prefs.custom_rules.append(cleaned)
+        # Clear stale display_name/severity_override on this custom rule so edited fields take immediate effect
+        just_txt = str(rule_data.get("justification") or "").strip()[:400]
+        if just_txt:
+            prefs.rule_overrides[rid] = {
+                "enabled": bool(cleaned["enabled"]),
+                "severity_override": "",
+                "display_name": "",
+                "justification": just_txt,
+            }
+        else:
+            prefs.rule_overrides.pop(rid, None)
         save_preferences(prefs)
         return (True, f"Regra customizada '{rid}' salva e validada com sucesso.", self.list_rule_definitions())
 

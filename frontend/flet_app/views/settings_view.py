@@ -371,180 +371,244 @@ def build_settings_view(
     rules_cache: dict[str, list[RuleCatalogEntryDTO]] = {"items": state.list_rules()}
 
     def _open_edit_rule_dialog(rule: RuleCatalogEntryDTO) -> None:
-        name_tf = ft.TextField(
-            label="Nome de Identificação da Regra",
-            value=rule.display_name,
-            helper_text=f"Nome original: {rule.default_title}",
-            width=520,
-        )
-        sev_dd = ft.Dropdown(
-            label="Severidade Efetiva",
-            value=rule.effective_severity,
-            width=220,
-            options=[ft.DropdownOption(key=s, text=s) for s in _VALID_SEVS],
-        )
-        en_sw = ft.Switch(label="Regra ativa nas auditorias", value=rule.enabled)
-        just_tf = ft.TextField(
-            label="Justificativa da Customização (auditoria / rastreabilidade)",
-            value=rule.justification,
-            multiline=True,
-            min_lines=2,
-            max_lines=3,
-            width=520,
-        )
-        dlg_err = ft.Text("", size=12, color=p.accent_danger)
-
-        def _confirm_edit(_e) -> None:
-            ok, msg, updated = state.save_rule_override(
-                rule.rule_id,
-                enabled=bool(en_sw.value),
-                severity_override=str(sev_dd.value or rule.default_severity),
-                display_name=str(name_tf.value or ""),
-                justification=str(just_tf.value or ""),
+        try:
+            name_tf = ft.TextField(
+                label="Nome de Identificação da Regra",
+                value=rule.display_name,
+                helper=f"Nome original: {rule.default_title}",
+                width=520,
             )
-            if not ok:
-                dlg_err.value = msg
+            sev_dd = ft.Dropdown(
+                label="Severidade Efetiva",
+                value=rule.effective_severity,
+                width=220,
+                options=[ft.DropdownOption(key=s, text=s) for s in _VALID_SEVS],
+            )
+            en_sw = ft.Switch(label="Regra ativa nas auditorias", value=rule.enabled)
+            just_tf = ft.TextField(
+                label="Justificativa da Customização (auditoria / rastreabilidade)",
+                value=rule.justification,
+                multiline=True,
+                min_lines=2,
+                max_lines=3,
+                width=520,
+            )
+            pat_tf: ft.TextField | None = None
+            ext_tf: ft.TextField | None = None
+            why_tf: ft.TextField | None = None
+            rec_tf: ft.TextField | None = None
+            custom_edit_controls: list[ft.Control] = []
+            if rule.is_custom:
+                pat_tf = ft.TextField(
+                    label="Padrão Regex (validado antes de salvar)",
+                    value=rule.pattern or "",
+                    width=520,
+                )
+                ext_tf = ft.TextField(
+                    label="Extensões Alvo",
+                    value=", ".join(rule.applicable_extensions or [".c", ".cpp", ".h", ".hpp"]),
+                    width=520,
+                )
+                why_tf = ft.TextField(
+                    label="Por que isso é um problema? (exibido no botão '+ Por quê?')",
+                    value=rule.why_problem or "",
+                    multiline=True,
+                    min_lines=2,
+                    max_lines=3,
+                    width=520,
+                )
+                rec_tf = ft.TextField(
+                    label="Recomendação de Correção",
+                    value=rule.recommendation or "",
+                    width=520,
+                )
+                custom_edit_controls = [pat_tf, ext_tf, why_tf, rec_tf]
+
+            dlg_err = ft.Text("", size=12, color=p.accent_danger)
+
+            def _confirm_edit(_e) -> None:
+                try:
+                    if rule.is_custom and pat_tf is not None and ext_tf is not None and why_tf is not None and rec_tf is not None:
+                        ok, msg, updated = state.save_custom_rule(
+                            {
+                                "rule_id": rule.rule_id,
+                                "title": str(name_tf.value or ""),
+                                "pattern": str(pat_tf.value or ""),
+                                "severity": str(sev_dd.value or rule.default_severity),
+                                "category": rule.category or "cpp_compatibility",
+                                "applicable_extensions": str(ext_tf.value or ".c,.cpp,.h,.hpp"),
+                                "why_problem": str(why_tf.value or ""),
+                                "recommendation": str(rec_tf.value or ""),
+                                "justification": str(just_tf.value or ""),
+                                "enabled": bool(en_sw.value),
+                            }
+                        )
+                    else:
+                        ok, msg, updated = state.save_rule_override(
+                            rule.rule_id,
+                            enabled=bool(en_sw.value),
+                            severity_override=str(sev_dd.value or rule.default_severity),
+                            display_name=str(name_tf.value or ""),
+                            justification=str(just_tf.value or ""),
+                        )
+                    if not ok:
+                        dlg_err.value = msg
+                        page.update()
+                        return
+                    rules_cache["items"] = updated
+                    page.pop_dialog()
+                    rule_feedback.controls = [info_banner(msg, "success")]
+                    _render_rules_list()
+                    page.update()
+                except Exception as exc:
+                    dlg_err.value = f"Erro ao salvar regra: {exc}"
+                    page.update()
+
+            def _restore_one(_e) -> None:
+                rules_cache["items"] = state.reset_rule_override(rule.rule_id)
+                page.pop_dialog()
+                rule_feedback.controls = [info_banner(f"Regra '{rule.rule_id}' restaurada para o padrão original.", "info")]
+                _render_rules_list()
                 page.update()
-                return
-            rules_cache["items"] = updated
-            page.pop_dialog()
-            rule_feedback.controls = [info_banner(msg, "success")]
-            _render_rules_list()
-            page.update()
 
-        def _restore_one(_e) -> None:
-            rules_cache["items"] = state.reset_rule_override(rule.rule_id)
-            page.pop_dialog()
-            rule_feedback.controls = [info_banner(f"Regra '{rule.rule_id}' restaurada para o padrão original.", "info")]
-            _render_rules_list()
-            page.update()
-
-        def _delete_custom(_e) -> None:
-            rules_cache["items"] = state.delete_custom_rule(rule.rule_id)
-            page.pop_dialog()
-            rule_feedback.controls = [info_banner(f"Regra customizada '{rule.rule_id}' removida.", "warning")]
-            _render_rules_list()
-            page.update()
-
-        actions: list[ft.Control] = [
-            ft.TextButton(content="Cancelar", on_click=lambda _: (page.pop_dialog(), page.update())),
-        ]
-        if rule.is_custom:
-            actions.append(
-                ft.OutlinedButton(content="Excluir Regra", icon=icon("DELETE"), on_click=_delete_custom)
-            )
-        elif rule.is_modified:
-            actions.append(
-                ft.OutlinedButton(content="Restaurar Padrão", icon=icon("REFRESH"), on_click=_restore_one)
-            )
-        actions.append(
-            ft.FilledButton(
-                content="Salvar com Segurança",
-                icon=icon("SAVE"),
-                bgcolor=p.accent_primary,
-                color="#FFFFFF",
-                on_click=_confirm_edit,
-            )
-        )
-
-        dlg = ft.AlertDialog(
-            modal=True,
-            title=ft.Text(f"Editar Regra: {rule.rule_id}", size=16, weight=ft.FontWeight.BOLD),
-            content=ft.Container(
-                width=560,
-                content=ft.Column(
-                    tight=True,
-                    spacing=10,
-                    scroll=ft.ScrollMode.AUTO,
-                    controls=[
-                        ft.Text(
-                            f"Origem: {rule.origin}  •  Categoria: {rule.category}"
-                            + (f"  •  Ref.: {rule.standard_ref}" if rule.standard_ref else ""),
-                            size=11,
-                            color=p.accent_primary,
-                        ),
-                        ft.Text(rule.why_problem, size=12, color=p.text_muted),
-                        name_tf,
-                        ft.Row(spacing=16, controls=[sev_dd, en_sw]),
-                        just_tf,
-                        dlg_err,
-                    ],
-                ),
-            ),
-            actions=actions,
-        )
-        page.show_dialog(dlg)
-        page.update()
-
-    def _open_new_custom_rule_dialog(_e) -> None:
-        id_tf = ft.TextField(label="ID Único da Regra (prefixo CUSTOM- automático)", hint_text="Ex.: CUSTOM-BAN-LEGACY-LOG", width=520)
-        title_tf = ft.TextField(label="Nome Claro da Regra", hint_text="Ex.: Proibir uso de LegacyLog() fora do módulo core", width=520)
-        pat_tf = ft.TextField(label="Padrão Regex (validado antes de salvar)", hint_text=r"Ex.: \bLegacyLog\s*\(", width=520)
-        sev_dd = ft.Dropdown(
-            label="Severidade",
-            value="Medium",
-            width=200,
-            options=[ft.DropdownOption(key=s, text=s) for s in _VALID_SEVS],
-        )
-        ext_tf = ft.TextField(label="Extensões Alvo", value=".c, .cc, .cpp, .cxx, .h, .hpp", width=300)
-        why_tf = ft.TextField(
-            label="Por que isso é um problema? (exibido no botão '+ Por quê?')",
-            multiline=True,
-            min_lines=2,
-            max_lines=3,
-            width=520,
-        )
-        rec_tf = ft.TextField(label="Recomendação de Correção", width=520)
-        err_lbl = ft.Text("", size=12, color=p.accent_danger)
-
-        def _create_rule(_ev) -> None:
-            ok, msg, updated = state.save_custom_rule(
-                {
-                    "rule_id": id_tf.value or "",
-                    "title": title_tf.value or "",
-                    "pattern": pat_tf.value or "",
-                    "severity": sev_dd.value or "Medium",
-                    "applicable_extensions": ext_tf.value or ".c,.cpp,.h,.hpp",
-                    "why_problem": why_tf.value or "",
-                    "recommendation": rec_tf.value or "",
-                    "enabled": True,
-                }
-            )
-            if not ok:
-                err_lbl.value = msg
+            def _delete_custom(_e) -> None:
+                rules_cache["items"] = state.delete_custom_rule(rule.rule_id)
+                page.pop_dialog()
+                rule_feedback.controls = [info_banner(f"Regra customizada '{rule.rule_id}' removida.", "warning")]
+                _render_rules_list()
                 page.update()
-                return
-            rules_cache["items"] = updated
-            page.pop_dialog()
-            rule_feedback.controls = [info_banner(msg, "success")]
-            _render_rules_list()
-            page.update()
 
-        dlg = ft.AlertDialog(
-            modal=True,
-            title=ft.Text("Nova Regra Customizada (Validada e Segura)", size=16, weight=ft.FontWeight.BOLD),
-            content=ft.Container(
-                width=560,
-                content=ft.Column(
-                    tight=True,
-                    spacing=8,
-                    scroll=ft.ScrollMode.AUTO,
-                    controls=[id_tf, title_tf, pat_tf, ft.Row(spacing=12, controls=[sev_dd, ext_tf]), why_tf, rec_tf, err_lbl],
-                ),
-            ),
-            actions=[
+            actions: list[ft.Control] = [
                 ft.TextButton(content="Cancelar", on_click=lambda _: (page.pop_dialog(), page.update())),
+            ]
+            if rule.is_custom:
+                actions.append(
+                    ft.OutlinedButton(content="Excluir Regra", icon=icon("DELETE"), on_click=_delete_custom)
+                )
+            elif rule.is_modified:
+                actions.append(
+                    ft.OutlinedButton(content="Restaurar Padrão", icon=icon("REFRESH"), on_click=_restore_one)
+                )
+            actions.append(
                 ft.FilledButton(
-                    content="Validar e Salvar Regra",
-                    icon=icon("ADD"),
+                    content="Salvar com Segurança",
+                    icon=icon("SAVE"),
                     bgcolor=p.accent_primary,
                     color="#FFFFFF",
-                    on_click=_create_rule,
+                    on_click=_confirm_edit,
+                )
+            )
+
+            dlg = ft.AlertDialog(
+                modal=True,
+                title=ft.Text(f"Editar Regra: {rule.rule_id}", size=16, weight=ft.FontWeight.BOLD),
+                content=ft.Container(
+                    width=560,
+                    content=ft.Column(
+                        tight=True,
+                        spacing=10,
+                        scroll=ft.ScrollMode.AUTO,
+                        controls=[
+                            ft.Text(
+                                f"Origem: {rule.origin}  •  Categoria: {rule.category}"
+                                + (f"  •  Ref.: {rule.standard_ref}" if rule.standard_ref else ""),
+                                size=11,
+                                color=p.accent_primary,
+                            ),
+                            *([ft.Text(rule.why_problem, size=12, color=p.text_muted)] if not rule.is_custom else []),
+                            name_tf,
+                            ft.Row(spacing=16, controls=[sev_dd, en_sw]),
+                            *custom_edit_controls,
+                            just_tf,
+                            dlg_err,
+                        ],
+                    ),
                 ),
-            ],
-        )
-        page.show_dialog(dlg)
-        page.update()
+                actions=actions,
+            )
+            page.show_dialog(dlg)
+            page.update()
+        except Exception as exc:
+            rule_feedback.controls = [info_banner(f"Não foi possível abrir o editor da regra '{rule.rule_id}': {exc}", "error")]
+            page.update()
+
+    def _open_new_custom_rule_dialog(_e) -> None:
+        try:
+            id_tf = ft.TextField(label="ID Único da Regra (prefixo CUSTOM- automático)", hint_text="Ex.: CUSTOM-BAN-LEGACY-LOG", width=520)
+            title_tf = ft.TextField(label="Nome Claro da Regra", hint_text="Ex.: Proibir uso de LegacyLog() fora do módulo core", width=520)
+            pat_tf = ft.TextField(label="Padrão Regex (validado antes de salvar)", hint_text=r"Ex.: \bLegacyLog\s*\(", width=520)
+            sev_dd = ft.Dropdown(
+                label="Severidade",
+                value="Medium",
+                width=200,
+                options=[ft.DropdownOption(key=s, text=s) for s in _VALID_SEVS],
+            )
+            ext_tf = ft.TextField(label="Extensões Alvo", value=".c, .cc, .cpp, .cxx, .h, .hpp", width=300)
+            why_tf = ft.TextField(
+                label="Por que isso é um problema? (exibido no botão '+ Por quê?')",
+                multiline=True,
+                min_lines=2,
+                max_lines=3,
+                width=520,
+            )
+            rec_tf = ft.TextField(label="Recomendação de Correção", width=520)
+            err_lbl = ft.Text("", size=12, color=p.accent_danger)
+
+            def _create_rule(_ev) -> None:
+                try:
+                    ok, msg, updated = state.save_custom_rule(
+                        {
+                            "rule_id": id_tf.value or "",
+                            "title": title_tf.value or "",
+                            "pattern": pat_tf.value or "",
+                            "severity": sev_dd.value or "Medium",
+                            "applicable_extensions": ext_tf.value or ".c,.cpp,.h,.hpp",
+                            "why_problem": why_tf.value or "",
+                            "recommendation": rec_tf.value or "",
+                            "enabled": True,
+                        }
+                    )
+                    if not ok:
+                        err_lbl.value = msg
+                        page.update()
+                        return
+                    rules_cache["items"] = updated
+                    page.pop_dialog()
+                    rule_feedback.controls = [info_banner(msg, "success")]
+                    _render_rules_list()
+                    page.update()
+                except Exception as exc:
+                    err_lbl.value = f"Erro ao criar regra: {exc}"
+                    page.update()
+
+            dlg = ft.AlertDialog(
+                modal=True,
+                title=ft.Text("Nova Regra Customizada (Validada e Segura)", size=16, weight=ft.FontWeight.BOLD),
+                content=ft.Container(
+                    width=560,
+                    content=ft.Column(
+                        tight=True,
+                        spacing=8,
+                        scroll=ft.ScrollMode.AUTO,
+                        controls=[id_tf, title_tf, pat_tf, ft.Row(spacing=12, controls=[sev_dd, ext_tf]), why_tf, rec_tf, err_lbl],
+                    ),
+                ),
+                actions=[
+                    ft.TextButton(content="Cancelar", on_click=lambda _: (page.pop_dialog(), page.update())),
+                    ft.FilledButton(
+                        content="Validar e Salvar Regra",
+                        icon=icon("ADD"),
+                        bgcolor=p.accent_primary,
+                        color="#FFFFFF",
+                        on_click=_create_rule,
+                    ),
+                ],
+            )
+            page.show_dialog(dlg)
+            page.update()
+        except Exception as exc:
+            rule_feedback.controls = [info_banner(f"Não foi possível abrir o diálogo de nova regra: {exc}", "error")]
+            page.update()
 
     def _render_rules_list() -> None:
         q = (rule_search_tf.value or "").strip().lower()

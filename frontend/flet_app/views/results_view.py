@@ -1499,6 +1499,23 @@ def build_results_view(
 
     # --- Tab 4: Interactive Findings Explorer (Full-Height!) ---
     findings_list = ft.Column(spacing=8, scroll=ft.ScrollMode.ALWAYS, expand=True)
+    tab_scroll_containers["findings"] = findings_list
+    selected_finding_state: dict[str, str] = {"identity": "", "scroll_key": ""}
+    finding_row_containers: dict[str, ft.Container] = {}
+
+    def _finding_identity(f: FindingItemDTO) -> str:
+        fid = str(getattr(f, "finding_id", "") or "").strip()
+        if fid:
+            return fid
+        return f"{f.rule_id}|{f.origin_component}|{','.join(f.affected_projects or [])}|{f.title}"
+
+    def _apply_finding_selection_styles() -> None:
+        sel_id = selected_finding_state.get("identity") or ""
+        for fid, card in finding_row_containers.items():
+            is_sel = bool(sel_id) and (fid == sel_id)
+            card.bgcolor = p.selected_bg if is_sel else p.bg_surface
+            card.border = ft.Border.all(2, p.accent_primary) if is_sel else ft.Border.all(1, p.border_subtle)
+
     finding_detail_box = ft.Container(
         bgcolor=p.bg_elevated,
         border=ft.Border.all(1, p.border_subtle),
@@ -1512,7 +1529,13 @@ def build_results_view(
         ),
     )
 
-    def _show_finding_detail(f: FindingItemDTO) -> None:
+    def _show_finding_detail(f: FindingItemDTO, scroll_key: str = "") -> None:
+        fid = _finding_identity(f)
+        selected_finding_state["identity"] = fid
+        if scroll_key:
+            selected_finding_state["scroll_key"] = scroll_key
+        _apply_finding_selection_styles()
+        target_skey = selected_finding_state.get("scroll_key") or scroll_key
         ev_controls: list[ft.Control] = []
         for ev in f.evidence[:20]:
             loc = f"{ev.path}:{ev.line_start}" if ev.line_start else ev.path
@@ -1532,12 +1555,13 @@ def build_results_view(
                                     ft.OutlinedButton(
                                         content="Ver no Código",
                                         icon=icon("CODE"),
-                                        on_click=lambda _e, _p=ev.path, _ln=ev.line_start, _rid=f.rule_id: _jump_to_code(
+                                        on_click=lambda _e, _p=ev.path, _ln=ev.line_start, _rid=f.rule_id, _sk=target_skey: _jump_to_code(
                                             _p,
                                             _ln,
                                             origin_tab_id="findings",
                                             origin_label="Findings",
                                             origin_context=_rid,
+                                            origin_scroll_key=_sk,
                                         ),
                                     ),
                                 ],
@@ -1604,39 +1628,47 @@ def build_results_view(
             )
         )
         findings_count_lbl.value = f"Exibindo {min(len(filtered), 200)} de {len(filtered)} finding(s) (ordenado por severidade)"
+        finding_row_containers.clear()
+        sel_id = selected_finding_state.get("identity") or ""
         items: list[ft.Control] = []
-        for f in filtered[:200]:
+        for idx, f in enumerate(filtered[:200]):
+            fid = _finding_identity(f)
+            row_skey = f"finding-row-{idx}"
+            is_sel = bool(sel_id) and (fid == sel_id)
+            if is_sel:
+                selected_finding_state["scroll_key"] = row_skey
             hrs_lbl = _fmt_hours_short(f.estimated_hours_min, f.estimated_hours_max, f.hours_friendly)
-            items.append(
-                ft.Container(
-                    bgcolor=p.bg_surface,
-                    border=ft.Border.all(1, p.border_subtle),
-                    border_radius=8,
-                    padding=10,
-                    ink=True,
-                    on_click=lambda _ev, _f=f: _show_finding_detail(_f),
-                    content=ft.Row(
-                        spacing=10,
-                        controls=[
-                            severity_badge(f.severity),
-                            _domain_badge(f.rule_id, f.origin_component),
-                            ft.Column(
-                                spacing=2,
-                                expand=True,
-                                controls=[
-                                    ft.Text(f"{f.rule_id} — {f.title}", size=12, weight=ft.FontWeight.W_600, color=p.text_primary),
-                                    ft.Text(
-                                        f"{f.origin_component}  •  Projetos: {', '.join(f.affected_projects) or 'global'}  •  "
-                                        f"{len(f.evidence)} evidência(s)  •  {hrs_lbl}",
-                                        size=11,
-                                        color=p.text_muted,
-                                    ),
-                                ],
-                            ),
-                        ],
-                    ),
-                )
+            card = ft.Container(
+                key=ft.ScrollKey(row_skey) if hasattr(ft, "ScrollKey") else row_skey,
+                bgcolor=p.selected_bg if is_sel else p.bg_surface,
+                border=ft.Border.all(2, p.accent_primary) if is_sel else ft.Border.all(1, p.border_subtle),
+                border_radius=8,
+                padding=10,
+                ink=True,
+                on_click=lambda _ev, _f=f, _sk=row_skey: _show_finding_detail(_f, _sk),
+                content=ft.Row(
+                    spacing=10,
+                    controls=[
+                        severity_badge(f.severity),
+                        _domain_badge(f.rule_id, f.origin_component),
+                        ft.Column(
+                            spacing=2,
+                            expand=True,
+                            controls=[
+                                ft.Text(f"{f.rule_id} — {f.title}", size=12, weight=ft.FontWeight.W_600, color=p.text_primary),
+                                ft.Text(
+                                    f"{f.origin_component}  •  Projetos: {', '.join(f.affected_projects) or 'global'}  •  "
+                                    f"{len(f.evidence)} evidência(s)  •  {hrs_lbl}",
+                                    size=11,
+                                    color=p.text_muted,
+                                ),
+                            ],
+                        ),
+                    ],
+                ),
             )
+            finding_row_containers[fid] = card
+            items.append(card)
         findings_list.controls = items or [info_banner("Nenhum finding corresponde aos filtros selecionados.", "info")]
         page.update()
 
@@ -1757,46 +1789,44 @@ def build_results_view(
         ],
     )
 
-    # --- Tab 6: HTML & PDF Direct Hyperlinks ---
+    # --- Unified Tab 5: Markdown (.md) + Compact Collapsible HTML & PDF Drawer ---
     html_file_path = audit.html_report_path or str(Path(audit.audit_dir) / "html" / "audit_report.html")
     html_exists = Path(html_file_path).is_file()
-    html_section = surface_card(
-        "Relatório HTML Interativo (SonarQube Offline)",
-        subtitle="Gerado automaticamente junto com toda auditoria.",
-        content=ft.Column(
-            spacing=8,
-            controls=[
-                ft.Row(
-                    wrap=True,
-                    spacing=10,
-                    controls=[
-                        ft.FilledButton(
-                            content="Abrir Relatório HTML no Navegador",
-                            icon=icon("OPEN_IN_BROWSER"),
-                            bgcolor=p.accent_primary,
-                            color="#FFFFFF",
-                            disabled=not html_exists,
-                            on_click=lambda _e, _hp=html_file_path: _open_file_action(_hp),
-                        ),
-                        ft.TextButton(
-                            content=Path(html_file_path).name if html_exists else "HTML não encontrado nesta pasta antiga",
-                            url=path_to_file_uri(html_file_path) if html_exists else None,
-                            on_click=lambda _e, _hp=html_file_path: _open_file_action(_hp) if html_exists else None,
-                        ),
-                    ],
-                ),
-                ft.Text(html_file_path, size=11, color=p.text_muted, selectable=True),
-            ],
-        ),
+
+    pdf_status = ft.Column(spacing=4, visible=False, tight=True)
+    pdf_links_col = ft.Column(spacing=4, scroll=ft.ScrollMode.AUTO, expand=True)
+    pdf_drawer_state: dict[str, bool] = {"open": False}
+    pdf_toggle_btn = ft.OutlinedButton(
+        content=f"PDFs gerados ({len(audit.pdf_files or [])})",
+        icon=icon("EXPAND_MORE"),
+    )
+    pdf_drawer = ft.Container(
+        visible=False,
+        height=170,
+        bgcolor=p.bg_elevated,
+        border=ft.Border.all(1, p.border_subtle),
+        border_radius=8,
+        padding=8,
+        content=pdf_links_col,
     )
 
-    pdf_status = ft.Column(spacing=6)
-    pdf_links_col = ft.Column(spacing=6)
+    def _sync_pdf_toggle_label(pdf_count: int) -> None:
+        pdf_toggle_btn.content = f"PDFs gerados ({pdf_count})"
+        pdf_toggle_btn.icon = icon("EXPAND_LESS") if pdf_drawer_state["open"] else icon("EXPAND_MORE")
+
+    def _toggle_pdf_drawer(_e=None) -> None:
+        pdf_drawer_state["open"] = not pdf_drawer_state["open"]
+        pdf_drawer.visible = pdf_drawer_state["open"]
+        _sync_pdf_toggle_label(len(audit.pdf_files or []))
+        page.update()
+
+    pdf_toggle_btn.on_click = _toggle_pdf_drawer
 
     def _populate_pdf_links(pdf_paths: list[str]) -> None:
+        _sync_pdf_toggle_label(len(pdf_paths or []))
         if not pdf_paths:
             pdf_links_col.controls = [
-                ft.Text("Nenhum PDF gerado nesta execução (habilite PDF em Config. ou clique abaixo).", size=12, color=p.text_muted)
+                ft.Text("Nenhum PDF gerado nesta execução (habilite PDF em Config. ou clique em Exportar / Atualizar PDFs).", size=12, color=p.text_muted)
             ]
             return
         rows: list[ft.Control] = []
@@ -1805,7 +1835,7 @@ def build_results_view(
                 ft.Row(
                     spacing=8,
                     controls=[
-                        ft.Icon(icon("PICTURE_AS_PDF"), color=p.accent_danger, size=18),
+                        ft.Icon(icon("PICTURE_AS_PDF"), color=p.accent_danger, size=16),
                         ft.TextButton(
                             content=Path(pp).name,
                             url=path_to_file_uri(pp),
@@ -1820,6 +1850,7 @@ def build_results_view(
     _populate_pdf_links(audit.pdf_files)
 
     def _export_pdf_now(_e) -> None:
+        pdf_status.visible = True
         pdf_status.controls = [info_banner("Exportando relatórios PDF...", "info")]
         page.update()
 
@@ -1828,8 +1859,13 @@ def build_results_view(
                 pdfs = state.backend.export_pdf(audit.audit_dir, mode=state.pdf_mode, view=state.pdf_view)
                 audit.pdf_files = pdfs
                 _populate_pdf_links(pdfs)
+                pdf_drawer_state["open"] = True
+                pdf_drawer.visible = True
+                _sync_pdf_toggle_label(len(pdfs))
+                pdf_status.visible = True
                 pdf_status.controls = [info_banner(f"{len(pdfs)} PDF(s) prontos para abrir abaixo.", "success")]
             except Exception as exc:
+                pdf_status.visible = True
                 pdf_status.controls = [info_banner(f"Erro ao exportar PDF: {exc}", "error")]
             page.update()
 
@@ -1838,26 +1874,15 @@ def build_results_view(
         else:
             threading.Thread(target=_worker, daemon=True).start()
 
-    pdf_section = surface_card(
-        "Relatórios PDF (Hiperlinks Diretos)",
-        subtitle="Clique em qualquer arquivo para abrir no leitor de PDF padrão.",
-        trailing=ft.OutlinedButton(
-            content="Exportar / Atualizar PDFs",
-            icon=icon("PICTURE_AS_PDF"),
-            disabled=not state.environment.pdf_available,
-            on_click=_export_pdf_now,
-        ),
-        content=ft.Column(spacing=8, controls=[pdf_status, pdf_links_col]),
-    )
-
-    # Unified Reports Tab: compact HTML & PDF export strip on top + full Markdown (.md) reader below
+    # Unified Reports Tab: single-line HTML & PDF strip (PDFs collapsed by default) + full-height Markdown (.md) reader below
     tab_reports_exports_bar = ft.Container(
         bgcolor=p.bg_surface,
         border=ft.Border.all(1, p.border_subtle),
         border_radius=10,
-        padding=10,
+        padding=ft.Padding.symmetric(horizontal=10, vertical=8),
         content=ft.Column(
-            spacing=8,
+            spacing=6,
+            tight=True,
             controls=[
                 ft.Row(
                     wrap=True,
@@ -1880,6 +1905,7 @@ def build_results_view(
                             disabled=not state.environment.pdf_available,
                             on_click=_export_pdf_now,
                         ),
+                        pdf_toggle_btn,
                         ft.TextButton(
                             content=Path(html_file_path).name if html_exists else "HTML não encontrado",
                             url=path_to_file_uri(html_file_path) if html_exists else None,
@@ -1888,14 +1914,14 @@ def build_results_view(
                     ],
                 ),
                 pdf_status,
-                pdf_links_col,
+                pdf_drawer,
             ],
         ),
     )
 
     tab_reports = ft.Column(
         expand=True,
-        spacing=10,
+        spacing=8,
         controls=[
             tab_reports_exports_bar,
             ft.Container(expand=True, content=tab_md),
@@ -3566,6 +3592,10 @@ def build_results_view(
     tabs_ref["tab_index_by_id"] = tab_index_by_id
     tabs_ref["nav_back_stack"] = nav_back_stack
     tabs_ref["pop_nav_back"] = _pop_nav_back
+    tabs_ref["tab_scroll_containers"] = tab_scroll_containers
+    tabs_ref["selected_finding_state"] = selected_finding_state
+    tabs_ref["pdf_drawer"] = pdf_drawer
+    tabs_ref["pdf_toggle_btn"] = pdf_toggle_btn
 
     mig_desc = ""
     if audit.migration_profile:

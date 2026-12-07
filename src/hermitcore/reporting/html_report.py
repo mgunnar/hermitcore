@@ -1413,12 +1413,63 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     if (ov) ov.innerHTML = `<div class="card" style="border-color:#ef4444;color:#fca5a5;"><strong>Erro ao renderizar resumo:</strong> ${esc(err && err.message ? err.message : String(err))}</div>`;
   }
 
-  // Tab switching
+  // Tab switching & Universal Back-Navigation stack
+  let activeTabId = "overview";
+  const TAB_LABELS = {
+    overview: "In\u00edcio & Evolu\u00e7\u00e3o",
+    issues: "Issues",
+    files: "Arquivos & C\u00f3digo",
+    tasks: "Tarefas & Horas",
+    quality: "Qualidade & Complexidade",
+    security: "Seguran\u00e7a CWE",
+    qt: "Qt Framework",
+    components: "Componentes & Matrizes",
+    patches: "Patches .diff",
+    md: "Relat\u00f3rios .md"
+  };
+  window._navBackStack = [];
+
   function switchTab(tabId) {
+    activeTabId = tabId;
     document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tabId));
     document.querySelectorAll(".panel").forEach(p => p.classList.toggle("active", p.id === "panel-" + tabId));
   }
   document.querySelectorAll(".tab-btn").forEach(b => b.addEventListener("click", () => switchTab(b.dataset.tab)));
+
+  window.navBackFromExplorer = function() {
+    if (!window._navBackStack.length) return;
+    const entry = window._navBackStack.pop();
+    if (entry && entry.tabId) {
+      switchTab(entry.tabId);
+      setTimeout(() => {
+        try { window.scrollTo({ top: Number(entry.scrollY || 0), behavior: "smooth" }); } catch (_e) {}
+      }, 25);
+    }
+  };
+
+  function _navBackBarHtml() {
+    if (!window._navBackStack.length) return "";
+    const top = window._navBackStack[window._navBackStack.length - 1];
+    const ctxTxt = top.contextLabel ? ` (${top.contextLabel})` : "";
+    const depthTxt = window._navBackStack.length > 1 ? ` &middot; hist\u00f3rico: ${window._navBackStack.length}` : "";
+    return `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 12px;margin-bottom:10px;border-radius:8px;background:#1e3a5f44;border:1px solid #3b82f688;">
+        <button class="btn-link primary" id="btn-nav-back" style="margin:0;font-weight:700;">&larr; Voltar para ${esc(top.label)}${esc(ctxTxt)}</button>
+        <span style="font-size:11px;color:var(--muted);">Navega&ccedil;&atilde;o de refer&ecirc;ncia original${depthTxt}</span>
+      </div>`;
+  }
+
+  function _findFileRecord(filePath) {
+    if (!filePath) return null;
+    const direct = DATA.files.find(f => f.path === filePath || f.rel_path === filePath);
+    if (direct) return direct;
+    const norm = String(filePath).replace(/\\\\/g, "/").replace(/^\\.\\//, "").toLowerCase();
+    return DATA.files.find(f => {
+      const fp = String(f.path || "").replace(/\\\\/g, "/").toLowerCase();
+      const rp = String(f.rel_path || "").replace(/\\\\/g, "/").toLowerCase();
+      return fp === norm || rp === norm || rp.endsWith("/" + norm) || norm.endsWith("/" + rp);
+    }) || null;
+  }
 
   // Populate filter dropdowns
   const compSel = document.getElementById("f-comp");
@@ -1430,11 +1481,40 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     const o = document.createElement("option"); o.value = p; o.textContent = p; projSel.appendChild(o);
   });
 
-  // Jump to SonarQube file viewer at exact line
-  window.openFileInExplorer = function(filePath, targetLine) {
+  // Jump to SonarQube file viewer at exact line (with automatic Back-Navigation push)
+  window.openFileInExplorer = function(filePath, targetLine, originMeta) {
+    const origTab = (originMeta && originMeta.tabId) ? originMeta.tabId : activeTabId;
+    if (origTab && origTab !== "files") {
+      window._navBackStack.push({
+        tabId: origTab,
+        label: (originMeta && originMeta.label) || TAB_LABELS[origTab] || origTab,
+        contextLabel: (originMeta && originMeta.contextLabel) || "",
+        scrollY: window.scrollY || document.documentElement.scrollTop || 0
+      });
+      if (window._navBackStack.length > 30) window._navBackStack.shift();
+    }
     switchTab("files");
-    const idx = DATA.files.findIndex(f => f.path === filePath);
-    if (idx >= 0) renderFileCode(DATA.files[idx], targetLine);
+    const rec = _findFileRecord(filePath);
+    if (rec) {
+      renderFileCode(rec, targetLine);
+    } else {
+      const viewer = document.getElementById("file-viewer");
+      if (viewer) {
+        const cleanNorm = String(filePath || "").replace(/\\\\/g, "/");
+        const vscodeHref = cleanNorm ? `vscode://file/${cleanNorm.replace(/^\\/+/, "")}${targetLine ? ":" + Number(targetLine) : ""}` : "";
+        viewer.innerHTML = `
+          ${_navBackBarHtml()}
+          <div class="card">
+            <h3 style="margin:0 0 6px 0;word-break:break-all;">${esc(filePath || "Arquivo")}</h3>
+            <p style="margin:0 0 10px 0;color:var(--muted);font-size:12.5px;">
+              Este arquivo n\u00e3o possui c\u00f3digo inline embarcado (ex.: artefato .ui/.qrc ou arquivo sem apontamento direto), mas pode ser aberto no editor local na linha ${Number(targetLine || 1)}.
+            </p>
+            ${vscodeHref ? `<a class="btn-link primary" href="${esc(vscodeHref)}">Abrir no VS Code (L${Number(targetLine || 1)})</a>` : ""}
+          </div>`;
+        const backBtn = document.getElementById("btn-nav-back");
+        if (backBtn) backBtn.addEventListener("click", () => window.navBackFromExplorer());
+      }
+    }
   };
 
   // --- ISSUES TAB ---
@@ -1518,7 +1598,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     det.querySelectorAll("[data-open-idx]").forEach(btn => {
       btn.addEventListener("click", () => {
         const ev = it.evidence[Number(btn.dataset.openIdx)];
-        if (ev) window.openFileInExplorer(ev.path, ev.line_start || 1);
+        if (ev) window.openFileInExplorer(ev.path, ev.line_start || 1, { tabId: "issues", label: "Issues", contextLabel: it.rule_id });
       });
     });
   }
@@ -1713,6 +1793,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     }
 
     viewer.innerHTML = `
+      ${_navBackBarHtml()}
       <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
         <div>
           <h2 style="margin:0;font-size:16px;word-break:break-all;">${esc(f.rel_path)}</h2>
@@ -1726,6 +1807,9 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
       ${issueChipsHtml}
       ${codeHtml}
     `;
+
+    const navBackBtn = document.getElementById("btn-nav-back");
+    if (navBackBtn) navBackBtn.addEventListener("click", () => window.navBackFromExplorer());
 
     function scrollToLine(ln) {
       viewer.querySelectorAll(".highlight-target").forEach(x => x.classList.remove("highlight-target"));
@@ -1971,9 +2055,11 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
       ${vulnIntelHtml}
     `;
 
+    const domainTabId = secId === "core.code_quality" ? "quality" : "security";
+    const domainTabLbl = secId === "core.code_quality" ? "Qualidade & Complexidade" : "Seguran\u00e7a CWE";
     el.querySelectorAll("[data-jump-file]").forEach(btn => {
       btn.addEventListener("click", () => {
-        window.openFileInExplorer(btn.dataset.jumpFile, Number(btn.dataset.jumpLine || 1));
+        window.openFileInExplorer(btn.dataset.jumpFile, Number(btn.dataset.jumpLine || 1), { tabId: domainTabId, label: domainTabLbl });
       });
     });
   }
@@ -2158,7 +2244,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         if (ps) ps.addEventListener("input", () => renderPatchesPanel(ps.value));
         patchesEl.querySelectorAll("[data-patch-jump]").forEach(btn => {
           btn.addEventListener("click", () => {
-            window.openFileInExplorer(btn.dataset.patchJump, Number(btn.dataset.patchLn || 1));
+            window.openFileInExplorer(btn.dataset.patchJump, Number(btn.dataset.patchLn || 1), { tabId: "patches", label: "Patches .diff" });
           });
         });
         patchesEl.querySelectorAll("[data-copy-hunk]").forEach(btn => {

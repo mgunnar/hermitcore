@@ -26,6 +26,7 @@ from hermitcore.service import (
     SourceAnnotationDTO,
     SourceFileViewDTO,
     WorkspacePreferencesDTO,
+    normalize_theme_mode,
 )
 
 
@@ -73,7 +74,7 @@ class AuditAppState:
     selected_source_line: int | None = None
 
     # App UI preferences & rule customizations (persisted in unified JSON outside audited repos)
-    theme_mode: str = "system"  # system | dark | light
+    theme_mode: str = "system"  # system | dark | light | <theme_id from themes.json>
     code_font_size: int = 12
     source_max_mb: float = 16.0
     source_context_lines: int = 10
@@ -96,7 +97,7 @@ class AuditAppState:
     def apply_preferences_dto(self, prefs: WorkspacePreferencesDTO) -> None:
         all_langs = {str(l["id"]) for l in self.catalog.languages}
         all_plugs = {str(p["id"]) for p in self.catalog.plugins}
-        self.theme_mode = prefs.theme_mode if prefs.theme_mode in ("system", "dark", "light") else "system"
+        self.theme_mode = normalize_theme_mode(prefs.theme_mode)
         self.code_font_size = prefs.code_font_size
         self.source_max_mb = prefs.source_max_mb
         self.source_context_lines = prefs.source_context_lines

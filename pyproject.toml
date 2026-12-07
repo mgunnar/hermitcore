@@ -54,6 +54,7 @@ where = ["src"]
 hermitcore = [
     "rules/*/*.json",
     "knowledge/*.json",
+    "themes/*.json",
 ]
 
 [tool.pytest.ini_options]

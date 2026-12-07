@@ -5,12 +5,12 @@ from __future__ import annotations
 import flet as ft
 
 from frontend.flet_app.state import AuditAppState
-from frontend.flet_app.theme import icon, palette, resolve_effective_theme, set_theme_mode
+from frontend.flet_app.theme import icon, palette, set_theme_mode
 from frontend.flet_app.views.history_view import build_history_view
 from frontend.flet_app.views.results_view import build_results_view
 from frontend.flet_app.views.scan_view import build_scan_view
 from frontend.flet_app.views.settings_view import build_settings_view
-from hermitcore.service import AuditBackendProtocol, AuditBackendService
+from hermitcore.service import AuditBackendProtocol, AuditBackendService, normalize_theme_mode
 
 
 def create_flet_app(backend: AuditBackendProtocol | None = None):
@@ -41,24 +41,27 @@ def create_flet_app(backend: AuditBackendProtocol | None = None):
 
         theme_toggle_btn = ft.IconButton(
             icon=icon("LIGHT_MODE" if p.mode == "dark" else "DARK_MODE"),
-            tooltip="Alternar Modo Escuro / Claro",
+            tooltip="Alternar para Modo Claro" if p.mode == "dark" else "Alternar para Modo Escuro",
             icon_color=p.accent_primary,
         )
+        brand_icon = ft.Icon(icon("SECURITY"), color=p.accent_primary, size=28)
         brand_title = ft.Text("HermitCore", size=12, weight=ft.FontWeight.BOLD, color=p.text_primary)
         brand_ver = ft.Text(f"v{state.catalog.tool_version}", size=10, color=p.text_muted)
 
         def _apply_theme(new_mode: str) -> None:
-            pal = set_theme_mode(new_mode)
-            state.theme_mode = new_mode
+            norm_mode = normalize_theme_mode(new_mode)
+            pal = set_theme_mode(norm_mode)
+            state.theme_mode = norm_mode
             page.theme_mode = (
                 ft.ThemeMode.SYSTEM
-                if new_mode == "system"
+                if norm_mode == "system"
                 else (ft.ThemeMode.LIGHT if pal.mode == "light" else ft.ThemeMode.DARK)
             )
             page.bgcolor = pal.bg_primary
             rail.bgcolor = pal.bg_surface
             rail.indicator_color = pal.accent_primary
             divider.color = pal.border_subtle
+            brand_icon.color = pal.accent_primary
             brand_title.color = pal.text_primary
             brand_ver.color = pal.text_muted
             theme_toggle_btn.icon = icon("LIGHT_MODE" if pal.mode == "dark" else "DARK_MODE")
@@ -69,8 +72,7 @@ def create_flet_app(backend: AuditBackendProtocol | None = None):
             _render_route(active_index["idx"])
 
         def _quick_toggle_theme(_e) -> None:
-            eff_now = resolve_effective_theme(state.theme_mode)
-            next_mode = "light" if eff_now == "dark" else "dark"
+            next_mode = "light" if palette().mode == "dark" else "dark"
             state.theme_mode = next_mode
             state.save_app_settings()
             _apply_theme(next_mode)
@@ -123,7 +125,7 @@ def create_flet_app(backend: AuditBackendProtocol | None = None):
                     horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                     spacing=4,
                     controls=[
-                        ft.Icon(icon("SECURITY"), color=p.accent_primary, size=28),
+                        brand_icon,
                         brand_title,
                         brand_ver,
                     ],

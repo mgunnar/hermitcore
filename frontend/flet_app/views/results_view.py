@@ -52,8 +52,10 @@ def _fmt_kpi_hours(lo: float, hi: float) -> str:
 def _classify_issue_domain(rule_id: str, origin_component: str = "") -> str:
     rid = (rule_id or "").upper()
     oc = (origin_component or "").lower()
-    if rid.startswith(("SEC-", "MISRA-", "CERT-")) or "CWE" in rid or oc == "core.security_cwe":
+    if rid.startswith("SEC-") or "CWE" in rid or oc == "core.security_cwe":
         return "security"
+    if rid.startswith(("MISRA-", "ISO-CERT-", "CERT-")) or oc == "plugin.misra_iso":
+        return "compliance"
     if rid.startswith(("QUAL-", "AST-")) or oc in ("core.code_quality", "core.ast_declarations"):
         return "quality"
     if rid.startswith(("ABI-", "INC-", "PP-", "BUILD-", "TU-")) or oc in (
@@ -71,6 +73,7 @@ def _domain_badge(rule_id: str, origin_component: str = "") -> ft.Control:
         "migration": ("Migração", "#A78BFA", "UPGRADE"),
         "quality": ("Qualidade", "#38BDF8", "SPEED"),
         "security": ("Segurança CWE", "#F87171", "SECURITY"),
+        "compliance": ("MISRA / CERT", "#F59E0B", "GAVEL"),
         "abi": ("ABI / Build", "#2DD4BF", "ACCOUNT_TREE"),
     }[kind]
     return ft.Container(
@@ -1436,7 +1439,7 @@ def build_results_view(
                                         vertical_alignment=ft.CrossAxisAlignment.CENTER,
                                         controls=[
                                             severity_badge(a.severity),
-                                            _domain_badge(a.rule_id),
+                                            _domain_badge(a.rule_id, a.origin_component),
                                             ft.Text(
                                                 f"{a.rule_id} — {a.title}",
                                                 size=12,
@@ -1475,7 +1478,7 @@ def build_results_view(
                                     spacing=8,
                                     controls=[
                                         severity_badge(a.severity),
-                                        _domain_badge(a.rule_id),
+                                        _domain_badge(a.rule_id, a.origin_component),
                                         ft.Text(f"Linha {a.line} — {a.rule_id}: {a.title}", size=12, weight=ft.FontWeight.W_600, color=p.text_primary, expand=True),
                                     ],
                                 ),
@@ -1916,6 +1919,7 @@ def build_results_view(
             ft.DropdownOption(key="ALL", text="Todas"),
             ft.DropdownOption(key="migration", text="Apenas Migração"),
             ft.DropdownOption(key="security", text="Apenas Segurança CWE"),
+            ft.DropdownOption(key="compliance", text="Apenas MISRA / ISO CERT"),
             ft.DropdownOption(key="quality", text="Apenas Qualidade & AST"),
             ft.DropdownOption(key="abi", text="Apenas ABI / Build"),
         ],
@@ -2825,7 +2829,7 @@ def build_results_view(
         f for f in audit.findings if f.rule_id.startswith("QUAL-") or f.origin_component == "core.code_quality"
     ]
     security_findings = [
-        f for f in audit.findings if f.rule_id.startswith("SEC-") or f.origin_component == "core.security_cwe"
+        f for f in audit.findings if _classify_issue_domain(f.rule_id, f.origin_component) == "security"
     ]
     tab_quality = _build_domain_tab(
         "core.code_quality",

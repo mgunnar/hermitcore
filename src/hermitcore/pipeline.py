@@ -16,6 +16,7 @@ from hermitcore.config import AuditConfig
 from hermitcore.core.registry import ComponentRegistry, build_default_registry
 from hermitcore.discovery.orchestrator import run_discovery_stage
 from hermitcore.graph.builder import run_graph_stage
+from hermitcore.i18n import t as _t
 from hermitcore.knowledge.snapshots import build_audit_reference_snapshot
 from hermitcore.logging_config import configure_logging
 from hermitcore.models.audit import AuditMetadata, AuditResult, CoverageStats
@@ -76,13 +77,15 @@ def run_audit_pipeline(
     on_progress: Callable[[str, str, float], None] | None = None,
 ) -> tuple[AuditResult, Path]:
     """Execute the complete static read-only audit pipeline."""
+    loc = config.report_language
+
     def _prog(stage: str, msg: str, pct: float) -> None:
         if on_progress is not None:
             on_progress(stage, msg, pct)
 
     started_perf = time.perf_counter()
     started_dt = datetime.now().astimezone().isoformat(timespec="seconds")
-    _prog("init", "Preparando execução isolada e carregando catálogo de regras...", 0.08)
+    _prog("init", _t("progress.init", locale=loc), 0.08)
 
     authorized_roots = [root.resolve(strict=False)] + [
         Path(p).resolve(strict=False) for p in config.include_roots
@@ -159,7 +162,7 @@ def run_audit_pipeline(
         result = AuditResult(metadata=metadata, coverage=coverage)
 
         # Stage 1 & 2: Workspace Scan + Build System Discovery & Canonical Deduplication
-        _prog("discovery", "Varrendo diretórios e descobrindo soluções/projetos...", 0.16)
+        _prog("discovery", _t("progress.discovery", locale=loc), 0.16)
         run_discovery_stage(
             root=root,
             authorized_roots=authorized_roots,
@@ -171,7 +174,7 @@ def run_audit_pipeline(
         )
 
         # Stage 3: Global Multigraph & Impact Analysis
-        _prog("graph", f"Construindo grafo global ({len(result.projects)} projeto(s))...", 0.28)
+        _prog("graph", _t("progress.graph", locale=loc, projects=len(result.projects)), 0.28)
         run_graph_stage(
             root=root,
             authorized_roots=authorized_roots,
@@ -200,7 +203,7 @@ def run_audit_pipeline(
         result.metadata.duration_seconds = duration
         result.metadata.exit_code = 3 if result.coverage.partial_audit else 0
 
-        _prog("reports", "Gerando relatórios JSON, CSV, Markdown, HTML e PDFs...", 0.86)
+        _prog("reports", _t("progress.reports", locale=loc), 0.86)
         write_all_reports(
             run_dir=run_dir,
             audited_roots=authorized_roots,
@@ -210,7 +213,7 @@ def run_audit_pipeline(
             logger=logger,
             on_progress=_prog,
         )
-        _prog("complete", "Relatórios e artefatos salvos com sucesso.", 0.99)
+        _prog("complete", _t("progress.complete", locale=loc), 0.99)
 
         logger.info(
             "Audit finished in %.3fs (solutions=%d, projects=%d, findings=%d, partial=%s)",

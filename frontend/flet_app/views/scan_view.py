@@ -13,17 +13,27 @@ import flet as ft
 from frontend.flet_app.components import info_banner, surface_card
 from frontend.flet_app.state import AuditAppState
 from frontend.flet_app.theme import icon, open_local_file, palette
-from hermitcore.service import ScanJobResult, ScanProgressEvent
+from hermitcore.service import ScanJobResult, ScanProgressEvent, get_locale, t
 
 
 def _fmt_hours(lo: float, hi: float, friendly: str = "") -> str:
     if friendly:
         return friendly
+    is_en = get_locale().startswith("en")
     if hi <= 0:
-        return "A definir"
+        return "TBD" if is_en else "A definir"
     r_lo = int(round(lo))
     r_hi = int(round(hi))
     mid = int(round((lo + hi) / 2.0))
+    if is_en:
+        core = f"{r_hi}h" if r_lo == r_hi else f"~{mid}h ({r_lo} to {r_hi}h)"
+        if mid >= 40:
+            w = str(round(mid / 40.0, 1))
+            return f"{core} • ~{w} weeks (1 dev)"
+        if mid >= 8:
+            d = str(round(mid / 8.0, 1))
+            return f"{core} • ~{d} work days"
+        return core
     core = f"{r_hi}h" if r_lo == r_hi else f"~{mid}h ({r_lo} a {r_hi}h)"
     if mid >= 40:
         w = str(round(mid / 40.0, 1)).replace(".", ",")
@@ -46,6 +56,7 @@ def build_scan_view(
     ACCENT_DANGER = pal.accent_danger
     ACCENT_PRIMARY = pal.accent_primary
     ACCENT_SUCCESS = pal.accent_success
+    ACCENT_WARNING = pal.accent_warning
     BG_ELEVATED = pal.bg_elevated
     BG_SURFACE = pal.bg_surface
     BORDER_SUBTLE = pal.border_subtle
@@ -86,27 +97,27 @@ def build_scan_view(
         state.save_app_settings()
 
     root_tf = ft.TextField(
-        label="Diretório Raiz Auditado (somente leitura)",
+        label=t("scan.field.root"),
         value=state.root_path,
-        hint_text=r"Ex.: C:\Projetos\LegadoCpp",
+        hint_text=t("scan.field.root_hint"),
         expand=True,
         border_color=BORDER_SUBTLE,
         on_change=_on_root_change,
         on_blur=_on_root_blur,
     )
     out_tf = ft.TextField(
-        label="Diretório Externo de Saída (obrigatório fora da raiz)",
+        label=t("scan.field.output"),
         value=state.output_dir,
-        hint_text=r"Ex.: C:\RelatoriosAuditoria",
+        hint_text=t("scan.field.output_hint"),
         expand=True,
         border_color=BORDER_SUBTLE,
         on_change=_on_out_change,
         on_blur=_on_out_blur,
     )
     cfg_tf = ft.TextField(
-        label="Arquivo de Configuração TOML/JSON (opcional)",
+        label=t("scan.field.config"),
         value=state.config_path,
-        hint_text="Deixe vazio para usar os controles abaixo",
+        hint_text=t("scan.field.config_hint"),
         expand=True,
         border_color=BORDER_SUBTLE,
         on_change=_on_cfg_change,
@@ -114,7 +125,7 @@ def build_scan_view(
     )
 
     async def _pick_root(_e) -> None:
-        chosen = await file_picker.get_directory_path(dialog_title="Selecionar pasta raiz do projeto")
+        chosen = await file_picker.get_directory_path(dialog_title=t("scan.dlg.pick_root"))
         if chosen:
             state.root_path = chosen
             root_tf.value = chosen
@@ -122,7 +133,7 @@ def build_scan_view(
             page.update()
 
     async def _pick_out(_e) -> None:
-        chosen = await file_picker.get_directory_path(dialog_title="Selecionar pasta externa de saída")
+        chosen = await file_picker.get_directory_path(dialog_title=t("scan.dlg.pick_output"))
         if chosen:
             state.output_dir = chosen
             state.history_dir = chosen
@@ -132,7 +143,7 @@ def build_scan_view(
 
     async def _pick_cfg(_e) -> None:
         files = await file_picker.pick_files(
-            dialog_title="Selecionar configuração TOML/JSON",
+            dialog_title=t("scan.dlg.pick_config"),
             allowed_extensions=["toml", "json"],
         )
         if files and files[0].path:
@@ -144,28 +155,28 @@ def build_scan_view(
     # Migration profile dropdowns (populated dynamically from Backend CatalogInfoDTO)
     lang_ids = [str(l["id"]) for l in state.catalog.languages]
     mode_dd = ft.Dropdown(
-        label="Modo de Migração",
+        label=t("scan.field.migration_mode"),
         value=state.migration_mode,
         width=190,
         options=[ft.DropdownOption(key=m, text=m) for m in state.catalog.migration_modes],
         on_select=lambda e: setattr(state, "migration_mode", e.control.value or "upgrade"),
     )
     src_lang_dd = ft.Dropdown(
-        label="Linguagem Origem",
+        label=t("scan.field.source_lang"),
         value=state.source_language,
         width=180,
         options=[ft.DropdownOption(key="auto", text="auto")]
         + [ft.DropdownOption(key=l, text=l) for l in lang_ids],
     )
     tgt_lang_dd = ft.Dropdown(
-        label="Linguagem Alvo",
+        label=t("scan.field.target_lang"),
         value=state.target_language,
         width=180,
         options=[ft.DropdownOption(key="same", text="same")]
         + [ft.DropdownOption(key=l, text=l) for l in lang_ids],
     )
     src_std_dd = ft.Dropdown(
-        label="Padrão Origem",
+        label=t("scan.field.source_std"),
         value=state.source_standard,
         width=180,
         options=[ft.DropdownOption(key="auto", text="auto")]
@@ -173,7 +184,7 @@ def build_scan_view(
         on_select=lambda e: setattr(state, "source_standard", e.control.value or "auto"),
     )
     tgt_std_dd = ft.Dropdown(
-        label="Padrão Alvo",
+        label=t("scan.field.target_std"),
         value=state.target_standard,
         width=180,
         options=[ft.DropdownOption(key=s, text=s) for s in state.standards_for_language(state.target_language)],
@@ -250,7 +261,7 @@ def build_scan_view(
 
     qt_labels = state.catalog.qt_strategy_labels or {}
     qt_strategy_dd = ft.Dropdown(
-        label="Estratégia Qt",
+        label=t("scan.field.qt_strategy"),
         value=state.qt_strategy,
         width=310,
         options=[
@@ -263,7 +274,7 @@ def build_scan_view(
         ),
     )
     misra_profile_dd = ft.Dropdown(
-        label="Perfil MISRA / ISO",
+        label=t("scan.field.misra_profile"),
         value=state.misra_profile,
         width=190,
         options=[ft.DropdownOption(key=p, text=p) for p in (state.catalog.misra_profiles or ["all"])],
@@ -271,38 +282,38 @@ def build_scan_view(
     )
 
     pdf_switch = ft.Switch(
-        label="Gerar PDFs profissionais",
+        label=t("scan.switch.pdf"),
         value=state.generate_pdf,
         disabled=not state.environment.pdf_available,
         on_change=lambda e: setattr(state, "generate_pdf", bool(e.control.value)),
     )
     pdf_mode_dd = ft.Dropdown(
-        label="Modo PDF",
+        label=t("scan.field.pdf_mode"),
         value=state.pdf_mode,
         width=150,
         options=[ft.DropdownOption(key=m, text=m) for m in state.catalog.pdf_modes],
         on_select=lambda e: setattr(state, "pdf_mode", e.control.value or "all"),
     )
     pdf_view_dd = ft.Dropdown(
-        label="Visão PDF",
+        label=t("scan.field.pdf_view"),
         value=state.pdf_view,
         width=150,
         options=[ft.DropdownOption(key=v, text=v) for v in state.catalog.pdf_views],
         on_select=lambda e: setattr(state, "pdf_view", e.control.value or "full"),
     )
     hash_bin_sw = ft.Switch(
-        label="Hash SHA-256 em binários",
+        label=t("scan.switch.hash_bin"),
         value=state.hash_binaries,
         on_change=lambda e: setattr(state, "hash_binaries", bool(e.control.value)),
     )
     anon_sw = ft.Switch(
-        label="Anonimizar caminhos",
+        label=t("scan.switch.anon"),
         value=state.anonymize_paths,
         on_change=lambda e: setattr(state, "anonymize_paths", bool(e.control.value)),
     )
 
     run_btn = ft.FilledButton(
-        content="Executar Auditoria Estática",
+        content=t("scan.btn.run"),
         icon=icon("PLAY_ARROW"),
         bgcolor=ACCENT_PRIMARY,
         color=TEXT_PRIMARY,
@@ -382,7 +393,11 @@ def build_scan_view(
                                     ],
                                 ),
                                 ft.Text(
-                                    f"Bloqueadores: {job.verdict_blockers}  •  Esforço p/ destravar: {job.verdict_effort_to_unblock or '0h'}",
+                                    t(
+                                        "scan.done.blockers",
+                                        count=job.verdict_blockers,
+                                        effort=job.verdict_effort_to_unblock or "0h",
+                                    ),
                                     size=11,
                                     color=TEXT_MUTED,
                                 ),
@@ -394,7 +409,7 @@ def build_scan_view(
                 modal=True,
                 bgcolor=BG_SURFACE,
                 icon=ft.Icon(icon("CHECK_CIRCLE"), color=ACCENT_SUCCESS, size=40),
-                title=ft.Text("Análise Concluída!", weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+                title=ft.Text(t("scan.done.title"), weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
                 content=ft.Container(
                     width=500,
                     content=ft.Column(
@@ -403,48 +418,58 @@ def build_scan_view(
                         controls=[
                             *verdict_block,
                             ft.Text(
-                                f"A auditoria estática foi finalizada em {job.duration_seconds:.2f}s "
-                                f"sem alterar nenhum arquivo da raiz analisada.",
+                                t("scan.done.summary", duration=f"{job.duration_seconds:.2f}"),
                                 size=13,
                                 color=TEXT_MUTED,
                             ),
                             ft.Divider(height=1, color=BORDER_SUBTLE),
-                            ft.Text(f"ID da Execução: {job.audit_id}", size=12, color=TEXT_PRIMARY),
+                            ft.Text(t("scan.done.run_id", audit_id=job.audit_id), size=12, color=TEXT_PRIMARY),
                             ft.Text(
-                                f"Escopo: {job.solutions_count} solução(ões) | {job.projects_count} projeto(s) | "
-                                f"{job.files_analyzed} arquivo(s) analisados",
+                                t(
+                                    "scan.done.scope",
+                                    solutions=job.solutions_count,
+                                    projects=job.projects_count,
+                                    files=job.files_analyzed,
+                                ),
                                 size=12,
                                 color=TEXT_PRIMARY,
                             ),
                             ft.Text(
-                                f"Findings: {job.findings_total} total (Critical: {crit} | High: {high} | Medium: {med} | Low: {low})",
+                                t(
+                                    "scan.done.findings",
+                                    total=job.findings_total,
+                                    crit=crit,
+                                    high=high,
+                                    med=med,
+                                    low=low,
+                                ),
                                 size=12,
                                 weight=ft.FontWeight.W_600,
                                 color=TEXT_PRIMARY,
                             ),
                             ft.Text(
-                                f"Plano de Trabalho: {job.tasks_count} tarefa(s) | Estimativa total: {hours_txt}",
+                                t("scan.done.plan", tasks=job.tasks_count, hours=hours_txt),
                                 size=13,
                                 weight=ft.FontWeight.BOLD,
                                 color=ACCENT_PRIMARY,
                             ),
                             ft.Text(
-                                f"Relatório HTML gerado automaticamente: {job.html_report_path or 'html/audit_report.html'}",
+                                t("scan.done.html", path=job.html_report_path or "html/audit_report.html"),
                                 size=11,
                                 color=ACCENT_PRIMARY,
                                 selectable=True,
                             ),
-                            ft.Text(f"PDFs gerados: {len(job.pdf_files)}", size=12, color=TEXT_MUTED),
-                            ft.Text(f"Pasta de saída: {job.run_dir}", size=11, color=TEXT_MUTED, selectable=True),
+                            ft.Text(t("scan.done.pdfs", count=len(job.pdf_files)), size=12, color=TEXT_MUTED),
+                            ft.Text(t("scan.done.out_dir", path=job.run_dir), size=11, color=TEXT_MUTED, selectable=True),
                         ],
                     ),
                 ),
                 actions=[
-                    ft.OutlinedButton(content="Fechar", on_click=_close_only),
+                    ft.OutlinedButton(content=t("scan.done.btn_close"), on_click=_close_only),
                     *(
                         [
                             ft.OutlinedButton(
-                                content="Abrir HTML",
+                                content=t("scan.done.btn_open_html"),
                                 icon=icon("OPEN_IN_BROWSER"),
                                 on_click=lambda _e, _hp=job.html_report_path: open_local_file(_hp),
                             )
@@ -453,7 +478,7 @@ def build_scan_view(
                         else []
                     ),
                     ft.FilledButton(
-                        content="Ver Resultados e Tarefas",
+                        content=t("scan.done.btn_view_results"),
                         icon=icon("ANALYTICS"),
                         bgcolor=ACCENT_SUCCESS,
                         color="#FFFFFF",
@@ -467,12 +492,12 @@ def build_scan_view(
                 modal=True,
                 bgcolor=BG_SURFACE,
                 icon=ft.Icon(icon("ERROR_OUTLINE"), color=ACCENT_DANGER, size=40),
-                title=ft.Text("Falha na Análise", weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+                title=ft.Text(t("scan.fail.title"), weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
                 content=ft.Container(
                     width=480,
-                    content=ft.Text(job.error_message or "Erro inesperado.", size=13, color=TEXT_PRIMARY),
+                    content=ft.Text(job.error_message or t("scan.fail.unexpected"), size=13, color=TEXT_PRIMARY),
                 ),
-                actions=[ft.FilledButton(content="Fechar", on_click=_close_only)],
+                actions=[ft.FilledButton(content=t("scan.done.btn_close"), on_click=_close_only)],
             )
         page.show_dialog(dlg)
         page.update()
@@ -493,7 +518,7 @@ def build_scan_view(
         modal_pct_text = ft.Text("5%", size=22, weight=ft.FontWeight.BOLD, color=ACCENT_PRIMARY)
         modal_elapsed_text = ft.Text("0.0s", size=11, color=TEXT_MUTED)
         modal_stage_text = ft.Text(
-            "Iniciando auditoria estática...",
+            t("scan.modal.starting"),
             size=13,
             weight=ft.FontWeight.W_600,
             color=TEXT_PRIMARY,
@@ -508,7 +533,7 @@ def build_scan_view(
             auto_scroll=True,
             horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
             controls=[
-                ft.Text("• [  5%] Preparando execução estática...", size=11, color=TEXT_MUTED),
+                ft.Text(t("scan.modal.preparing"), size=11, color=TEXT_MUTED),
             ],
         )
 
@@ -523,7 +548,7 @@ def build_scan_view(
                         spacing=12,
                         controls=[
                             ft.ProgressRing(width=24, height=24, stroke_width=3, color=ACCENT_PRIMARY),
-                            ft.Text("Executando Auditoria Estática...", size=17, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+                            ft.Text(t("scan.modal.running_title"), size=17, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
                         ],
                     ),
                     modal_elapsed_text,
@@ -554,7 +579,7 @@ def build_scan_view(
                             content=stage_log_col,
                         ),
                         ft.Text(
-                            "Modo 100% offline e somente leitura — nenhum arquivo auditado está sendo alterado.",
+                            t("scan.modal.readonly_note"),
                             size=11,
                             color=TEXT_MUTED,
                         ),
@@ -593,14 +618,20 @@ def build_scan_view(
                 hours_txt = _fmt_hours(job.total_estimated_hours_min, job.total_estimated_hours_max, job.total_hours_friendly)
                 status_box.controls = [
                     info_banner(
-                        f"Análise concluída ({job.audit_id}) em {job.duration_seconds:.2f}s — "
-                        f"{job.projects_count} projeto(s), {job.findings_total} finding(s), "
-                        f"{job.tasks_count} tarefa(s) ({hours_txt}).",
+                        t(
+                            "scan.banner.done",
+                            audit_id=job.audit_id,
+                            duration=f"{job.duration_seconds:.2f}",
+                            projects=job.projects_count,
+                            findings=job.findings_total,
+                            tasks=job.tasks_count,
+                            hours=hours_txt,
+                        ),
                         "success",
                     )
                 ]
             else:
-                status_box.controls = [info_banner(f"Erro na auditoria: {job.error_message}", "error")]
+                status_box.controls = [info_banner(t("scan.banner.error", error=job.error_message), "error")]
             page.update()
             _show_completion_popup(job)
 
@@ -662,8 +693,8 @@ def build_scan_view(
     run_btn.on_click = _start_scan
 
     paths_card = surface_card(
-        "1. Escopo e Diretórios (Garantia Estrita Somente Leitura)",
-        subtitle="Nenhum arquivo na raiz auditada será modificado, compilado ou executado.",
+        t("scan.card.scope.title"),
+        subtitle=t("scan.card.scope.subtitle"),
         content=ft.Column(
             spacing=12,
             controls=[
@@ -671,38 +702,36 @@ def build_scan_view(
                     spacing=8,
                     controls=[
                         root_tf,
-                        ft.OutlinedButton(content="Escolher Pasta", icon=icon("FOLDER_OPEN"), on_click=_pick_root),
+                        ft.OutlinedButton(content=t("scan.btn.pick_root"), icon=icon("FOLDER_OPEN"), on_click=_pick_root),
                     ],
                 ),
                 ft.Row(
                     spacing=8,
                     controls=[
                         out_tf,
-                        ft.OutlinedButton(content="Escolher Saída", icon=icon("CREATE_NEW_FOLDER"), on_click=_pick_out),
+                        ft.OutlinedButton(content=t("scan.btn.pick_output"), icon=icon("CREATE_NEW_FOLDER"), on_click=_pick_out),
                     ],
                 ),
                 ft.Row(
                     spacing=8,
                     controls=[
                         cfg_tf,
-                        ft.OutlinedButton(content="Selecionar .toml", icon=icon("DESCRIPTION"), on_click=_pick_cfg),
+                        ft.OutlinedButton(content=t("scan.btn.pick_config"), icon=icon("DESCRIPTION"), on_click=_pick_cfg),
                     ],
                 ),
             ],
         ),
     )
 
-    active_plugs_txt = ", ".join(sorted(state.enabled_plugins)) if state.enabled_plugins else "nenhum"
+    active_plugs_txt = ", ".join(sorted(state.enabled_plugins)) if state.enabled_plugins else t("scan.none")
     migration_card = surface_card(
-        "2. Alvo de Modernização (Detecção Automática de Linguagens e Plugins)",
-        subtitle="O HermitCore detecta automaticamente as linguagens (C/C++/Ada) e frameworks (Boost, Qt, Codejock) presentes no projeto — escolha apenas o padrão alvo.",
+        t("scan.card.target.title"),
+        subtitle=t("scan.card.target.subtitle"),
         content=ft.Column(
             spacing=12,
             controls=[
                 info_banner(
-                    f"Detecção Automática ativa — módulos sem arquivos no projeto são pulados automaticamente e plugins "
-                    f"ausentes são omitidos do relatório. Plugins monitorados: {active_plugs_txt} "
-                    "(ajuste em Configurações → Plugins & Linguagens).",
+                    t("scan.card.target.autodetect_banner", plugins=active_plugs_txt),
                     "info",
                 ),
                 ft.Row(
@@ -716,7 +745,7 @@ def build_scan_view(
     )
 
     options_card = surface_card(
-        "3. Relatórios e Execução",
+        t("scan.card.options.title"),
         content=ft.Column(
             spacing=10,
             controls=[
@@ -727,7 +756,7 @@ def build_scan_view(
                     controls=[
                         run_btn,
                         ft.OutlinedButton(
-                            content="Pré-visualizar TOML Efetivo",
+                            content=t("scan.btn.preview_toml"),
                             icon=icon("CODE"),
                             on_click=_toggle_toml_preview,
                         ),
@@ -744,7 +773,7 @@ def build_scan_view(
         expand=True,
         spacing=16,
         controls=[
-            ft.Text("Nova Auditoria Estática", size=22, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+            ft.Text(t("scan.title"), size=22, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
             paths_card,
             migration_card,
             options_card,

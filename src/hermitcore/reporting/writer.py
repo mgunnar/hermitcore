@@ -11,6 +11,7 @@ from hermitcore.analyzers.suppressions import build_baseline_snapshot_payload
 from hermitcore.config import AuditConfig
 from hermitcore.graph.exporters import write_graph_exports
 from hermitcore.history import summarize_audit_dir, update_project_history_json
+from hermitcore.i18n import t as _t
 from hermitcore.models.audit import AuditResult
 from hermitcore.reporting.agent_tasks import export_agent_tasks_for_audit_dir
 from hermitcore.reporting.csv_report import write_csv_reports
@@ -32,11 +33,13 @@ def write_all_reports(
     on_progress: Callable[[str, str, float], None] | None = None,
 ) -> None:
     """Synthesize roadmap/unresolved questions and emit all output artifacts."""
+    loc = config.report_language
+
     def _prog(stage: str, msg: str, pct: float) -> None:
         if on_progress is not None:
             on_progress(stage, msg, pct)
 
-    _prog("reports_json", "Sintetizando roadmap e gravando artefatos JSON...", 0.87)
+    _prog("reports_json", _t("progress.reports_json", locale=loc), 0.87)
     synthesize_roadmap_and_questions(config=config, result=result)
     logger.debug("Writing canonical JSON artifacts...")
     write_json_reports(run_dir, audited_roots, config, catalog, result)
@@ -70,12 +73,12 @@ def write_all_reports(
         logger.debug("Updated project history JSON at %s", proj_hist)
     except Exception as exc:
         logger.warning("Could not update project_history.json: %s", exc)
-    _prog("reports_csv_graph", "Gerando inventários CSV e grafos DOT/Mermaid...", 0.90)
+    _prog("reports_csv_graph", _t("progress.reports_csv_graph", locale=loc), 0.90)
     logger.debug("Writing CSV inventories...")
     write_csv_reports(run_dir, audited_roots, result)
     logger.debug("Writing DOT and Mermaid dependency graphs...")
     write_graph_exports(run_dir, audited_roots, result)
-    _prog("reports_markdown", "Gerando relatórios Markdown e roteiro por fases...", 0.93)
+    _prog("reports_markdown", _t("progress.reports_markdown", locale=loc), 0.93)
     logger.debug("Writing Markdown reports and phased instructions...")
     write_markdown_reports(run_dir, audited_roots, config, catalog, result)
     try:
@@ -92,14 +95,14 @@ def write_all_reports(
         )
     except Exception as exc:
         logger.warning("Could not write agent_tasks pack: %s", exc)
-    _prog("reports_html", "Gerando relatório HTML interativo offline...", 0.96)
+    _prog("reports_html", _t("progress.reports_html", locale=loc), 0.96)
     logger.debug("Writing interactive offline HTML report...")
     html_path = export_html_for_audit_dir(audit_dir=run_dir, audited_roots=audited_roots)
     logger.info("Exported interactive HTML report to %s", html_path)
     if config.generate_pdf:
         from hermitcore.reporting.pdf_report import export_pdfs_for_audit_dir
 
-        _prog("reports_pdf", "Exportando relatórios PDF vetoriais...", 0.98)
+        _prog("reports_pdf", _t("progress.reports_pdf", locale=loc), 0.98)
         logger.debug("Exporting PDF reports (mode=%s, view=%s)...", config.pdf_mode, config.pdf_view)
         pdfs = export_pdfs_for_audit_dir(
             audit_dir=run_dir,

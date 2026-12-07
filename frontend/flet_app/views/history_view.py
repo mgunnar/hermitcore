@@ -11,7 +11,7 @@ import flet as ft
 from frontend.flet_app.components import info_banner, kpi_card, severity_badge, surface_card
 from frontend.flet_app.state import AuditAppState
 from frontend.flet_app.theme import icon, palette
-from hermitcore.service import ScanProgressEvent
+from hermitcore.service import ScanProgressEvent, get_locale, t
 
 
 def build_history_view(
@@ -32,8 +32,9 @@ def build_history_view(
     BORDER_SUBTLE = pal.border_subtle
     TEXT_MUTED = pal.text_muted
     TEXT_PRIMARY = pal.text_primary
+    is_en = get_locale().startswith("en")
     hist_tf = ft.TextField(
-        label="Pasta de Histórico (raiz de saída ou pasta do projeto com analysis-* / audit_*)",
+        label=t("history.field.dir"),
         value=state.history_dir or state.output_dir,
         expand=True,
         border_color=BORDER_SUBTLE,
@@ -41,18 +42,14 @@ def build_history_view(
     progress_area = ft.Column(spacing=12)
     runs_col = ft.Column(spacing=8)
     compare_box = ft.Column(spacing=8)
-    baseline_dd = ft.Dropdown(label="Baseline (Anterior)", width=290, options=[])
-    current_dd = ft.Dropdown(label="Atual (Mais Recente)", width=290, options=[])
+    baseline_dd = ft.Dropdown(label=t("history.dd.baseline"), width=290, options=[])
+    current_dd = ft.Dropdown(label=t("history.dd.current"), width=290, options=[])
 
     def _render_progress_dashboard() -> None:
         prog = state.progress_summary
         if prog is None or prog.runs_count == 0:
             progress_area.controls = [
-                info_banner(
-                    "Selecione a pasta de saída do projeto para acompanhar sua linha do tempo de evolução "
-                    "(rode a auditoria → faça ajustes no código → clique em 'Re-executar Análise' para ver o progresso!).",
-                    "info",
-                )
+                info_banner(t("history.empty"), "info")
             ]
             return
 
@@ -66,11 +63,11 @@ def build_history_view(
         kpis = ft.Row(
             spacing=12,
             controls=[
-                kpi_card("Progresso", pct_str, ACCENT_SUCCESS if prog.completion_percent > 0 else ACCENT_PRIMARY, "TRENDING_UP"),
-                kpi_card("Issues (Inicial → Atual)", delta_txt, ACCENT_SUCCESS if prog.latest_findings < prog.baseline_findings else ACCENT_WARNING, "BUG_REPORT"),
-                kpi_card("Resolvidos", str(prog.findings_resolved_since_baseline), ACCENT_SUCCESS, "CHECK_CIRCLE_OUTLINE"),
-                kpi_card("Esforço Restante", f"~{int(round(prog.hours_remaining_mid))}h" if prog.hours_remaining_mid > 0 else "0h", ACCENT_PRIMARY, "SCHEDULE"),
-                kpi_card("Economizado", prog.hours_saved_friendly, ACCENT_SUCCESS if prog.hours_saved_mid > 0 else TEXT_MUTED, "SAVINGS"),
+                kpi_card(t("history.kpi.progress"), pct_str, ACCENT_SUCCESS if prog.completion_percent > 0 else ACCENT_PRIMARY, "TRENDING_UP"),
+                kpi_card(t("history.kpi.issues_delta"), delta_txt, ACCENT_SUCCESS if prog.latest_findings < prog.baseline_findings else ACCENT_WARNING, "BUG_REPORT"),
+                kpi_card(t("history.kpi.resolved"), str(prog.findings_resolved_since_baseline), ACCENT_SUCCESS, "CHECK_CIRCLE_OUTLINE"),
+                kpi_card(t("history.kpi.remaining"), f"~{int(round(prog.hours_remaining_mid))}h" if prog.hours_remaining_mid > 0 else "0h", ACCENT_PRIMARY, "SCHEDULE"),
+                kpi_card(t("history.kpi.saved"), prog.hours_saved_friendly, ACCENT_SUCCESS if prog.hours_saved_mid > 0 else TEXT_MUTED, "SAVINGS"),
             ],
         )
 
@@ -80,19 +77,27 @@ def build_history_view(
         for idx, pt in enumerate(prog.timeline, start=1):
             ratio = min(1.0, pt.findings_total / max_f)
             if idx == 1:
-                evo_txt = "Baseline inicial"
+                evo_txt = "Initial baseline" if is_en else "Baseline inicial"
                 evo_col = TEXT_MUTED
             elif pt.delta_vs_previous < 0:
-                evo_txt = f"↓ Melhorou ({pt.delta_vs_previous} issues · -{pt.resolved_vs_previous} resolvido(s))"
+                evo_txt = (
+                    f"↓ Improved ({pt.delta_vs_previous} issues · -{pt.resolved_vs_previous} resolved)"
+                    if is_en
+                    else f"↓ Melhorou ({pt.delta_vs_previous} issues · -{pt.resolved_vs_previous} resolvido(s))"
+                )
                 evo_col = ACCENT_SUCCESS
             elif pt.delta_vs_previous > 0:
-                evo_txt = f"↑ Piorou (+{pt.delta_vs_previous} issues · +{pt.new_vs_previous} novo(s))"
+                evo_txt = (
+                    f"↑ Regressed (+{pt.delta_vs_previous} issues · +{pt.new_vs_previous} new)"
+                    if is_en
+                    else f"↑ Piorou (+{pt.delta_vs_previous} issues · +{pt.new_vs_previous} novo(s))"
+                )
                 evo_col = ACCENT_DANGER
             else:
-                evo_txt = "= Estável (0 alterações)"
+                evo_txt = "= Stable (0 changes)" if is_en else "= Estável (0 alterações)"
                 evo_col = TEXT_MUTED
             bar_color = ACCENT_SUCCESS if pt.trend_status == "improved" else (ACCENT_DANGER if pt.trend_status == "regressed" else ACCENT_PRIMARY)
-            proj_lbl = pt.project_name or prog.project_name or "Projeto"
+            proj_lbl = pt.project_name or prog.project_name or ("Project" if is_en else "Projeto")
             meta_badges: list[ft.Control] = []
             if pt.tool_version:
                 meta_badges.append(
@@ -183,21 +188,29 @@ def build_history_view(
         if prog.latest_vs_previous is not None:
             d = prog.latest_vs_previous
             res_list = [
-                ft.Row(spacing=8, controls=[severity_badge(f["severity"]), ft.Text(f"Resolvido: {f['rule_id']} ({f['scope']})", size=12, color=ACCENT_SUCCESS)])
+                ft.Row(spacing=8, controls=[severity_badge(f["severity"]), ft.Text(f"{'Resolved' if is_en else 'Resolvido'}: {f['rule_id']} ({f['scope']})", size=12, color=ACCENT_SUCCESS)])
                 for f in d.resolved_findings[:10]
             ]
             new_list = [
-                ft.Row(spacing=8, controls=[severity_badge(f["severity"]), ft.Text(f"Novo: {f['rule_id']} ({f['scope']})", size=12, color=ACCENT_DANGER)])
+                ft.Row(spacing=8, controls=[severity_badge(f["severity"]), ft.Text(f"{'New' if is_en else 'Novo'}: {f['rule_id']} ({f['scope']})", size=12, color=ACCENT_DANGER)])
                 for f in d.new_findings[:10]
             ]
             recent_changes.append(
                 surface_card(
-                    f"O que mudou na última re-análise ({d.baseline_id} → {d.current_id})",
+                    (
+                        f"What changed in the latest re-audit ({d.baseline_id} → {d.current_id})"
+                        if is_en
+                        else f"O que mudou na última re-análise ({d.baseline_id} → {d.current_id})"
+                    ),
                     content=ft.Column(
                         spacing=6,
                         controls=[
                             ft.Text(
-                                f"Resolvidos: {len(d.resolved_findings)}  •  Novos: {len(d.new_findings)}  •  Persistentes: {d.persisting_count}",
+                                (
+                                    f"Resolved: {len(d.resolved_findings)}  •  New: {len(d.new_findings)}  •  Persisting: {d.persisting_count}"
+                                    if is_en
+                                    else f"Resolvidos: {len(d.resolved_findings)}  •  Novos: {len(d.new_findings)}  •  Persistentes: {d.persisting_count}"
+                                ),
                                 size=12,
                                 weight=ft.FontWeight.W_600,
                                 color=TEXT_PRIMARY,
@@ -205,7 +218,13 @@ def build_history_view(
                             *res_list,
                             *new_list,
                             *(
-                                [ft.Text("Nenhuma alteração de findings detectada entre as duas últimas execuções.", size=12, color=TEXT_MUTED)]
+                                [ft.Text(
+                                    "No finding changes detected between the last two executions."
+                                    if is_en
+                                    else "Nenhuma alteração de findings detectada entre as duas últimas execuções.",
+                                    size=12,
+                                    color=TEXT_MUTED,
+                                )]
                                 if not res_list and not new_list
                                 else []
                             ),
@@ -241,7 +260,7 @@ def build_history_view(
                                 expand=True,
                             ),
                             ft.OutlinedButton(
-                                content="Abrir",
+                                content=t("history.btn.open"),
                                 icon=icon("OPEN_IN_NEW"),
                                 on_click=lambda _ev, _p=str(o.get("path", "")): on_open_audit(_p),
                             ),
@@ -250,20 +269,39 @@ def build_history_view(
                 )
             scope_notes.append(
                 surface_card(
-                    f"Comparabilidade Preservada — {prog.excluded_other_profile_count} execução(ões) com outros parâmetros",
-                    subtitle="Separadas deste gráfico para evitar distorção da curva de progresso; clique em 'Abrir' para inspecionar diretamente.",
+                    (
+                        f"Comparability Preserved — {prog.excluded_other_profile_count} execution(s) with different parameters"
+                        if is_en
+                        else f"Comparabilidade Preservada — {prog.excluded_other_profile_count} execução(ões) com outros parâmetros"
+                    ),
+                    subtitle=(
+                        "Separated from this chart to avoid distorting the progress curve; click 'Open' to inspect directly."
+                        if is_en
+                        else "Separadas deste gráfico para evitar distorção da curva de progresso; clique em 'Abrir' para inspecionar diretamente."
+                    ),
                     content=ft.Column(spacing=6, controls=other_rows),
                 )
             )
         prof_sub = (
-            f"Raiz: {prog.latest_root_path}  •  {prog.runs_count} execução(ões) comparável(is)"
-            + (f"  •  Perfil: {prog.analysis_profile_label}" if prog.analysis_profile_label else "")
+            (
+                f"Root: {prog.latest_root_path}  •  {prog.runs_count} comparable run(s)"
+                + (f"  •  Profile: {prog.analysis_profile_label}" if prog.analysis_profile_label else "")
+            )
+            if is_en
+            else (
+                f"Raiz: {prog.latest_root_path}  •  {prog.runs_count} execução(ões) comparável(is)"
+                + (f"  •  Perfil: {prog.analysis_profile_label}" if prog.analysis_profile_label else "")
+            )
         )
         progress_area.controls = [
             kpis,
             *scope_notes,
             surface_card(
-                f"Progresso Geral — {prog.project_name or 'Projeto'} ({pct_str} concluído desde o baseline)",
+                (
+                    f"Overall Progress — {prog.project_name or 'Project'} ({pct_str} completed since baseline)"
+                    if is_en
+                    else f"Progresso Geral — {prog.project_name or 'Projeto'} ({pct_str} concluído desde o baseline)"
+                ),
                 subtitle=prof_sub,
                 content=ft.Column(
                     spacing=10,
@@ -366,13 +404,26 @@ def build_history_view(
                                         ],
                                     ),
                                     ft.Text(
-                                        f"ID: {r.audit_id}  •  Issues: {r.findings_total} "
-                                        f"(Crit:{crit_c} High:{high_c} Med:{med_c} Low:{low_c})  •  "
-                                        f"Esforço: {r.hours_friendly or '-'}  •  PDF: {'Sim' if r.has_pdf else 'Não'}"
-                                        + (
-                                            f"  •  Perfil: {r.analysis_profile_label}"
-                                            if r.analysis_profile_label
-                                            else (f"  •  {r.migration_label}" if r.migration_label else "")
+                                        (
+                                            f"ID: {r.audit_id}  •  Issues: {r.findings_total} "
+                                            f"(Crit:{crit_c} High:{high_c} Med:{med_c} Low:{low_c})  •  "
+                                            f"Effort: {r.hours_friendly or '-'}  •  PDF: {'Yes' if r.has_pdf else 'No'}"
+                                            + (
+                                                f"  •  Profile: {r.analysis_profile_label}"
+                                                if r.analysis_profile_label
+                                                else (f"  •  {r.migration_label}" if r.migration_label else "")
+                                            )
+                                        )
+                                        if is_en
+                                        else (
+                                            f"ID: {r.audit_id}  •  Issues: {r.findings_total} "
+                                            f"(Crit:{crit_c} High:{high_c} Med:{med_c} Low:{low_c})  •  "
+                                            f"Esforço: {r.hours_friendly or '-'}  •  PDF: {'Sim' if r.has_pdf else 'Não'}"
+                                            + (
+                                                f"  •  Perfil: {r.analysis_profile_label}"
+                                                if r.analysis_profile_label
+                                                else (f"  •  {r.migration_label}" if r.migration_label else "")
+                                            )
                                         ),
                                         size=11,
                                         color=TEXT_MUTED,
@@ -380,7 +431,7 @@ def build_history_view(
                                 ],
                             ),
                             ft.FilledButton(
-                                content="Abrir",
+                                content=t("history.btn.open"),
                                 icon=icon("OPEN_IN_NEW"),
                                 on_click=lambda _ev, _p=r.path: on_open_audit(_p),
                             ),
@@ -388,11 +439,13 @@ def build_history_view(
                     ),
                 )
             )
-        runs_col.controls = cards or [info_banner("Nenhuma execução `audit_*` encontrada nesta pasta.", "info")]
+        runs_col.controls = cards or [info_banner(t("history.no_runs"), "info")]
         page.update()
 
     async def _pick_hist_dir(_e) -> None:
-        chosen = await file_picker.get_directory_path(dialog_title="Selecionar pasta de histórico do projeto")
+        chosen = await file_picker.get_directory_path(
+            dialog_title="Select project history folder" if is_en else "Selecionar pasta de histórico do projeto"
+        )
         if chosen:
             hist_tf.value = chosen
             _load_history()
@@ -409,7 +462,7 @@ def build_history_view(
         if not val.valid:
             page.show_dialog(
                 ft.AlertDialog(
-                    title=ft.Text("Não foi possível re-executar"),
+                    title=ft.Text(t("history.rescan.cannot")),
                     content=ft.Text("\n".join(val.errors)),
                     actions=[ft.FilledButton(content="OK", on_click=lambda _: (page.pop_dialog(), page.update()))],
                 )
@@ -419,7 +472,7 @@ def build_history_view(
 
         pct_txt = ft.Text("5%", size=20, weight=ft.FontWeight.BOLD, color=ACCENT_PRIMARY)
         stg_txt = ft.Text(
-            "Re-executando análise para medir progresso...",
+            t("history.rescan.measuring"),
             size=13,
             color=TEXT_PRIMARY,
             expand=True,
@@ -434,7 +487,7 @@ def build_history_view(
                 spacing=10,
                 controls=[
                     ft.ProgressRing(width=22, height=22, stroke_width=3, color=ACCENT_PRIMARY),
-                    ft.Text("Re-executando Análise...", size=16, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+                    ft.Text(t("history.rescan.running"), size=16, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
                 ],
             ),
             content=ft.Container(
@@ -485,14 +538,14 @@ def build_history_view(
                 modal=True,
                 bgcolor=BG_SURFACE,
                 icon=ft.Icon(icon("CHECK_CIRCLE"), color=ACCENT_SUCCESS, size=38),
-                title=ft.Text("Re-análise Concluída!", weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
-                content=ft.Text(msg if job.success else f"Erro: {job.error_message}", size=13, color=TEXT_PRIMARY),
+                title=ft.Text(t("history.rescan.done_title"), weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+                content=ft.Text(msg if job.success else f"{'Error' if is_en else 'Erro'}: {job.error_message}", size=13, color=TEXT_PRIMARY),
                 actions=[
-                    ft.OutlinedButton(content="Continuar no Histórico", on_click=lambda _: (page.pop_dialog(), page.update())),
+                    ft.OutlinedButton(content=t("history.rescan.stay"), on_click=lambda _: (page.pop_dialog(), page.update())),
                     *(
                         [
                             ft.FilledButton(
-                                content="Abrir Resultados",
+                                content=t("history.rescan.open_results"),
                                 bgcolor=ACCENT_SUCCESS,
                                 color=TEXT_PRIMARY,
                                 on_click=lambda _: (page.pop_dialog(), on_open_audit(job.run_dir)),
@@ -513,7 +566,7 @@ def build_history_view(
 
     def _run_compare(_e) -> None:
         if not baseline_dd.value or not current_dd.value:
-            compare_box.controls = [info_banner("Selecione duas auditorias para comparar.", "warning")]
+            compare_box.controls = [info_banner(t("history.compare.select_two"), "warning")]
             page.update()
             return
         try:
@@ -588,9 +641,9 @@ def build_history_view(
             ft.Row(
                 alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                 controls=[
-                    ft.Text("Histórico e Progresso do Projeto", size=22, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+                    ft.Text(t("history.title"), size=22, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
                     ft.FilledButton(
-                        content="Re-executar Análise Agora",
+                        content=t("history.btn.rescan"),
                         icon=icon("REFRESH"),
                         bgcolor=ACCENT_SUCCESS,
                         color=TEXT_PRIMARY,
@@ -602,14 +655,14 @@ def build_history_view(
                 spacing=8,
                 controls=[
                     hist_tf,
-                    ft.OutlinedButton(content="Pasta", icon=icon("FOLDER_OPEN"), on_click=_pick_hist_dir),
-                    ft.FilledButton(content="Atualizar", icon=icon("SEARCH"), on_click=_load_history),
+                    ft.OutlinedButton(content=t("history.btn.folder"), icon=icon("FOLDER_OPEN"), on_click=_pick_hist_dir),
+                    ft.FilledButton(content=t("history.btn.refresh"), icon=icon("SEARCH"), on_click=_load_history),
                 ],
             ),
             progress_area,
-            surface_card("Execuções Registradas", content=runs_col),
+            surface_card(t("history.card.runs"), content=runs_col),
             surface_card(
-                "Comparação Manual (Quaisquer 2 Execuções)",
+                t("history.card.compare"),
                 content=ft.Column(
                     spacing=12,
                     controls=[
@@ -620,7 +673,7 @@ def build_history_view(
                                 baseline_dd,
                                 current_dd,
                                 ft.FilledButton(
-                                    content="Comparar",
+                                    content=t("history.btn.compare"),
                                     icon=icon("COMPARE_ARROWS"),
                                     bgcolor=ACCENT_PRIMARY,
                                     color=TEXT_PRIMARY,

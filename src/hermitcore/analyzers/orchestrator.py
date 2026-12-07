@@ -22,6 +22,7 @@ from hermitcore.core.consolidator import AuditConsolidator
 from hermitcore.core.contracts import AnalysisContext
 from hermitcore.core.registry import ComponentRegistry, build_default_registry
 from hermitcore.graph.builder import recompute_graph_metrics_and_impact
+from hermitcore.i18n import t as _t
 from hermitcore.languages.common.lexer import LexicalScanArtifacts, scan_c_family_workspace
 from hermitcore.models.audit import AuditResult
 from hermitcore.platform.windows.constants import LEGACY_MSVC_RUNTIMES, STANDARD_WINDOWS_SDK_LIBS
@@ -40,6 +41,8 @@ def run_analyzers_stage(
     on_progress: Callable[[str, str, float], None] | None = None,
 ) -> None:
     """Execute registered language modules, build settings analyzers, platform analyzers, and technology plugins."""
+    loc = config.report_language
+
     def _prog(stage: str, msg: str, pct: float) -> None:
         if on_progress is not None:
             on_progress(stage, msg, pct)
@@ -64,7 +67,7 @@ def run_analyzers_stage(
 
     # 0. Wave 1: Build TranslationUnitContext + ingest compile_commands.json (provides extra -I dirs before lexical scan)
     _t0 = time.perf_counter()
-    _prog("tu_context", "Construindo TranslationUnitContext e lendo compile_commands.json...", 0.32)
+    _prog("tu_context", _t("progress.tu_context", locale=loc), 0.32)
     build_artifacts = build_translation_unit_contexts(context, consolidator)
     _mark_stage("tu_context", _t0)
 
@@ -92,14 +95,14 @@ def run_analyzers_stage(
 
     _t0 = time.perf_counter()
     for idx, lang_mod in enumerate(active_langs):
-        _prog("languages", f"Analisando linguagem: {lang_mod.display_name}...", 0.36 + (0.14 * (idx / max(1, len(active_langs)))))
+        _prog("languages", _t("progress.languages", locale=loc, name=lang_mod.display_name), 0.36 + (0.14 * (idx / max(1, len(active_langs)))))
         logger.debug("Running language module '%s'...", lang_mod.component_id)
         lang_mod.analyze(context, consolidator)
     _mark_stage("languages", _t0)
 
     # 2. Build system settings analysis (Visual Studio/MSBuild, CMake, Makefile, GNAT GPR)
     _t0 = time.perf_counter()
-    _prog("build", "Auditando configurações de build...", 0.52)
+    _prog("build", _t("progress.build", locale=loc), 0.52)
     for build_int in active_registry.build_integrations:
         logger.debug("Running build settings analyzer '%s'...", build_int.component_id)
         build_int.analyze_build_settings(context, consolidator)
@@ -111,7 +114,7 @@ def run_analyzers_stage(
         c_art = scan_c_family_workspace(context, consolidator)
     if c_art.scanned_files or build_artifacts.translation_units:
         _t0 = time.perf_counter()
-        _prog("include_pp", "Analisando Includes v2, Pré-processador e Compatibilidade de Compiladores...", 0.56)
+        _prog("include_pp", _t("progress.include_pp", locale=loc), 0.56)
         run_include_and_preprocessor_analysis(context, consolidator, c_art, build_artifacts)
         run_compiler_compatibility_analysis(context, consolidator, c_art, build_artifacts)
         _mark_stage("include_pp", _t0)
@@ -119,13 +122,13 @@ def run_analyzers_stage(
     # 2c. Wave 2: AST Declaration/Definition Analysis (tree-sitter optional offline engine + stdlib fallback)
     if c_art.scanned_files:
         _t0 = time.perf_counter()
-        _prog("ast_decl", "Analisando AST de declarações e definições C/C++...", 0.59)
+        _prog("ast_decl", _t("progress.ast_decl", locale=loc), 0.59)
         run_ast_declarations_analysis(context, consolidator, c_art)
         _mark_stage("ast_decl", _t0)
 
     # 3. Platform & architecture analyzers (Windows API/PE-COFF/x64, future platforms)
     _t0 = time.perf_counter()
-    _prog("platform", "Analisando plataforma, ABI e binários PE/COFF...", 0.62)
+    _prog("platform", _t("progress.platform", locale=loc), 0.62)
     for plat_an in active_registry.platform_analyzers:
         logger.debug("Running platform analyzer '%s'...", plat_an.component_id)
         plat_an.analyze(context, consolidator)
@@ -133,21 +136,21 @@ def run_analyzers_stage(
 
     # 4. Recompute graph cycles & transitive consumer blast radius with all include/pragma/LoadLibrary/PE edges
     _t0 = time.perf_counter()
-    _prog("graph_recompute", "Recalculando grafo de impacto transitivo...", 0.65)
+    _prog("graph_recompute", _t("progress.graph_recompute", locale=loc), 0.65)
     recompute_graph_metrics_and_impact(result)
     _mark_stage("graph", _t0)
 
     # 4b. Wave 2: Dependency & ABI Compatibility Analysis (reuses cached AST models + finalized project graph)
     if c_art.scanned_files or result.projects:
         _t0 = time.perf_counter()
-        _prog("abi_deps", "Auditando fronteiras ABI, #pragma pack e drift CRT entre projetos...", 0.66)
+        _prog("abi_deps", _t("progress.abi_deps", locale=loc), 0.66)
         run_abi_and_dependencies_analysis(context, consolidator, c_art)
         _mark_stage("abi_deps", _t0)
 
     # 4c. Wave 3: Code Quality (AST complexity) & Offline Security (CWE) Analysis (reuses cached AST models)
     if c_art.scanned_files:
         _t0 = time.perf_counter()
-        _prog("quality_security", "Auditando complexidade (AST) e padrões de segurança CWE...", 0.68)
+        _prog("quality_security", _t("progress.quality_security", locale=loc), 0.68)
         run_code_quality_analysis(context, consolidator, c_art)
         run_security_cwe_analysis(context, consolidator, c_art)
         _mark_stage("quality_security", _t0)
@@ -156,7 +159,7 @@ def run_analyzers_stage(
     active_plugins = active_registry.active_technology_plugins(config)
     _t0 = time.perf_counter()
     for idx, plugin in enumerate(active_plugins):
-        _prog("plugins", f"Executando plugin: {plugin.display_name}...", 0.68 + (0.12 * (idx / max(1, len(active_plugins)))))
+        _prog("plugins", _t("progress.plugins", locale=loc, name=plugin.display_name), 0.68 + (0.12 * (idx / max(1, len(active_plugins)))))
         logger.debug("Running technology plugin '%s'...", plugin.component_id)
         plugin.analyze(context, consolidator)
     _mark_stage("plugins", _t0)
@@ -225,12 +228,12 @@ def run_analyzers_stage(
 
     # 6b. Phase 2 Reference Intelligence: Strict component version extraction + offline SHA-256 SQLite vuln matching
     _t0 = time.perf_counter()
-    _prog("vuln_intel", "Extraindo versões confirmadas e consultando base offline de vulnerabilidades...", 0.80)
+    _prog("vuln_intel", _t("progress.vuln_intel", locale=loc), 0.80)
     run_component_version_and_vuln_intel_analysis(context, consolidator)
     _mark_stage("vuln_intel", _t0)
 
     # 7. Final deterministic ordering and stable ID assignment
-    _prog("consolidate", "Consolidando findings, supressões e estimativas...", 0.82)
+    _prog("consolidate", _t("progress.consolidate", locale=loc), 0.82)
     consolidator.finalize()
 
     # 7b. Wave 3: Transparent inline suppressions (`hermitcore-ignore`) & baseline filtering
@@ -238,7 +241,7 @@ def run_analyzers_stage(
 
     # 8. Wave 1: Compile Risk Prediction (blocking findings x blast radius) & Modernization Readiness Matrix
     _t0 = time.perf_counter()
-    _prog("risk_readiness", "Calculando Risco de Compilação e Matriz de Prontidão...", 0.85)
+    _prog("risk_readiness", _t("progress.risk_readiness", locale=loc), 0.85)
     compute_compile_risk_and_readiness(context)
     _mark_stage("risk_readiness", _t0)
 

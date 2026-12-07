@@ -29,7 +29,7 @@ from frontend.flet_app.verifier_bridge import (
     detect_sandbox_toolchain,
     run_optional_sandbox_verification,
 )
-from hermitcore.service import AffectedFileSummaryDTO, FindingItemDTO, t as _t
+from hermitcore.service import AffectedFileSummaryDTO, FindingItemDTO, get_locale, t as _t
 
 
 def _fmt_hours_short(lo: float, hi: float, friendly: str = "") -> str:
@@ -203,6 +203,7 @@ def build_results_view(
 ) -> ft.Control:
     """Build full-height Results dashboard with Stack Summary, Folder Tree Code Explorer, and direct links."""
     p = palette()
+    is_en = get_locale().startswith("en")
     audit = state.active_audit
 
     def _notify(msg: str) -> None:
@@ -227,13 +228,20 @@ def build_results_view(
         return ft.Column(
             spacing=16,
             controls=[
-                ft.Text("Resultados da Auditoria", size=22, weight=ft.FontWeight.BOLD, color=p.text_primary),
+                ft.Text(
+                    "Audit Results" if is_en else "Resultados da Auditoria",
+                    size=22,
+                    weight=ft.FontWeight.BOLD,
+                    color=p.text_primary,
+                ),
                 info_banner(
-                    "Nenhuma auditoria carregada ainda. Execute uma 'Nova Auditoria' ou abra uma pasta `audit_*` existente.",
+                    "No audit loaded yet. Run a 'New Static Audit' or open an existing `audit_*` folder."
+                    if is_en
+                    else "Nenhuma auditoria carregada ainda. Execute uma 'Nova Auditoria' ou abra uma pasta `audit_*` existente.",
                     "info",
                 ),
                 ft.FilledButton(
-                    content="Abrir Pasta de Auditoria Existente (audit_*)",
+                    content="Open Existing Audit Folder (audit_*)" if is_en else "Abrir Pasta de Auditoria Existente (audit_*)",
                     icon=icon("FOLDER_OPEN"),
                     on_click=_open_existing_audit,
                 ),
@@ -357,9 +365,17 @@ def build_results_view(
                             ],
                         ),
                         ft.Text(
-                            f"Bloqueadores: {verdict.get('blockers_count', 0)}  •  "
-                            f"P/ Destravar: {verdict.get('effort_to_unblock', '0h')}  •  "
-                            f"Risco Compilação: {verdict.get('compile_risk_score', 0)}/100",
+                            (
+                                f"Blockers: {verdict.get('blockers_count', 0)}  •  "
+                                f"To Unblock: {verdict.get('effort_to_unblock', '0h')}  •  "
+                                f"Compile Risk: {verdict.get('compile_risk_score', 0)}/100"
+                            )
+                            if is_en
+                            else (
+                                f"Bloqueadores: {verdict.get('blockers_count', 0)}  •  "
+                                f"P/ Destravar: {verdict.get('effort_to_unblock', '0h')}  •  "
+                                f"Risco Compilação: {verdict.get('compile_risk_score', 0)}/100"
+                            ),
                             size=11,
                             weight=ft.FontWeight.W_600,
                             color=p.text_primary,
@@ -478,7 +494,7 @@ def build_results_view(
                     content=ft.ExpansionTile(
                         leading=ft.Icon(icon("CALCULATE"), size=16, color=p.accent_primary),
                         title=ft.Text(
-                            "Ver cálculo dos scores (Prontidão, Risco de Compilação & Horas)",
+                            _t("results.verdict.calc_scores"),
                             size=11.5,
                             weight=ft.FontWeight.W_600,
                             color=p.accent_primary,
@@ -493,7 +509,11 @@ def build_results_view(
 
         overview_cards.append(
             surface_card(
-                f"Veredito de Prontidão para Upgrade — {verdict.get('status')} ({verdict.get('readiness_score', 0)}%)",
+                (
+                    f"Upgrade Readiness Verdict — {verdict.get('status')} ({verdict.get('readiness_score', 0)}%)"
+                    if is_en
+                    else f"Veredito de Prontidão para Upgrade — {verdict.get('status')} ({verdict.get('readiness_score', 0)}%)"
+                ),
                 subtitle=str(verdict.get("static_disclaimer", "")),
                 content=ft.Column(
                     spacing=8,
@@ -502,7 +522,7 @@ def build_results_view(
                         *(
                             [
                                 ft.Text(
-                                    "Principais bloqueadores para o upgrade:",
+                                    "Top blockers for upgrade:" if is_en else "Principais bloqueadores para o upgrade:",
                                     size=12,
                                     weight=ft.FontWeight.W_600,
                                     color=p.text_muted,
@@ -512,7 +532,9 @@ def build_results_view(
                             if b_rows
                             else [
                                 ft.Text(
-                                    "Nenhum bloqueador estático detectado para o alvo configurado.",
+                                    "No static blockers detected for the configured target."
+                                    if is_en
+                                    else "Nenhum bloqueador estático detectado para o alvo configurado.",
                                     size=12,
                                     color=p.accent_success,
                                     weight=ft.FontWeight.W_600,
@@ -530,7 +552,9 @@ def build_results_view(
                 _t("results.stack.title"),
                 subtitle=_t("results.stack.subtitle"),
                 content=styled_data_table(
-                    ["Dimensão", "Versões / Tecnologias Encontradas", "Detalhes"],
+                    ["Dimension", "Detected Versions / Technologies", "Details"]
+                    if is_en
+                    else ["Dimensão", "Versões / Tecnologias Encontradas", "Detalhes"],
                     [[r["category"], r["detected"], r["details"]] for r in audit.detected_stack],
                 ),
             )
@@ -1821,7 +1845,7 @@ def build_results_view(
                     controls=[
                         ft.TextField(
                             dense=True,
-                            hint_text="Filtrar arquivos...",
+                            hint_text=_t("results.code.filter_files"),
                             border_color=p.border_subtle,
                             expand=True,
                             on_change=lambda e: (nav_state.__setitem__("q", e.control.value or ""), _rebuild_files_nav(), page.update()),
@@ -1830,7 +1854,7 @@ def build_results_view(
                     ],
                 ),
                 ft.Checkbox(
-                    label="Só Bloqueadores / Critical & High",
+                    label=_t("results.code.only_blockers"),
                     value=False,
                     on_change=lambda e: (nav_state.__setitem__("only_high", bool(e.control.value)), _rebuild_files_nav(), page.update()),
                 ),
@@ -1993,9 +2017,9 @@ def build_results_view(
                 ),
             ),
             actions=[
-                ft.OutlinedButton(content="Fechar", on_click=_close_dlg),
+                ft.OutlinedButton(content=_t("scan.done.btn_close"), on_click=_close_dlg),
                 ft.FilledButton(
-                    content="Copiar Prompt",
+                    content=_t("results.agent_pack.copy_prompt"),
                     icon=icon("CONTENT_COPY"),
                     bgcolor=p.accent_primary,
                     color="#FFFFFF",
@@ -2053,7 +2077,7 @@ def build_results_view(
                                 overflow=ft.TextOverflow.ELLIPSIS,
                             ),
                             ft.OutlinedButton(
-                                content="Prompt p/ IA",
+                                content=_t("results.agent_pack.prompt_btn"),
                                 icon=icon("SMART_TOY"),
                                 on_click=lambda _e, _at=at: _open_agent_prompt_dialog(_at),
                             ),
@@ -2064,14 +2088,14 @@ def build_results_view(
         agent_pack_list_col.controls = rows_pk
 
     agent_mode_dd = ft.Dropdown(
-        label="Granularidade para Agentes",
+        label=_t("results.agent_pack.granularity"),
         dense=True,
         width=260,
         value=agent_pack_state["mode"],
         options=[
-            ft.DropdownOption(key="roadmap", text="Por Tarefa do Roadmap"),
-            ft.DropdownOption(key="rule", text="Por Regra"),
-            ft.DropdownOption(key="file", text="Por Arquivo (100% Paralelo)"),
+            ft.DropdownOption(key="roadmap", text=_t("results.agent_pack.mode.roadmap")),
+            ft.DropdownOption(key="rule", text=_t("results.agent_pack.mode.rule")),
+            ft.DropdownOption(key="file", text=_t("results.agent_pack.mode.file")),
         ],
         on_select=lambda e: agent_pack_state.__setitem__("mode", e.control.value or "roadmap"),
     )
@@ -2184,7 +2208,7 @@ def build_results_view(
                 agent_badges.append(_meta_pill("Patch .diff incluso", "#2DD4BF"))
             agent_badges.append(
                 ft.OutlinedButton(
-                    content="Prompt p/ IA",
+                    content=_t("results.agent_pack.prompt_btn"),
                     icon=icon("SMART_TOY"),
                     on_click=lambda _e, _at=matched_agent_task: _open_agent_prompt_dialog(_at),
                 )
@@ -2440,22 +2464,22 @@ def build_results_view(
         page.update()
 
     domain_filter = ft.Dropdown(
-        label="Natureza",
+        label=_t("results.filter.domain"),
         dense=True,
         value="ALL",
         width=200,
         options=[
-            ft.DropdownOption(key="ALL", text="Todas"),
-            ft.DropdownOption(key="migration", text="Apenas Migração"),
-            ft.DropdownOption(key="security", text="Apenas Segurança CWE"),
-            ft.DropdownOption(key="compliance", text="Apenas MISRA / ISO CERT"),
-            ft.DropdownOption(key="quality", text="Apenas Qualidade & AST"),
-            ft.DropdownOption(key="abi", text="Apenas ABI / Build"),
+            ft.DropdownOption(key="ALL", text="All" if is_en else "Todas"),
+            ft.DropdownOption(key="migration", text="Migration Only" if is_en else "Apenas Migração"),
+            ft.DropdownOption(key="security", text="Security CWE Only" if is_en else "Apenas Segurança CWE"),
+            ft.DropdownOption(key="compliance", text="MISRA / ISO CERT Only" if is_en else "Apenas MISRA / ISO CERT"),
+            ft.DropdownOption(key="quality", text="Quality & AST Only" if is_en else "Apenas Qualidade & AST"),
+            ft.DropdownOption(key="abi", text="ABI / Build Only" if is_en else "Apenas ABI / Build"),
         ],
         on_select=lambda e: (findings_domain_state.__setitem__("domain", e.control.value or "ALL"), _rebuild_findings_list()),
     )
     sev_filter = ft.Dropdown(
-        label="Severidade",
+        label=_t("results.filter.severity"),
         dense=True,
         value=state.filter_severity,
         width=150,
@@ -2463,7 +2487,7 @@ def build_results_view(
         on_select=lambda e: (setattr(state, "filter_severity", e.control.value or "ALL"), _rebuild_findings_list()),
     )
     comp_filter = ft.Dropdown(
-        label="Componente",
+        label=_t("results.filter.component"),
         dense=True,
         value=state.filter_component,
         width=210,
@@ -2472,7 +2496,7 @@ def build_results_view(
         on_select=lambda e: (setattr(state, "filter_component", e.control.value or "ALL"), _rebuild_findings_list()),
     )
     search_tf = ft.TextField(
-        label="Buscar regra, projeto ou texto...",
+        label=_t("results.filter.search"),
         dense=True,
         value=state.filter_search,
         expand=True,
@@ -3263,8 +3287,8 @@ def build_results_view(
                 )
             cards.append(
                 surface_card(
-                    "Guia de Dimensões de Qualidade — Manutenção vs. Testabilidade vs. Arquitetura vs. Performance",
-                    subtitle="Como interpretar os indicadores estruturais extraídos via AST offline antes de priorizar refatorações.",
+                    _t("results.quality.guide_title"),
+                    subtitle=_t("results.quality.guide_subtitle"),
                     content=ft.Row(wrap=True, spacing=10, run_spacing=10, controls=guide_boxes),
                 )
             )
@@ -4468,7 +4492,8 @@ def build_results_view(
     mig_desc = ""
     if audit.migration_profile:
         mp = audit.migration_profile
-        mig_desc = f" | Perfil: {mp.get('source_language', 'auto')} ({mp.get('source_standard', 'auto')}) -> {mp.get('target_language', 'same')} ({mp.get('target_standard', 'auto')})"
+        prof_lbl = "Profile" if is_en else "Perfil"
+        mig_desc = f" | {prof_lbl}: {mp.get('source_language', 'auto')} ({mp.get('source_standard', 'auto')}) -> {mp.get('target_language', 'same')} ({mp.get('target_standard', 'auto')})"
 
     return ft.Column(
         expand=True,
@@ -4480,8 +4505,8 @@ def build_results_view(
                     ft.Column(
                         spacing=2,
                         controls=[
-                            ft.Text(f"Auditoria: {audit.audit_id}", size=19, weight=ft.FontWeight.BOLD, color=p.text_primary),
-                            ft.Text(f"Raiz: {audit.root_path}{mig_desc}", size=11, color=p.text_muted),
+                            ft.Text(f"{'Audit' if is_en else 'Auditoria'}: {audit.audit_id}", size=19, weight=ft.FontWeight.BOLD, color=p.text_primary),
+                            ft.Text(f"{'Root' if is_en else 'Raiz'}: {audit.root_path}{mig_desc}", size=11, color=p.text_muted),
                         ],
                     ),
                     ft.Row(
@@ -4489,12 +4514,12 @@ def build_results_view(
                         spacing=8,
                         controls=[
                             ft.OutlinedButton(
-                                content="Validar com Clang/Compilador (Sandbox)",
+                                content=_t("results.btn.sandbox_verify"),
                                 icon=icon("VERIFIED_USER"),
                                 on_click=_open_sandbox_verifier_dialog,
                             ),
                             ft.OutlinedButton(
-                                content="Abrir Outra Auditoria",
+                                content=_t("results.btn.open_other"),
                                 icon=icon("FOLDER_OPEN"),
                                 on_click=_open_existing_audit,
                             ),

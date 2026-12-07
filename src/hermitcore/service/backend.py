@@ -28,7 +28,7 @@ from hermitcore.history import (
     run_environment_diagnostics,
     save_preferences,
 )
-from hermitcore.i18n import list_locales, normalize_locale, set_locale
+from hermitcore.i18n import list_locales, normalize_locale, set_locale, t as _t
 from hermitcore.languages.common.standards import LANGUAGE_STANDARD_TIMELINES
 from hermitcore.models.finding import VALID_SEVERITIES
 from hermitcore.analyzers.effort import (
@@ -298,11 +298,13 @@ class AuditBackendService:
         request: ScanRequest,
         on_progress: ProgressCallback | None = None,
     ) -> ScanJobResult:
+        loc = normalize_locale(getattr(request, "report_language", "pt-BR"))
+
         def _emit(stage: str, msg: str, pct: float) -> None:
             if on_progress is not None:
                 on_progress(ScanProgressEvent(stage=stage, message=msg, percent=pct))
 
-        _emit("validate", "Validando caminhos e fronteira somente leitura...", 0.05)
+        _emit("validate", _t("progress.validate", locale=loc), 0.05)
         sess = get_active_session()
         sess.log_activity(
             "scan.start",
@@ -357,7 +359,11 @@ class AuditBackendService:
             self.save_workspace_preferences(str(root), str(out))
 
             verdict = extract_upgrade_verdict_from_result(result)
-            _emit("done", f"Análise concluída: {len(result.findings)} finding(s) | {len(result.roadmap_tasks)} tarefa(s).", 1.0)
+            _emit(
+                "done",
+                _t("progress.done", locale=loc, findings=len(result.findings), tasks=len(result.roadmap_tasks)),
+                1.0,
+            )
             sess.log_activity(
                 "scan.complete",
                 details={
@@ -399,7 +405,7 @@ class AuditBackendService:
             )
         except Exception as exc:
             sess.log_error("scan.error", exc)
-            _emit("error", f"Falha na auditoria: {exc}", 1.0)
+            _emit("error", _t("progress.error", locale=loc, error=exc), 1.0)
             return ScanJobResult(success=False, exit_code=2, error_message=str(exc))
 
     def list_history(self, output_dir: str) -> list[AuditRunOverview]:

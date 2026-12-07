@@ -24,6 +24,7 @@ from frontend.flet_app.state import AuditAppState
 from frontend.flet_app.theme import get_theme_label, icon, list_theme_options, palette
 from hermitcore.service import (
     RuleCatalogEntryDTO,
+    get_locale,
     list_locales,
     normalize_locale,
     normalize_theme_mode,
@@ -44,6 +45,7 @@ def build_settings_view(
 ) -> ft.Control:
     """Build the 'Configurações e Ambiente' screen with Unified JSON Export/Import and Safe Rule Editor."""
     p = palette()
+    is_en = get_locale().startswith("en")
     save_feedback = ft.Column(spacing=6)
 
     # =========================================================================
@@ -65,7 +67,7 @@ def build_settings_view(
         _apply_selected_theme(str(e.control.value or "system"))
 
     theme_dd = ft.Dropdown(
-        label="Tema do Aplicativo",
+        label="App Theme" if is_en else "Tema do Aplicativo",
         value=current_theme_mode,
         width=280,
         options=[
@@ -193,7 +195,7 @@ def build_settings_view(
         [p.bg_primary, p.bg_surface, p.accent_primary, p.accent_success, p.accent_danger],
     )
     select_theme_btn = ft.FilledButton(
-        content=f"Selecionar Tema ({get_theme_label(current_theme_mode)})",
+        content=f"{'Select Theme' if is_en else 'Selecionar Tema'} ({get_theme_label(current_theme_mode)})",
         icon=icon("PALETTE"),
         bgcolor=p.accent_primary,
         color="#FFFFFF",
@@ -201,30 +203,30 @@ def build_settings_view(
     )
 
     font_dd = ft.Dropdown(
-        label="Tamanho da Fonte no Código",
+        label="Code Font Size" if is_en else "Tamanho da Fonte no Código",
         value=str(state.code_font_size),
         width=200,
         options=[ft.DropdownOption(key=str(sz), text=f"{sz} px") for sz in (10, 11, 12, 13, 14, 16)],
         on_select=lambda e: (setattr(state, "code_font_size", int(e.control.value or 12)), state.save_app_settings()),
     )
     max_mb_dd = ft.Dropdown(
-        label="Limite Máx. de Arquivo no Code Explorer",
+        label="Code Explorer Max File Limit" if is_en else "Limite Máx. de Arquivo no Code Explorer",
         value=str(int(round(state.source_max_mb))),
         width=250,
         options=[ft.DropdownOption(key=str(mb), text=f"{mb} MB") for mb in (4, 8, 16, 32, 64)],
         on_select=lambda e: (setattr(state, "source_max_mb", float(e.control.value or 16)), state.save_app_settings()),
     )
     ctx_dd = ft.Dropdown(
-        label="Linhas de Contexto (Arquivos Grandes)",
+        label="Context Lines (Large Files)" if is_en else "Linhas de Contexto (Arquivos Grandes)",
         value=str(state.source_context_lines),
         width=250,
-        options=[ft.DropdownOption(key=str(n), text=f"±{n} linhas") for n in (5, 10, 15, 25)],
+        options=[ft.DropdownOption(key=str(n), text=f"±{n} {'lines' if is_en else 'linhas'}") for n in (5, 10, 15, 25)],
         on_select=lambda e: (setattr(state, "source_context_lines", int(e.control.value or 10)), state.save_app_settings()),
     )
 
     # Auto-persisted paths (saved immediately into unified JSON)
     default_root_tf = ft.TextField(
-        label="Pasta Raiz do Projeto (último projeto auditado)",
+        label="Project Root Folder (last audited project)" if is_en else "Pasta Raiz do Projeto (último projeto auditado)",
         value=state.root_path,
         expand=True,
         border_color=p.border_subtle,
@@ -232,7 +234,7 @@ def build_settings_view(
         on_blur=lambda _e: state.save_app_settings(),
     )
     default_out_tf = ft.TextField(
-        label="Pasta Padrão de Saída / Histórico das Auditorias",
+        label="Default Output / Audit History Folder" if is_en else "Pasta Padrão de Saída / Histórico das Auditorias",
         value=state.output_dir,
         expand=True,
         border_color=p.border_subtle,
@@ -243,7 +245,7 @@ def build_settings_view(
         on_blur=lambda _e: state.save_app_settings(),
     )
     default_cfg_tf = ft.TextField(
-        label="Arquivo de Configuração Extra TOML/JSON (opcional)",
+        label="Extra TOML/JSON Configuration File (optional)" if is_en else "Arquivo de Configuração Extra TOML/JSON (opcional)",
         value=state.config_path,
         expand=True,
         border_color=p.border_subtle,
@@ -429,9 +431,12 @@ def build_settings_view(
                 ),
             ),
             surface_card(
-                "Configuração Unificada (JSON) — Exportar & Importar",
+                t("settings.json.card_title"),
                 subtitle=(
-                    f"Todas as preferências, caminhos de pastas, overrides de regras e regras customizadas ficam em um único JSON: "
+                    f"All preferences, folder paths, rule overrides, and custom rules are stored in a single JSON file: "
+                    f"{state.preferences_file or '~/.hermitcore/preferences.json'}"
+                    if is_en
+                    else f"Todas as preferências, caminhos de pastas, overrides de regras e regras customizadas ficam em um único JSON: "
                     f"{state.preferences_file or '~/.hermitcore/preferences.json'}"
                 ),
                 content=ft.Column(
@@ -442,19 +447,19 @@ def build_settings_view(
                             spacing=10,
                             controls=[
                                 ft.FilledButton(
-                                    content="Salvar Tudo no JSON",
+                                    content=t("settings.json.save_all"),
                                     icon=icon("SAVE"),
                                     bgcolor=p.accent_primary,
                                     color="#FFFFFF",
                                     on_click=_save_all,
                                 ),
                                 ft.OutlinedButton(
-                                    content="Exportar Configurações (.json)",
+                                    content=t("settings.json.export"),
                                     icon=icon("DOWNLOAD"),
                                     on_click=_export_json,
                                 ),
                                 ft.OutlinedButton(
-                                    content="Importar Configurações (.json)",
+                                    content=t("settings.json.import"),
                                     icon=icon("UPLOAD_FILE"),
                                     on_click=_import_json,
                                 ),
@@ -465,8 +470,8 @@ def build_settings_view(
                 ),
             ),
             surface_card(
-                "Caminhos de Pastas Persistidos",
-                subtitle="Salvos automaticamente no JSON a cada seleção/alteração para não se perderem ao reabrir o app.",
+                t("settings.paths.card_title"),
+                subtitle=t("settings.paths.card_subtitle"),
                 content=ft.Column(
                     spacing=10,
                     controls=[
@@ -474,29 +479,33 @@ def build_settings_view(
                             spacing=8,
                             controls=[
                                 default_root_tf,
-                                ft.OutlinedButton(content="Escolher Raiz", icon=icon("FOLDER_OPEN"), on_click=_pick_default_root),
+                                ft.OutlinedButton(content=t("settings.paths.pick_root"), icon=icon("FOLDER_OPEN"), on_click=_pick_default_root),
                             ],
                         ),
                         ft.Row(
                             spacing=8,
                             controls=[
                                 default_out_tf,
-                                ft.OutlinedButton(content="Escolher Saída", icon=icon("FOLDER_OPEN"), on_click=_pick_default_out),
+                                ft.OutlinedButton(content=t("settings.paths.pick_out"), icon=icon("FOLDER_OPEN"), on_click=_pick_default_out),
                             ],
                         ),
                         ft.Row(
                             spacing=8,
                             controls=[
                                 default_cfg_tf,
-                                ft.OutlinedButton(content="Escolher Arquivo", icon=icon("ARTICLE"), on_click=_pick_default_cfg),
+                                ft.OutlinedButton(content=t("settings.paths.pick_cfg"), icon=icon("ARTICLE"), on_click=_pick_default_cfg),
                             ],
                         ),
                     ],
                 ),
             ),
             surface_card(
-                "Aparência & Visualizador de Código",
-                subtitle="Escolha o tema de cores (catálogo JSON) ou siga o Windows; ajuste limites para headers grandes e fonte.",
+                t("settings.appearance.card_title"),
+                subtitle=(
+                    "Choose a color theme (JSON catalog) or follow Windows; adjust large-header limits and code font."
+                    if is_en
+                    else "Escolha o tema de cores (catálogo JSON) ou siga o Windows; ajuste limites para headers grandes e fonte."
+                ),
                 content=ft.Column(
                     spacing=12,
                     controls=[
@@ -1210,7 +1219,7 @@ def build_settings_view(
             pass
 
     only_err_cb = ft.Checkbox(
-        label="Apenas Erros",
+        label=t("settings.logs.only_errors"),
         value=False,
         on_change=lambda e: (
             logs_filter_state.__setitem__("errors_only", bool(e.control.value)),
@@ -1225,13 +1234,22 @@ def build_settings_view(
         spacing=14,
         controls=[
             info_banner(
-                "Frontend Flet isolado em `frontend/flet_app/`, consumindo exclusivamente `AuditBackendProtocol` "
-                "(`src/hermitcore/service/`). Núcleo 100% offline, somente leitura e substituível.",
+                (
+                    "Isolated Flet frontend under `frontend/flet_app/`, consuming exclusively `AuditBackendProtocol` "
+                    "(`src/hermitcore/service/`). 100% offline, read-only, and replaceable core."
+                    if is_en
+                    else "Frontend Flet isolado em `frontend/flet_app/`, consumindo exclusivamente `AuditBackendProtocol` "
+                    "(`src/hermitcore/service/`). Núcleo 100% offline, somente leitura e substituível."
+                ),
                 "success",
             ),
             surface_card(
                 t("settings.logs.title"),
-                subtitle="Registro JSONL compacto por sessão (máx. 1 MiB/sessão · retenção de 30 arquivos · fora dos projetos auditados).",
+                subtitle=(
+                    "Compact per-session JSONL log (max 1 MiB/session · 30 files retention · outside audited projects)."
+                    if is_en
+                    else "Registro JSONL compacto por sessão (máx. 1 MiB/sessão · retenção de 30 arquivos · fora dos projetos auditados)."
+                ),
                 trailing=ft.Row(
                     tight=True,
                     spacing=8,
@@ -1250,12 +1268,18 @@ def build_settings_view(
                 content=ft.Column(spacing=8, controls=[logs_meta_lbl, logs_events_col]),
             ),
             surface_card(
-                "Diagnóstico Passivo do Ambiente (doctor)",
-                content=styled_data_table(["Item", "Valor Detectado"], diag_rows),
+                t("settings.env.doctor_title"),
+                content=styled_data_table(
+                    ["Item", "Detected Value"] if is_en else ["Item", "Valor Detectado"],
+                    diag_rows,
+                ),
             ),
             surface_card(
-                f"Catálogo Registrado no Backend ({cat.tool_name} v{cat.tool_version})",
-                content=styled_data_table(["Dimensão", "ID", "Descrição"], comp_rows),
+                t("settings.env.catalog_title", tool_name=cat.tool_name, tool_version=cat.tool_version),
+                content=styled_data_table(
+                    ["Dimension", "ID", "Description"] if is_en else ["Dimensão", "ID", "Descrição"],
+                    comp_rows,
+                ),
             ),
         ],
     )

@@ -53,6 +53,8 @@ def summarize_detected_stack(inventory: dict[str, Any]) -> list[dict[str, str]]:
     detected_langs: list[str] = []
     declared_stds: list[str] = []
     std_origins: list[str] = []
+    inferred_cpp_disp = ""
+    inferred_cpp_signals: list[str] = []
     for s in sections:
         if s.get("dimension") == "language" and s.get("detected"):
             dname = str(s.get("display_name", s.get("component_id", "")))
@@ -63,6 +65,10 @@ def summarize_detected_stack(inventory: dict[str, Any]) -> list[dict[str, str]]:
                 h_cnt = int(m.get("cpp_headers", 0) or 0) + int(m.get("ambiguous_headers", 0) or 0)
                 tot = s_cnt + h_cnt
                 detected_langs.append(f"{dname} ({tot} arq.: {s_cnt} fonte, {h_cnt} header)" if tot else dname)
+                inferred_cpp_disp = str(m.get("inferred_min_standard_display") or "").strip()
+                raw_sigs = m.get("inferred_standard_signals") or []
+                if isinstance(raw_sigs, list):
+                    inferred_cpp_signals = [str(x) for x in raw_sigs if str(x).strip()]
             elif cid == "language.c":
                 s_cnt = int(m.get("c_source_files", 0) or 0)
                 h_cnt = int(m.get("c_headers", 0) or 0)
@@ -103,11 +109,15 @@ def summarize_detected_stack(inventory: dict[str, Any]) -> list[dict[str, str]]:
             if build_cnt
             else "Sem arquivos de build declarando padrão ISO explícito"
         )
+    inferred_txt = ""
+    if inferred_cpp_disp:
+        sig_note = f" ({', '.join(inferred_cpp_signals[:2])})" if inferred_cpp_signals else ""
+        inferred_txt = f" | Inferido no código-fonte: mínimo {inferred_cpp_disp}{sig_note}"
     rows.append(
         {
             "category": "Linguagens Detectadas",
             "detected": lang_txt,
-            "details": f"Padrão no build: {std_txt}",
+            "details": f"Padrão no build: {std_txt}{inferred_txt}",
         }
     )
 

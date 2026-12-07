@@ -24,16 +24,26 @@ def catalog_other_third_party_deps(
 
     for proj in result.projects:
         for dep in proj.link_dependencies:
-            dname = Path(dep.replace("\\", "/")).name
+            raw_dep = str(dep or "").strip()
+            if (
+                not raw_dep
+                or raw_dep.startswith(("-", "$", "/", "@"))
+                or "$<" in raw_dep
+                or "${" in raw_dep
+            ):
+                continue
+            dname = Path(raw_dep.replace("\\", "/")).name
             dl = dname.lower()
             if (
-                dl in standard_os_libs
+                not dname
+                or dname.startswith(("-", "$"))
+                or dl in standard_os_libs
                 or dl.startswith("boost_")
                 or dl.startswith("libboost_")
                 or TOOLKITPRO_LIB_RE.match(dname)
                 or _match_qt_lib(dname, qt_modules) is not None
                 or Path(dl).stem in ws_stems
-                or dep.startswith("cmake_package:")
+                or raw_dep.startswith("cmake_package:")
             ):
                 continue
             b_art = bins_by_name.get(dl)

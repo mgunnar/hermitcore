@@ -567,6 +567,7 @@ class AuditBackendService:
             suggested_patch_files_count=canonical.patches.files_count,
             suggested_patch_hunks_count=canonical.patches.hunks_count,
             suggested_patch_content=canonical.patches.diff_content,
+            reference_snapshot=dict(meta.get("reference_snapshot", {}) or {}),
         )
 
     def filter_findings(

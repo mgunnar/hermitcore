@@ -16,6 +16,7 @@ from hermitcore.config import AuditConfig
 from hermitcore.core.registry import ComponentRegistry, build_default_registry
 from hermitcore.discovery.orchestrator import run_discovery_stage
 from hermitcore.graph.builder import run_graph_stage
+from hermitcore.knowledge.snapshots import build_audit_reference_snapshot
 from hermitcore.logging_config import configure_logging
 from hermitcore.models.audit import AuditMetadata, AuditResult, CoverageStats
 from hermitcore.reporting.writer import write_all_reports
@@ -151,6 +152,7 @@ def run_audit_pipeline(
             analysis_profile_hash=profile_hash,
             analysis_profile_label=profile_label,
             scan_parameters=scan_params,
+            reference_snapshot=build_audit_reference_snapshot(vuln_db_dir=config.vuln_db_dir or None),
         )
 
         result = AuditResult(metadata=metadata, coverage=coverage)

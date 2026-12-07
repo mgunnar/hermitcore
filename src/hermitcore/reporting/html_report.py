@@ -465,6 +465,7 @@ def _collect_html_payload(audit_dir: Path) -> dict[str, Any]:
             "migration_profile": dict(meta.get("migration_profile", {}) or {}),
             "detected_stack": canonical.detected_stack,
             "reference_catalog": get_reference_catalog_status(),
+            "reference_snapshot": dict(meta.get("reference_snapshot", {}) or {}),
             "solutions_count": len(inv.get("solutions", []) or []),
             "projects_count": len(inv.get("projects", []) or []),
             "files_analyzed": int(cov.get("files_analyzed", 0) or 0),
@@ -1301,6 +1302,32 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         </div>
       </div>`;
 
+    const RS = M.reference_snapshot || {};
+    let refSnapHtml = "";
+    if (RS && Object.keys(RS).length) {
+      const cwe = RS.mitre_cwe || {};
+      const iso = RS.iso_cpp || {};
+      const cg = RS.cpp_core_guidelines || {};
+      const cert = RS.sei_cert || {};
+      const vuln = RS.vuln_intel || {};
+      const snapItems = [
+        cwe.version ? `<li><strong>MITRE CWE:</strong> <code>v${esc(cwe.version)}</code> &middot; Schema <code>${esc(cwe.schema || "7.0")}</code> (${esc(cwe.origin || "builtin")} &middot; SHA-256 <code>${esc(String(cwe.sha256 || "").slice(0, 12))}</code>)</li>` : "",
+        iso.standard ? `<li><strong>ISO C++:</strong> <code>${esc(iso.standard)}</code> (${esc(iso.status || "published")}${iso.wg21_draft_commit ? ` &middot; WG21 Draft <code>${esc(String(iso.wg21_draft_commit).slice(0, 12))}</code> (rascunho)` : ""})</li>` : "",
+        cg.version ? `<li><strong>C++ Core Guidelines:</strong> <code>v${esc(cg.version)}</code> &middot; Commit <code>${esc(cg.commit_sha || "builtin")}</code></li>` : "",
+        cert.version ? `<li><strong>SEI CERT C/C++:</strong> <code>v${esc(cert.version)}</code> (${esc(cert.origin || "builtin")})</li>` : "",
+        vuln.available && vuln.integrity_ok
+          ? `<li><strong>OSV + CISA KEV + CVSS:</strong> <code>v${esc(vuln.bundle_version || "1.0")}</code> &middot; Snapshot <code>${esc(vuln.fetched_at || "n/d")}</code> (${vuln.vulnerabilities_count || 0} vulns / ${vuln.kev_enriched_count || 0} KEV)</li>`
+          : `<li><strong>OSV + CISA KEV + CVSS:</strong> <span style="color:var(--muted);">n&atilde;o provisionado</span></li>`
+      ].filter(Boolean).join("");
+      refSnapHtml = `
+        <div class="card" style="padding:10px 16px;">
+          <details>
+            <summary style="cursor:pointer;font-weight:700;font-size:13px;color:#93c5fd;">Reference Snapshot desta Auditoria (Reprodutibilidade Offline)</summary>
+            <ul style="margin:8px 0 2px 18px;padding:0;font-size:12px;line-height:1.7;">${snapItems}</ul>
+          </details>
+        </div>`;
+    }
+
     ovEl.innerHTML = `
       <div class="card" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
         <div>
@@ -1318,6 +1345,8 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
       ${verdictCardHtml}
 
       ${domStripHtml}
+
+      ${refSnapHtml}
 
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:14px;">
         ${sevCards}

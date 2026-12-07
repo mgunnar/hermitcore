@@ -149,6 +149,45 @@
         "c",
         "cpp"
       ]
+    },
+    "MISRA-CPP-21.6-C-ALLOC-IN-CPP": {
+      "standard": "MISRA C++:2023 / CERT C++",
+      "official_ref": "MISRA C++:2023 Rule 21.6.1 | CERT MEM51-CPP",
+      "obligation": "Required",
+      "profiles": [
+        "all",
+        "misra_cpp_2023",
+        "iso_cert"
+      ],
+      "languages": [
+        "cpp"
+      ]
+    },
+    "ISO-CERT-INSECURE-MEMSET-ZEROIZE": {
+      "standard": "ISO/IEC TS 17961 (CERT C/C++)",
+      "official_ref": "CERT MSC06-C | CWE-14",
+      "obligation": "Required",
+      "profiles": [
+        "all",
+        "iso_cert"
+      ],
+      "languages": [
+        "c",
+        "cpp"
+      ]
+    },
+    "ISO-CERT-HARDCODED-CREDENTIAL": {
+      "standard": "MITRE CWE / CERT",
+      "official_ref": "CWE-798",
+      "obligation": "Required",
+      "profiles": [
+        "all",
+        "iso_cert"
+      ],
+      "languages": [
+        "c",
+        "cpp"
+      ]
     }
   }
 }

@@ -45,7 +45,7 @@ py -3.11 -W error::RuntimeWarning -m pytest tests/unit/test_service_backend_and_
 py -3.11 -m pytest -q
 ```
 - Sempre adicione/atualize testes isolando `HERMITCORE_HOME` via `monkeypatch.setenv("HERMITCORE_HOME", str(tmp_path / "hc_home"))`.
-- Siga `GIT_WORKFLOW.md` para branch, commit e push. **Nunca trabalhe na `main`.**
+- Siga `GIT_WORKFLOW.md` para branch, commit e push: **sempre** integre com `merge --no-ff` em `develop` e execute `git push origin develop` após testes 100% verdes (sem precisar perguntar). **Nunca trabalhe nem faça push na `main`.**
 
 ## 7. Quando Parar e Perguntar
 Pare **somente** se:

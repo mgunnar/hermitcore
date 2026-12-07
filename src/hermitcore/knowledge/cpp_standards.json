@@ -178,6 +178,11 @@
       "breaking_in": "c++20",
       "replacement": "std::filesystem::path(std::u8string_view(...))"
     },
+    "CPP20-STD-REL-OPS": {
+      "deprecated_in": "c++20",
+      "breaking_in": "c++20",
+      "replacement": "C++20 operator<=> (= default) or explicit relational operators"
+    },
     "CPP-MEMSET-ON-OBJECT": {
       "deprecated_in": "",
       "breaking_in": "c++11",

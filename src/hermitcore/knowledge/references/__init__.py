@@ -221,7 +221,20 @@ _EXACT_RULE_REFS: dict[str, tuple[str, ...]] = {
     "CPP-USING-NAMESPACE-HEADER": ("CPP-CG:SF.7",),
     "CPP-DESTRUCTOR-THROW": ("ISO-CPP11", "CERT-CPP:ERR55-CPP"),
     "CPP-MEMSET-NONTRIVIAL": ("CERT-CPP:OOP57-CPP", "CWE-758"),
-    "CPP-MODERNIZATION-NULL": ("ISO-CPP11", "CPP-CG:ES.49"),
+    "CPP-MODERNIZATION-NULL": ("ISO-CPP11", "CPP-CG:R.1", "CPP-CG:ES.49"),
+    "CPP-THROW-RAW-POINTER": ("CWE-401", "CPP-CG:R.1"),
+    "CPP-CATCH-BY-VALUE": ("ISO-CPP11",),
+    "CPP-EMPTY-CATCH-ALL": ("CWE-758",),
+    "CPP-DELETE-THIS": ("CPP-CG:R.1", "CWE-416", "CERT-CPP:MEM50-CPP"),
+    "CPP-VOID-PTR-DELETE": ("CWE-758", "CERT-CPP:OOP52-CPP"),
+    "CPP20-STD-REL-OPS": ("ISO-CPP20",),
+    "CPP-THREAD-DETACH": ("CPP-CG:CP.20", "CWE-416"),
+    "C-UNCHECKED-REALLOC-OVERWRITE": ("CWE-401", "CERT-C:MEM35-C"),
+    "C-MEMSET-SWAPPED-ARGS": ("CWE-665", "CWE-758"),
+    "C-UNSAFE-GETENV-USAGE": ("CWE-362", "ISO-C11"),
+    "MISRA-CPP-21.6-C-ALLOC-IN-CPP": ("CPP-CG:R.1", "CERT-CPP:MEM50-CPP"),
+    "ISO-CERT-INSECURE-MEMSET-ZEROIZE": ("CWE-758", "ISO-C23"),
+    "ISO-CERT-HARDCODED-CREDENTIAL": ("CWE-20",),
     "C-REMOVED-GETS": ("ISO-C11", "CERT-C:STR31-C", "CWE-242", "CWE-120"),
     "C-UNSAFE-STRCPY-SPRINTF": ("CERT-C:STR31-C", "CWE-120", "CWE-676"),
     "C-SCANF-UNBOUNDED": ("CERT-C:STR31-C", "CWE-120"),
@@ -238,6 +251,19 @@ _EXACT_RULE_REFS: dict[str, tuple[str, ...]] = {
 
 _CWE_TOKEN_RE = re.compile(r"\bCWE-(\d+)\b", re.IGNORECASE)
 _CERT_TOKEN_RE = re.compile(r"\b([A-Z]{3}\d{2}-(?:CPP|C))\b")
+_CPP_CG_TOKEN_RE = re.compile(r"\b(C\.\d+|F\.\d+|SF\.\d+|ES\.\d+|R\.\d+|CP\.\d+|I\.\d+|SL\.str\.\d+|T\.\d+)\b")
+
+_CPP_CG_ALIASES: dict[str, str] = {
+    "R.11": "CPP-CG:R.1",
+    "ES.47": "CPP-CG:ES.49",
+    "C.2": "CPP-CG:C.1",
+    "SF.11": "CPP-CG:SF.8",
+    "CP.44": "CPP-CG:CP.20",
+    "I.11": "CPP-CG:I.2",
+    "SL.str.2": "CPP-CG:SL.str.1",
+    "F.20": "CPP-CG:F.16",
+    "T.10": "CPP-CG:T.1",
+}
 
 
 def resolve_references_for_rule(
@@ -289,6 +315,10 @@ def resolve_references_for_rule(
             tok = m.group(1)
             pref = "CERT-CPP" if tok.endswith("-CPP") else "CERT-C"
             _add(f"{pref}:{tok}")
+        if "core guidelines" in standard_ref.lower() or "cpp-cg" in standard_ref.lower():
+            for m in _CPP_CG_TOKEN_RE.finditer(standard_ref):
+                tok = m.group(1)
+                _add(_CPP_CG_ALIASES.get(tok, f"CPP-CG:{tok}"))
         if "14882:2011" in standard_ref or "C++11" in standard_ref:
             _add("ISO-CPP11")
         if "14882:2014" in standard_ref or "C++14" in standard_ref:

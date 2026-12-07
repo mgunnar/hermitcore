@@ -321,7 +321,7 @@ def build_settings_view(
         saved = state.save_app_settings()
         save_feedback.controls = [
             info_banner(
-                f"Todas as configurações e caminhos foram salvos no JSON: {saved.preferences_file}",
+                f"Configurações salvas em: {saved.preferences_file}",
                 "success",
             )
         ]
@@ -338,7 +338,7 @@ def build_settings_view(
         try:
             exported = state.export_settings_json(dest)
             save_feedback.controls = [
-                info_banner(f"Configurações completas exportadas em JSON com sucesso: {exported}", "success")
+                info_banner(f"Configurações exportadas em: {exported}", "success")
             ]
         except Exception as exc:
             save_feedback.controls = [info_banner(f"Erro ao exportar JSON: {exc}", "error")]
@@ -370,7 +370,7 @@ def build_settings_view(
             _reload_rules_list()
             save_feedback.controls = [
                 info_banner(
-                    f"Configurações importadas e validadas com sucesso ({len(loaded.rule_overrides)} override(s), "
+                    f"Configurações importadas ({len(loaded.rule_overrides)} override(s), "
                     f"{len(loaded.custom_rules)} regra(s) customizada(s)).",
                     "success",
                 )
@@ -530,6 +530,9 @@ def build_settings_view(
                 label="Nome de Identificação da Regra",
                 value=rule.display_name,
                 helper=f"Nome original: {rule.default_title}",
+                multiline=True,
+                min_lines=1,
+                max_lines=3,
                 width=520,
             )
             sev_dd = ft.Dropdown(
@@ -539,6 +542,22 @@ def build_settings_view(
                 options=[ft.DropdownOption(key=s, text=s) for s in _VALID_SEVS],
             )
             en_sw = ft.Switch(label="Regra ativa nas auditorias", value=rule.enabled)
+            why_tf = ft.TextField(
+                label="Descrição / Por que isso é um problema?",
+                value=rule.why_problem or "",
+                multiline=True,
+                min_lines=3,
+                max_lines=5,
+                width=520,
+            )
+            rec_tf = ft.TextField(
+                label="Recomendação de Correção",
+                value=rule.recommendation or "",
+                multiline=True,
+                min_lines=2,
+                max_lines=4,
+                width=520,
+            )
             just_tf = ft.TextField(
                 label="Justificativa da Customização (auditoria / rastreabilidade)",
                 value=rule.justification,
@@ -549,12 +568,10 @@ def build_settings_view(
             )
             pat_tf: ft.TextField | None = None
             ext_tf: ft.TextField | None = None
-            why_tf: ft.TextField | None = None
-            rec_tf: ft.TextField | None = None
             custom_edit_controls: list[ft.Control] = []
             if rule.is_custom:
                 pat_tf = ft.TextField(
-                    label="Padrão Regex (validado antes de salvar)",
+                    label="Padrão Regex",
                     value=rule.pattern or "",
                     width=520,
                 )
@@ -563,26 +580,13 @@ def build_settings_view(
                     value=", ".join(rule.applicable_extensions or [".c", ".cpp", ".h", ".hpp"]),
                     width=520,
                 )
-                why_tf = ft.TextField(
-                    label="Por que isso é um problema? (exibido no botão '+ Por quê?')",
-                    value=rule.why_problem or "",
-                    multiline=True,
-                    min_lines=2,
-                    max_lines=3,
-                    width=520,
-                )
-                rec_tf = ft.TextField(
-                    label="Recomendação de Correção",
-                    value=rule.recommendation or "",
-                    width=520,
-                )
-                custom_edit_controls = [pat_tf, ext_tf, why_tf, rec_tf]
+                custom_edit_controls = [pat_tf, ext_tf]
 
             dlg_err = ft.Text("", size=12, color=p.accent_danger)
 
             def _confirm_edit(_e) -> None:
                 try:
-                    if rule.is_custom and pat_tf is not None and ext_tf is not None and why_tf is not None and rec_tf is not None:
+                    if rule.is_custom and pat_tf is not None and ext_tf is not None:
                         ok, msg, updated = state.save_custom_rule(
                             {
                                 "rule_id": rule.rule_id,
@@ -604,6 +608,8 @@ def build_settings_view(
                             severity_override=str(sev_dd.value or rule.default_severity),
                             display_name=str(name_tf.value or ""),
                             justification=str(just_tf.value or ""),
+                            why_problem=str(why_tf.value or ""),
+                            recommendation=str(rec_tf.value or ""),
                         )
                     if not ok:
                         dlg_err.value = msg
@@ -645,7 +651,7 @@ def build_settings_view(
                 )
             actions.append(
                 ft.FilledButton(
-                    content="Salvar com Segurança",
+                    content="Salvar",
                     icon=icon("SAVE"),
                     bgcolor=p.accent_primary,
                     color="#FFFFFF",
@@ -669,10 +675,11 @@ def build_settings_view(
                                 size=11,
                                 color=p.accent_primary,
                             ),
-                            *([ft.Text(rule.why_problem, size=12, color=p.text_muted)] if not rule.is_custom else []),
                             name_tf,
                             ft.Row(spacing=16, controls=[sev_dd, en_sw]),
                             *custom_edit_controls,
+                            why_tf,
+                            rec_tf,
                             just_tf,
                             dlg_err,
                         ],
@@ -689,8 +696,8 @@ def build_settings_view(
     def _open_new_custom_rule_dialog(_e) -> None:
         try:
             id_tf = ft.TextField(label="ID Único da Regra (prefixo CUSTOM- automático)", hint_text="Ex.: CUSTOM-BAN-LEGACY-LOG", width=520)
-            title_tf = ft.TextField(label="Nome Claro da Regra", hint_text="Ex.: Proibir uso de LegacyLog() fora do módulo core", width=520)
-            pat_tf = ft.TextField(label="Padrão Regex (validado antes de salvar)", hint_text=r"Ex.: \bLegacyLog\s*\(", width=520)
+            title_tf = ft.TextField(label="Nome da Regra", hint_text="Ex.: Proibir uso de LegacyLog() fora do módulo core", width=520)
+            pat_tf = ft.TextField(label="Padrão Regex", hint_text=r"Ex.: \bLegacyLog\s*\(", width=520)
             sev_dd = ft.Dropdown(
                 label="Severidade",
                 value="Medium",
@@ -737,7 +744,7 @@ def build_settings_view(
 
             dlg = ft.AlertDialog(
                 modal=True,
-                title=ft.Text("Nova Regra Customizada (Validada e Segura)", size=16, weight=ft.FontWeight.BOLD),
+                title=ft.Text("Nova Regra Customizada", size=16, weight=ft.FontWeight.BOLD),
                 content=ft.Container(
                     width=560,
                     content=ft.Column(
@@ -750,7 +757,7 @@ def build_settings_view(
                 actions=[
                     ft.TextButton(content="Cancelar", on_click=lambda _: (page.pop_dialog(), page.update())),
                     ft.FilledButton(
-                        content="Validar e Salvar Regra",
+                        content="Salvar Regra",
                         icon=icon("ADD"),
                         bgcolor=p.accent_primary,
                         color="#FFFFFF",
@@ -792,6 +799,8 @@ def build_settings_view(
                     severity_override=_r.effective_severity,
                     display_name=_r.display_name,
                     justification=_r.justification,
+                    why_problem=_r.why_problem,
+                    recommendation=_r.recommendation,
                 )
                 if ok:
                     rules_cache["items"] = updated
@@ -807,6 +816,8 @@ def build_settings_view(
                     severity_override=new_sev,
                     display_name=_r.display_name,
                     justification=_r.justification,
+                    why_problem=_r.why_problem,
+                    recommendation=_r.recommendation,
                 )
                 if ok:
                     rules_cache["items"] = updated
@@ -910,8 +921,8 @@ def build_settings_view(
         spacing=10,
         controls=[
             info_banner(
-                "Edição Segura de Regras: o catálogo original da ferramenta nunca é sobrescrito. "
-                "Personalizações de nome, severidade, ativação e regras customizadas (validadas por regex) ficam salvas no JSON unificado.",
+                "O catálogo original de regras nunca é sobrescrito. "
+                "Personalizações de nome, descrição, severidade, ativação e regras customizadas ficam salvas no JSON unificado.",
                 "info",
             ),
             ft.Row(
@@ -1373,7 +1384,7 @@ def build_settings_view(
         res = rollback_knowledge_source(source_id)
         if res.get("success"):
             kb_feedback.controls = [
-                info_banner(f"{display_name}: revertido com sucesso para '{res.get('snapshot_id')}'.", "success")
+                info_banner(f"{display_name}: revertido para '{res.get('snapshot_id')}'.", "success")
             ]
         else:
             kb_feedback.controls = [
@@ -1606,7 +1617,7 @@ def build_settings_view(
                     tabs=[
                         ft.Tab(label="Geral, Caminhos & JSON", icon=icon("SETTINGS")),
                         ft.Tab(label="Plugins & Linguagens", icon=icon("EXTENSION")),
-                        ft.Tab(label="Editor Seguro de Regras", icon=icon("TUNE")),
+                        ft.Tab(label="Editor de Regras", icon=icon("TUNE")),
                         ft.Tab(label="Fontes de Conhecimento", icon=icon("MENU_BOOK")),
                         ft.Tab(label="Ambiente & Catálogo", icon=icon("INFO_OUTLINE")),
                     ]

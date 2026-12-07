@@ -173,6 +173,8 @@ class AuditBackendService:
                 justification=str(ov.get("justification") or ""),
                 severity_override=sev_ov,
                 display_name=str(ov.get("display_name") or ""),
+                why_problem=str(ov.get("why_problem") or ""),
+                recommendation=str(ov.get("recommendation") or ""),
             )
         if merged_cr:
             cfg.custom_rules = list(merged_cr)
@@ -752,12 +754,30 @@ class AuditBackendService:
 
         annotations: list[SourceAnnotationDTO] = []
         projs: set[str] = set()
+        prefs_ov: dict[str, dict[str, Any]] = {}
+        try:
+            prefs_ov = load_preferences().rule_overrides or {}
+        except OSError:
+            prefs_ov = {}
+
         for f in detail.findings:
             expl = get_rule_explanation(
                 f.rule_id,
                 fallback_impact=f.impact,
                 fallback_recommendation=f.recommendation,
             )
+            ov = prefs_ov.get(f.rule_id, {}) if isinstance(prefs_ov.get(f.rule_id), dict) else {}
+            eff_why = str(ov.get("why_problem") or "").strip() or expl.why_problem
+            eff_rec = str(ov.get("recommendation") or "").strip() or f.recommendation
+            refs = list(f.references) if f.references else get_rule_references(f.rule_id)
+            if refs and not any(r.get("example") for r in refs):
+                enriched = {r["ref_id"]: r for r in get_rule_references(f.rule_id) if isinstance(r, dict) and r.get("ref_id")}
+                refs = [
+                    {**r, "example": enriched[r["ref_id"]].get("example", "")}
+                    if isinstance(r, dict) and r.get("ref_id") in enriched
+                    else r
+                    for r in refs
+                ]
             for ev in f.evidence:
                 if ev.path and canonical_key(ev.path) == target_ck:
                     projs.update(f.affected_projects)
@@ -770,12 +790,13 @@ class AuditBackendService:
                             origin_component=f.origin_component,
                             line=int(ev.line_start) if ev.line_start and ev.line_start > 0 else 1,
                             message=f.description,
-                            recommendation=f.recommendation,
+                            recommendation=eff_rec,
                             hours_friendly=f.hours_friendly,
-                            why_problem=expl.why_problem,
+                            why_problem=eff_why,
                             standard_ref=expl.standard_ref,
                             before_example=expl.before_example,
                             after_example=expl.after_example,
+                            references=refs,
                         )
                     )
         annotations.sort(key=lambda a: (a.line, a.rule_id))
@@ -1149,16 +1170,22 @@ class AuditBackendService:
             eff_sev = sev_ov if sev_ov in VALID_SEVERITIES else rdef.default_severity
             disp_name = str(ov.get("display_name") or "").strip() or rdef.title
             just = str(ov.get("justification") or "").strip()
+            expl = get_rule_explanation(
+                rid,
+                fallback_impact=rdef.description,
+                fallback_recommendation=rdef.investigation_guidance,
+            )
+            why_ov = str(ov.get("why_problem") or "").strip()
+            rec_ov = str(ov.get("recommendation") or "").strip()
+            eff_why = why_ov or expl.why_problem
+            eff_rec = rec_ov or rdef.investigation_guidance
             is_mod = (
                 (not enabled)
                 or (eff_sev != rdef.default_severity)
                 or (disp_name != rdef.title)
                 or bool(just)
-            )
-            expl = get_rule_explanation(
-                rid,
-                fallback_impact=rdef.description,
-                fallback_recommendation=rdef.investigation_guidance,
+                or (bool(why_ov) and why_ov != expl.why_problem)
+                or (bool(rec_ov) and rec_ov != rdef.investigation_guidance)
             )
             entries.append(
                 RuleCatalogEntryDTO(
@@ -1172,8 +1199,8 @@ class AuditBackendService:
                     enabled=enabled,
                     justification=just,
                     standard_ref=expl.standard_ref,
-                    why_problem=expl.why_problem,
-                    recommendation=rdef.investigation_guidance,
+                    why_problem=eff_why,
+                    recommendation=eff_rec,
                     pattern=rdef.pattern or "",
                     applicable_extensions=list(rdef.applicable_extensions),
                     is_custom=False,
@@ -1205,7 +1232,7 @@ class AuditBackendService:
                     enabled=enabled,
                     justification=str(ov.get("justification") or ""),
                     standard_ref="Regra Customizada do Usuário",
-                    why_problem=str(cr.get("why_problem") or "Regra definida pelo usuário no Editor Seguro de Regras."),
+                    why_problem=str(cr.get("why_problem") or "Regra customizada definida pelo usuário."),
                     recommendation=str(cr.get("recommendation") or ""),
                     pattern=str(cr.get("pattern") or ""),
                     applicable_extensions=list(cr.get("applicable_extensions") or [".c", ".cpp", ".h", ".hpp"]),
@@ -1224,7 +1251,11 @@ class AuditBackendService:
         severity_override: str = "",
         display_name: str = "",
         justification: str = "",
+        why_problem: str = "",
+        recommendation: str = "",
     ) -> tuple[bool, str, list[RuleCatalogEntryDTO]]:
+        from hermitcore.rules import get_builtin_rule
+
         rid = (rule_id or "").strip()
         if not rid:
             return (False, "ID da regra inválido.", self.list_rule_definitions())
@@ -1234,11 +1265,28 @@ class AuditBackendService:
         clean_name = (display_name or "").strip()
         if len(clean_name) > 160:
             return (False, "O nome da regra deve ter no máximo 160 caracteres.", self.list_rule_definitions())
+        clean_why = (why_problem or "").strip()[:800]
+        clean_rec = (recommendation or "").strip()[:400]
 
         prefs = load_preferences()
         # Look up default metadata so returning to default cleanly removes redundant override
         current_rules = {r.rule_id: r for r in self.list_rule_definitions()}
         base = current_rules.get(rid)
+        builtin_def = get_builtin_rule(rid)
+        default_why = ""
+        default_rec = ""
+        if builtin_def is not None:
+            default_expl = get_rule_explanation(
+                rid,
+                fallback_impact=builtin_def.description,
+                fallback_recommendation=builtin_def.investigation_guidance,
+            )
+            default_why = default_expl.why_problem
+            default_rec = builtin_def.investigation_guidance
+
+        eff_why_ov = "" if (not clean_why or clean_why == default_why) else clean_why
+        eff_rec_ov = "" if (not clean_rec or clean_rec == default_rec) else clean_rec
+
         is_default = (
             base is not None
             and not base.is_custom
@@ -1246,6 +1294,8 @@ class AuditBackendService:
             and (not sev or sev == base.default_severity)
             and (not clean_name or clean_name == base.default_title)
             and not justification.strip()
+            and not eff_why_ov
+            and not eff_rec_ov
         )
         if is_default:
             prefs.rule_overrides.pop(rid, None)
@@ -1255,6 +1305,8 @@ class AuditBackendService:
                 "severity_override": "" if (base and sev == base.default_severity) else sev,
                 "display_name": "" if (base and clean_name == base.default_title) else clean_name,
                 "justification": justification.strip()[:400],
+                "why_problem": eff_why_ov,
+                "recommendation": eff_rec_ov,
             }
         # Keep custom rule's own enabled flag in sync so orchestrator respects re-enabling/disabling cleanly
         if base is not None and base.is_custom:
@@ -1262,7 +1314,7 @@ class AuditBackendService:
                 if isinstance(cr, dict) and str(cr.get("rule_id", "")).strip().upper() == rid.upper():
                     cr["enabled"] = bool(enabled)
         save_preferences(prefs)
-        return (True, f"Regra '{rid}' atualizada com segurança.", self.list_rule_definitions())
+        return (True, f"Regra '{rid}' atualizada.", self.list_rule_definitions())
 
     def reset_rule_override(self, rule_id: str | None = None) -> list[RuleCatalogEntryDTO]:
         prefs = load_preferences()
@@ -1337,7 +1389,7 @@ class AuditBackendService:
         else:
             prefs.rule_overrides.pop(rid, None)
         save_preferences(prefs)
-        return (True, f"Regra customizada '{rid}' salva e validada com sucesso.", self.list_rule_definitions())
+        return (True, f"Regra customizada '{rid}' salva.", self.list_rule_definitions())
 
     def delete_custom_rule(self, rule_id: str) -> list[RuleCatalogEntryDTO]:
         rid = (rule_id or "").strip().upper()

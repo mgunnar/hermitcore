@@ -188,12 +188,18 @@ def get_builtin_rule(rule_id: str) -> RuleDefinition | None:
 def get_rule_references(rule_id: str) -> list[dict[str, Any]]:
     """Resolve structured offline Reference Intelligence entries (ISO, Core Guidelines, SEI CERT, MITRE CWE) for a rule."""
     from hermitcore.knowledge.references import resolve_references_for_rule
+    from hermitcore.knowledge.references.examples import get_reference_example
 
     rdef = get_builtin_rule(rule_id)
     std_ref = rdef.explanation.standard_ref if (rdef and rdef.explanation) else ""
     explicit = rdef.references if rdef else ()
     entries = resolve_references_for_rule(rule_id, standard_ref=std_ref, explicit_refs=explicit)
-    return [e.to_dict() for e in entries]
+    out: list[dict[str, Any]] = []
+    for e in entries:
+        item = e.to_dict()
+        item["example"] = get_reference_example(e.ref_id)
+        out.append(item)
+    return out
 
 
 def get_rules_for_owner(owner_component: str) -> tuple[RuleDefinition, ...]:
@@ -223,6 +229,18 @@ def load_catalog(config: AuditConfig | None = None) -> LoadedCatalog:
             rules[rid] = base
             continue
         sev = ov.severity_override if ov.severity_override else base.default_severity
+        eff_expl = base.explanation
+        if ov.why_problem:
+            if eff_expl is not None:
+                eff_expl = RuleExplanation(
+                    rule_id=eff_expl.rule_id,
+                    why_problem=ov.why_problem,
+                    standard_ref=eff_expl.standard_ref,
+                    before_example=eff_expl.before_example,
+                    after_example=eff_expl.after_example,
+                )
+            else:
+                eff_expl = RuleExplanation(rule_id=base.rule_id, why_problem=ov.why_problem)
         rules[rid] = RuleDefinition(
             rule_id=base.rule_id,
             title=ov.display_name or base.title,
@@ -234,7 +252,7 @@ def load_catalog(config: AuditConfig | None = None) -> LoadedCatalog:
             detection_method=base.detection_method,
             pattern=base.pattern,
             message=base.message,
-            investigation_guidance=base.investigation_guidance,
+            investigation_guidance=ov.recommendation or base.investigation_guidance,
             false_positives=base.false_positives,
             validation_status=base.validation_status,
             enabled=ov.enabled,
@@ -243,7 +261,8 @@ def load_catalog(config: AuditConfig | None = None) -> LoadedCatalog:
             origin_label=base.origin_label,
             effort_profile=base.effort_profile,
             tags=base.tags,
-            explanation=base.explanation,
+            references=base.references,
+            explanation=eff_expl,
         )
 
     return LoadedCatalog(

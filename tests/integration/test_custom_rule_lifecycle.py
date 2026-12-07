@@ -318,9 +318,9 @@ def test_flet_settings_edit_rule_dialog_opens_and_saves_without_crash(
     tfs = {getattr(c, "label", ""): c for c in dlg_ctrls if isinstance(c, ft.TextField)}
     dds = {getattr(c, "label", ""): c for c in dlg_ctrls if isinstance(c, ft.Dropdown)}
     assert "Nome de Identificação da Regra" in tfs
-    assert "Padrão Regex (validado antes de salvar)" in tfs
+    assert "Padrão Regex" in tfs
     tfs["Nome de Identificação da Regra"].value = "Regra UI Editada"
-    tfs["Padrão Regex (validado antes de salvar)"].value = r"\bTCPListener\b"
+    tfs["Padrão Regex"].value = r"\bTCPListener\b"
     dds["Severidade Efetiva"].value = "High"
 
     save_btn = next(

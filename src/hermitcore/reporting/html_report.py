@@ -1502,9 +1502,9 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
       switchTab(entry.tabId);
       setTimeout(() => {
         if (entry.anchorKey) {
-          const allRows = document.querySelectorAll("[data-qt-row-key]");
+          const allRows = document.querySelectorAll("[data-qt-row-key], [data-fid]");
           for (const row of allRows) {
-            if (row.dataset.qtRowKey === entry.anchorKey) {
+            if (row.dataset.qtRowKey === entry.anchorKey || row.dataset.fid === entry.anchorKey) {
               try { row.scrollIntoView({ behavior: "smooth", block: "center" }); } catch (_e) {}
               return;
             }
@@ -1671,7 +1671,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     det.querySelectorAll("[data-open-idx]").forEach(btn => {
       btn.addEventListener("click", () => {
         const ev = it.evidence[Number(btn.dataset.openIdx)];
-        if (ev) window.openFileInExplorer(ev.path, ev.line_start || 1, { tabId: "issues", label: "Issues", contextLabel: it.rule_id });
+        if (ev) window.openFileInExplorer(ev.path, ev.line_start || 1, { tabId: "issues", label: "Issues", contextLabel: it.rule_id, anchorKey: it.finding_id });
       });
     });
   }

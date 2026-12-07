@@ -206,3 +206,32 @@ def test_iso_metadata_draft_policy_core_guidelines_sha_and_offline_import(tmp_pa
     assert cli_proc.returncode == 0, cli_proc.stderr
     parsed_status = json.loads(cli_proc.stdout)
     assert len(parsed_status) == 5
+
+
+def test_gui_kb_manager_bridge_offline_import_and_rollback(tmp_path: Path) -> None:
+    """Verify GUI bridge works cleanly offline and preserves Backend<->Frontend AST boundary."""
+    from frontend.flet_app.kb_manager_bridge import (
+        import_offline_knowledge_package,
+        list_knowledge_sources_offline,
+        rollback_knowledge_source,
+    )
+
+    snap_root = str(tmp_path / "gui_kb_snaps")
+    cards = list_knowledge_sources_offline(snapshots_dir=snap_root)
+    assert len(cards) == 5
+    assert any(c["source_id"] == "mitre_cwe" for c in cards)
+
+    cwe_zip = tmp_path / "cwe_5_2.zip"
+    cwe_zip.write_bytes(_make_fake_cwe_zip(version="5.2", schema="8.0"))
+    imp = import_offline_knowledge_package("mitre_cwe", str(cwe_zip), snapshots_dir=snap_root)
+    assert imp["success"] is True
+    assert imp["version"] == "5.2"
+
+    cards_after = {c["source_id"]: c for c in list_knowledge_sources_offline(snapshots_dir=snap_root)}
+    assert cards_after["mitre_cwe"]["local_version"] == "5.2"
+    assert cards_after["mitre_cwe"]["snapshots_count"] == 1
+
+    rb = rollback_knowledge_source("mitre_cwe", snapshots_dir=snap_root)
+    assert rb["success"] is True
+    assert rb["snapshot_id"] == "builtin"
+

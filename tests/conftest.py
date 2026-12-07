@@ -156,6 +156,26 @@ def make_coff_import_payload(symbol: str, dll_name: str, machine: int = 0x014C) 
     )
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _isolate_hermitcore_session_home(tmp_path_factory: pytest.TempPathFactory) -> None:
+    """Session-wide safety net so even background daemon threads during pytest NEVER touch ~/.hermitcore."""
+    import os
+
+    sess_home = tmp_path_factory.mktemp("_pytest_hermitcore_session")
+    os.environ["HERMITCORE_HOME"] = str(sess_home)
+    os.environ["HERMITCORE_KB_SNAPSHOTS_DIR"] = str(sess_home / "knowledge_snapshots")
+    os.environ["HERMITCORE_VULN_DB_DIR"] = str(sess_home / "vuln_intel")
+
+
+@pytest.fixture(autouse=True)
+def _isolate_hermitcore_user_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Per-test isolation of HERMITCORE_HOME, KB snapshots, and vuln DB."""
+    isolated = tmp_path / "_pytest_hermitcore_home"
+    monkeypatch.setenv("HERMITCORE_HOME", str(isolated))
+    monkeypatch.setenv("HERMITCORE_KB_SNAPSHOTS_DIR", str(isolated / "knowledge_snapshots"))
+    monkeypatch.setenv("HERMITCORE_VULN_DB_DIR", str(isolated / "vuln_intel"))
+
+
 @pytest.fixture
 def synthetic_workspace(tmp_path: Path) -> Path:
     """Materialize the full synthetic legacy ecosystem inside pytest `tmp_path`."""

@@ -512,6 +512,8 @@ class AuditBackendService:
                     affected_projects=[str(p) for p in (rt.get("affected_projects", []) or [])],
                     proposed_actions=[str(a) for a in (rt.get("proposed_actions", []) or [])],
                     prerequisites=[str(pr) for pr in (rt.get("prerequisites", []) or [])],
+                    deferrable=bool(rt.get("deferrable", False)),
+                    origin_evidence=[str(oe) for oe in (rt.get("origin_evidence", []) or [])],
                 )
             )
 

@@ -333,6 +333,8 @@ def test_small_project_granular_progress_and_loading_modal_layout(
     run_btn = next(
         n for n in _walk(view) if isinstance(n, ft.FilledButton) and n.content == "Executar Auditoria Estática"
     )
+    # Prevent spawning a live background worker thread in this layout-only unit test
+    monkeypatch.setattr("frontend.flet_app.views.scan_view.threading.Thread.start", lambda self: None)
     run_btn.on_click(None)
     assert len(shown_dialogs) == 1
     dlg = shown_dialogs[0]

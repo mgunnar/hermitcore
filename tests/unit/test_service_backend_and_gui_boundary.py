@@ -349,14 +349,17 @@ def test_default_system_theme_bottom_left_toggle_and_tree_view_code_explorer(
                     out_list.extend(_walk(item))
         return out_list
 
-    # Switch to Tab 1 (Arquivos & Código) — results_view mounts only the active tab (no sliding TabBarView)
+    # Verify Tab 1 is Findings (2nd tab) and Tab 2 is Arquivos & Código (Tree View + 1-row issue nav, no TabBarView)
     tabs_ctrl = next(n for n in _walk(rv) if isinstance(n, ft.Tabs))
+    tab_bar = next(n for n in _walk(tabs_ctrl) if isinstance(n, ft.TabBar))
+    assert "Findings" in str(tab_bar.tabs[1].label)
+    assert "Arquivos" in str(tab_bar.tabs[2].label)
 
     class _TabEvt:
         control = tabs_ctrl
-        data = "1"
+        data = "2"
 
-    tabs_ctrl.selected_index = 1
+    tabs_ctrl.selected_index = 2
     tabs_ctrl.on_change(_TabEvt())
 
     rv_nodes = _walk(rv)

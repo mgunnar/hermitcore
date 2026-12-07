@@ -306,6 +306,8 @@ def _collect_html_payload(audit_dir: Path) -> dict[str, Any]:
                 "hours_breakdown": str(rt.get("hours_breakdown", "")),
                 "affected_projects": [str(p) for p in (rt.get("affected_projects", []) or [])],
                 "proposed_actions": [str(a) for a in (rt.get("proposed_actions", []) or [])],
+                "deferrable": bool(rt.get("deferrable", False)),
+                "origin_evidence": [str(oe) for oe in (rt.get("origin_evidence", []) or [])],
             }
         )
 
@@ -818,6 +820,9 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
   <section class="panel" id="panel-files">
     <div class="toolbar">
       <input type="search" id="file-search" placeholder="Filtrar arquivos pelo caminho ou projeto..." />
+      <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#fca5a5;cursor:pointer;padding:4px 10px;border:1px solid #ef444466;border-radius:6px;background:#7f1d1d33;">
+        <input type="checkbox" id="file-only-high" /> S&oacute; Bloqueadores / Critical &amp; High
+      </label>
     </div>
     <div class="split">
       <div class="list-col" id="files-list"></div>
@@ -1522,20 +1527,44 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
 
   function renderFilesList() {
     const q = document.getElementById("file-search").value.trim().toLowerCase();
+    const onlyCH = !!(document.getElementById("file-only-high") && document.getElementById("file-only-high").checked);
     const listEl = document.getElementById("files-list");
-    const indexed = DATA.files.map((f, idx) => ({ f, idx })).filter(
-      ({ f }) => !q || f.rel_path.toLowerCase().includes(q) || (f.projects || []).join(" ").toLowerCase().includes(q)
-    );
+    const indexed = DATA.files.map((f, idx) => ({ f, idx })).filter(({ f }) => {
+      if (onlyCH && !((f.severities && f.severities.Critical > 0) || (f.severities && f.severities.High > 0))) return false;
+      if (q && !f.rel_path.toLowerCase().includes(q) && !(f.projects || []).join(" ").toLowerCase().includes(q)) return false;
+      return true;
+    });
+    indexed.sort((a, b) => {
+      const ac = Number((a.f.severities && a.f.severities.Critical) || 0);
+      const bc = Number((b.f.severities && b.f.severities.Critical) || 0);
+      if (bc !== ac) return bc - ac;
+      const ah = Number((a.f.severities && a.f.severities.High) || 0);
+      const bh = Number((b.f.severities && b.f.severities.High) || 0);
+      if (bh !== ah) return bh - ah;
+      if (b.f.issue_count !== a.f.issue_count) return b.f.issue_count - a.f.issue_count;
+      return a.f.rel_path.localeCompare(b.f.rel_path);
+    });
     if (!indexed.length) {
       listEl.innerHTML = `<div style="padding:16px;color:var(--muted)">Nenhum arquivo encontrado.</div>`;
       return;
     }
     listEl.innerHTML = indexed.map(({ f, idx }) => {
+      const cCnt = Number((f.severities && f.severities.Critical) || 0);
+      const hCnt = Number((f.severities && f.severities.High) || 0);
       const badges = ["Critical", "High", "Medium", "Low"].filter(s => f.severities[s] > 0)
         .map(s => `<span class="sev sev-${s}">${s[0]}:${f.severities[s]}</span>`).join(" ");
+      const prioPill = cCnt > 0
+        ? `<span class="pill" style="border-color:#ef4444;background:#7f1d1d66;color:#fca5a5;font-size:10px;padding:1px 6px;font-weight:700;">BLOQUEADOR / CR&Iacute;TICO</span>`
+        : (hCnt > 0 ? `<span class="pill" style="border-color:#f59e0b;background:#78350f55;color:#fcd34d;font-size:10px;padding:1px 6px;font-weight:700;">ALTA PRIORIDADE</span>` : "");
+      const borderStyle = cCnt > 0
+        ? `border-left:4px solid #ef4444;background:#7f1d1d1c;`
+        : (hCnt > 0 ? `border-left:4px solid #f59e0b;background:#78350f18;` : "");
       return `
-        <div class="list-item ${f.path === selectedFilePath ? "selected" : ""}" data-fidx="${idx}">
-          <div class="title" style="word-break:break-all;">${esc(f.rel_path)}</div>
+        <div class="list-item ${f.path === selectedFilePath ? "selected" : ""}" style="${borderStyle}" data-fidx="${idx}">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+            <div class="title" style="word-break:break-all;">${esc(f.rel_path)}</div>
+            ${prioPill}
+          </div>
           <div class="meta">${badges} &nbsp; ${f.issue_count} issue(s) | ${esc((f.projects || []).join(", ") || "global")}</div>
         </div>`;
     }).join("");
@@ -1739,37 +1768,74 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
   }
 
   document.getElementById("file-search").addEventListener("input", renderFilesList);
+  const fileOnlyHighEl = document.getElementById("file-only-high");
+  if (fileOnlyHighEl) fileOnlyHighEl.addEventListener("change", renderFilesList);
   renderFilesList();
-  if (DATA.files.length) renderFileCode(DATA.files[0], null);
+  if (DATA.files.length) {
+    const topFile = DATA.files.slice().sort((a, b) => {
+      const dc = Number((b.severities && b.severities.Critical) || 0) - Number((a.severities && a.severities.Critical) || 0);
+      if (dc !== 0) return dc;
+      const dh = Number((b.severities && b.severities.High) || 0) - Number((a.severities && a.severities.High) || 0);
+      if (dh !== 0) return dh;
+      return b.issue_count - a.issue_count;
+    })[0];
+    renderFileCode(topFile, null);
+  }
 
-  // --- TASKS & HOURS TAB ---
+  // --- TASKS & HOURS TAB (BLOCKERS / CRITICAL / HIGH PINNED AT TOP) ---
   const tasksEl = document.getElementById("panel-tasks");
-  const taskRows = DATA.tasks.map(t => `
-    <tr>
+  function taskPriorityMeta(t) {
+    const text = `${t.title || ""} ${t.objective || ""} ${(t.origin_evidence || []).join(" ")}`.toLowerCase();
+    const isBlocker = !t.deferrable && (
+      text.includes("critical") || text.includes("bloque") || text.includes("compil") ||
+      text.includes("x64") || text.includes("c++") || text.includes("seguran") ||
+      text.includes("cwe") || Number(t.phase || 0) <= 2
+    );
+    if (isBlocker) return { rank: 0, label: "BLOQUEADOR", col: "#ef4444", bg: "#7f1d1d44" };
+    if (!t.deferrable) return { rank: 1, label: "ALTA PRIORIDADE", col: "#f59e0b", bg: "#78350f44" };
+    return { rank: 2, label: "PODE ADIAR", col: "#94a3b8", bg: "var(--elevated)" };
+  }
+  const sortedTasks = DATA.tasks.slice().sort((a, b) => {
+    const pa = taskPriorityMeta(a).rank;
+    const pb = taskPriorityMeta(b).rank;
+    if (pa !== pb) return pa - pb;
+    return Number(a.phase || 0) - Number(b.phase || 0);
+  });
+  const taskRows = sortedTasks.map(t => {
+    const pm = taskPriorityMeta(t);
+    const rowStyle = pm.rank === 0 ? ` style="background:#7f1d1d22;"` : (pm.rank === 1 ? ` style="background:#78350f1a;"` : "");
+    return `
+    <tr${rowStyle}>
+      <td><span class="pill" style="border-color:${pm.col};background:${pm.bg};color:${pm.col};font-size:10px;font-weight:700;">${esc(pm.label)}</span></td>
       <td><strong>${esc(t.task_id)}</strong></td>
       <td>${esc(t.phase_name)}</td>
       <td>${esc(t.track)}</td>
       <td><strong>${esc(t.title)}</strong><div style="color:var(--muted);margin-top:3px;">${esc(t.objective)}</div></td>
       <td style="white-space:nowrap;color:#60a5fa;font-weight:700;">${esc(fmtHours(t.hours_min, t.hours_max))}</td>
       <td>${esc(t.hours_breakdown || t.effort_estimate)}</td>
-    </tr>`).join("");
-  const totalRow = DATA.tasks.length ? `
+    </tr>`;
+  }).join("");
+  const totalRow = sortedTasks.length ? `
     <tr class="total-row">
-      <td>TOTAL</td><td>${DATA.tasks.length} tarefas</td><td>Todas</td>
+      <td>-</td><td>TOTAL</td><td>${sortedTasks.length} tarefas</td><td>Todas</td>
       <td>Estimativa consolidada indicativa (somatório das fases)</td>
       <td style="white-space:nowrap;color:#93c5fd;">${esc(fmtHours(M.total_hours_min, M.total_hours_max))}</td>
       <td>Estimativa indicativa não-contratual</td>
     </tr>` : "";
-  const taskCards = DATA.tasks.map(t => `
-    <div class="card">
-      <h3>${esc(t.task_id)} — ${esc(t.title)} <span class="pill" style="float:right;color:#93c5fd;">${esc(fmtHours(t.hours_min, t.hours_max))}</span></h3>
+  const taskCards = sortedTasks.map(t => {
+    const pm = taskPriorityMeta(t);
+    const cardStyle = pm.rank === 0 ? `border-left:4px solid #ef4444;` : (pm.rank === 1 ? `border-left:4px solid #f59e0b;` : "");
+    return `
+    <div class="card" style="${cardStyle}">
+      <h3><span class="pill" style="border-color:${pm.col};background:${pm.bg};color:${pm.col};font-size:10.5px;font-weight:700;margin-right:6px;">${esc(pm.label)}</span>${esc(t.task_id)} — ${esc(t.title)} <span class="pill" style="float:right;color:#93c5fd;">${esc(fmtHours(t.hours_min, t.hours_max))}</span></h3>
       <div style="color:var(--muted);font-size:12px;margin-bottom:8px;">${esc(t.phase_name)} | Trilha: ${esc(t.track)} | ${esc(t.hours_breakdown)}</div>
       <ul style="margin:0;padding-left:18px;">${(t.proposed_actions||[]).map(a => `<li>${esc(a)}</li>`).join("")}</ul>
-    </div>`).join("");
+    </div>`;
+  }).join("");
   tasksEl.innerHTML = `
     <div class="card">
-      <h3>Cronograma Indicativo e Estimativa de Horas por Tarefa</h3>
-      <table><thead><tr><th>ID</th><th>Fase</th><th>Trilha</th><th>Tarefa</th><th>Horas</th><th>Detalhamento</th></tr></thead>
+      <h3>Cronograma Indicativo (Bloqueadores &amp; Alta Prioridade no Topo)</h3>
+      <table><thead><tr><th>Prioridade</th><th>ID</th><th>Fase</th><th>Trilha</th><th>Tarefa</th><th>Horas</th><th>Detalhamento</th></tr></thead>
       <tbody>${taskRows}${totalRow}</tbody></table>
     </div>
     ${taskCards}`;
@@ -1942,27 +2008,166 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
       </div>`;
   }).join("") || '<div class="card">Nenhum componente especializado detectado.</div>';
 
-  // --- SUGGESTED PATCHES .DIFF TAB (READ-ONLY) ---
+  // --- SUGGESTED PATCHES .DIFF TAB (PROGRAMMER-FRIENDLY PER-FILE / PER-HUNK EXPLORER) ---
+  function parseUnifiedDiff(diffText) {
+    const lines = String(diffText || "").split(/\\r?\\n/);
+    const files = [];
+    let curFile = null;
+    let curHunk = null;
+    for (const ln of lines) {
+      if (ln.startsWith("--- ")) {
+        const rawPath = ln.slice(4).trim().replace(/^a\\//, "").replace(/^<ROOT>\\//, "");
+        curFile = { relPath: rawPath, hunks: [] };
+        files.push(curFile);
+        curHunk = null;
+      } else if (ln.startsWith("+++ ")) {
+        if (curFile) {
+          const bPath = ln.slice(4).trim().replace(/^b\\//, "").replace(/^<ROOT>\\//, "");
+          if (bPath && bPath !== "/dev/null") curFile.relPath = bPath;
+        }
+      } else if (ln.startsWith("@@ ")) {
+        const m = ln.match(/^@@ -(\\d+)(?:,(\\d+))? \\+(\\d+)(?:,(\\d+))? @@(.*)$/);
+        curHunk = {
+          header: ln,
+          oldStart: m ? Number(m[1]) : 1,
+          newStart: m ? Number(m[3]) : 1,
+          removed: [],
+          added: [],
+          rawLines: []
+        };
+        if (curFile) curFile.hunks.push(curHunk);
+      } else if (curHunk) {
+        curHunk.rawLines.push(ln);
+        if (ln.startsWith("-") && !ln.startsWith("---")) curHunk.removed.push(ln.slice(1));
+        else if (ln.startsWith("+") && !ln.startsWith("+++")) curHunk.added.push(ln.slice(1));
+      }
+    }
+    return files.filter(f => f.hunks.length > 0);
+  }
+
+  function resolveFileRecordForPatch(relPath) {
+    const norm = String(relPath || "").replace(/\\\\/g, "/").replace(/^\\.\\//, "").toLowerCase();
+    return DATA.files.find(f => {
+      const fr = String(f.rel_path || "").replace(/\\\\/g, "/").toLowerCase();
+      return fr === norm || fr.endsWith("/" + norm) || norm.endsWith("/" + fr);
+    }) || null;
+  }
+
   const patchesEl = document.getElementById("panel-patches");
   const P = DATA.patches || {};
   if (patchesEl) {
     if (P.exists && P.diff_content) {
-      const coloredDiff = String(P.diff_content).split(/\\r?\\n/).map(ln => {
-        if (ln.startsWith("+++") || ln.startsWith("---")) return `<div style="color:#93c5fd;font-weight:700;">${esc(ln)}</div>`;
-        if (ln.startsWith("@@")) return `<div style="color:#c084fc;background:#1e1b4b55;padding:1px 4px;">${esc(ln)}</div>`;
-        if (ln.startsWith("+")) return `<div style="color:#86efac;background:#064e3b55;">${esc(ln)}</div>`;
-        if (ln.startsWith("-")) return `<div style="color:#fca5a5;background:#7f1d1d55;">${esc(ln)}</div>`;
-        return `<div style="color:#cbd5e1;">${esc(ln)}</div>`;
-      }).join("");
-      patchesEl.innerHTML = `
-        <div class="card">
-          <h3>Patches Sugeridos (<code>patches/suggested_fixes.diff</code>) &mdash; Somente Leitura</h3>
-          <p style="color:var(--muted);font-size:12px;margin:4px 0 10px 0;">
-            <strong>${P.files_count}</strong> arquivo(s) e <strong>${P.hunks_count}</strong> bloco(s) de corre&ccedil;&atilde;o mec&acirc;nica sugerida.
-            Nenhum arquivo do projeto auditado foi modificado. Valide com seguran&ccedil;a na c&oacute;pia sandbox via <code>py -3.11 -m tools.verifier verify ...</code>.
-          </p>
-          <div class="code-viewer" style="padding:12px;line-height:1.45;">${coloredDiff}</div>
-        </div>`;
+      const parsedPatches = parseUnifiedDiff(P.diff_content);
+      const renderPatchesPanel = (filterQ) => {
+        const q = String(filterQ || "").trim().toLowerCase();
+        const visible = parsedPatches.filter(pf => !q || pf.relPath.toLowerCase().includes(q));
+        const cardsHtml = visible.map((pf, pIdx) => {
+          const matchedFile = resolveFileRecordForPatch(pf.relPath);
+          const firstLn = pf.hunks[0] ? pf.hunks[0].oldStart : 1;
+          const jumpBtn = matchedFile
+            ? `<button class="btn-link primary" data-patch-jump="${esc(matchedFile.path)}" data-patch-ln="${firstLn}">Ver no C&oacute;digo (L${firstLn})</button>`
+            : "";
+          const vscodeBtn = matchedFile
+            ? `<a class="btn-link" href="${esc(_vscodeAt(matchedFile, firstLn))}">Abrir no VS Code</a>`
+            : "";
+          const fileBtn = matchedFile
+            ? `<a class="btn-link" href="${esc(matchedFile.file_uri)}" target="_blank">Abrir arquivo</a>`
+            : "";
+
+          const hunksHtml = pf.hunks.map((hk, hIdx) => {
+            const remHtml = hk.removed.length
+              ? hk.removed.map(l => `<div style="color:#fca5a5;background:#7f1d1d55;padding:1px 6px;white-space:pre;">- ${esc(l)}</div>`).join("")
+              : `<div style="color:var(--muted);padding:2px 6px;">(sem remo&ccedil;&atilde;o)</div>`;
+            const addHtml = hk.added.length
+              ? hk.added.map(l => `<div style="color:#86efac;background:#064e3b55;padding:1px 6px;white-space:pre;">+ ${esc(l)}</div>`).join("")
+              : `<div style="color:var(--muted);padding:2px 6px;">(sem adi&ccedil;&atilde;o)</div>`;
+            const hunkJump = matchedFile
+              ? `<button class="btn-link" style="padding:2px 8px;font-size:11px;" data-patch-jump="${esc(matchedFile.path)}" data-patch-ln="${hk.oldStart}">Ir para Linha ${hk.oldStart}</button>`
+              : "";
+            return `
+              <div style="border:1px solid var(--border);border-radius:8px;margin-top:8px;overflow:hidden;background:#0b1120;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 10px;background:var(--elevated);font-size:11.5px;">
+                  <span><strong style="color:#c084fc;">Altera&ccedil;&atilde;o #${hIdx + 1} &mdash; Linha ${hk.oldStart}</strong></span>
+                  <div style="display:flex;gap:6px;align-items:center;">
+                    ${hunkJump}
+                    <button class="btn-link" style="padding:2px 8px;font-size:11px;" data-copy-hunk="${pIdx}:${hIdx}">Copiar trecho novo</button>
+                  </div>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:0;font-family:Consolas,monospace;font-size:11.5px;overflow-x:auto;">
+                  <div style="border-right:1px solid var(--border);padding:6px 4px;">
+                    <div style="font-family:sans-serif;font-size:10px;font-weight:700;color:#fca5a5;padding:0 6px 4px 6px;">ANTES (Remover na Linha ${hk.oldStart})</div>
+                    ${remHtml}
+                  </div>
+                  <div style="padding:6px 4px;">
+                    <div style="font-family:sans-serif;font-size:10px;font-weight:700;color:#86efac;padding:0 6px 4px 6px;">DEPOIS (Substituir por)</div>
+                    ${addHtml}
+                  </div>
+                </div>
+              </div>`;
+          }).join("");
+
+          return `
+            <div class="card">
+              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+                <div>
+                  <strong style="font-size:14px;color:#93c5fd;word-break:break-all;">${esc(pf.relPath)}</strong>
+                  <span class="pill" style="margin-left:8px;">${pf.hunks.length} altera&ccedil;&atilde;o(&otilde;es)</span>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">${jumpBtn}${vscodeBtn}${fileBtn}</div>
+              </div>
+              ${hunksHtml}
+            </div>`;
+        }).join("") || `<div class="card" style="color:var(--muted);">Nenhum patch corresponde ao filtro.</div>`;
+
+        const coloredDiff = String(P.diff_content).split(/\\r?\\n/).map(ln => {
+          if (ln.startsWith("+++") || ln.startsWith("---")) return `<div style="color:#93c5fd;font-weight:700;">${esc(ln)}</div>`;
+          if (ln.startsWith("@@")) return `<div style="color:#c084fc;background:#1e1b4b55;padding:1px 4px;">${esc(ln)}</div>`;
+          if (ln.startsWith("+")) return `<div style="color:#86efac;background:#064e3b55;">${esc(ln)}</div>`;
+          if (ln.startsWith("-")) return `<div style="color:#fca5a5;background:#7f1d1d55;">${esc(ln)}</div>`;
+          return `<div style="color:#cbd5e1;">${esc(ln)}</div>`;
+        }).join("");
+
+        patchesEl.innerHTML = `
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+              <div>
+                <h3 style="margin:0;">Guia Interativo de Patches Sugeridos (${P.files_count} arquivo(s) &middot; ${P.hunks_count} altera&ccedil;&atilde;o(&otilde;es))</h3>
+                <div style="color:var(--muted);font-size:12px;margin-top:4px;">
+                  Clique em <strong>Ver no C&oacute;digo</strong> ou <strong>Abrir no VS Code</strong> em qualquer bloco para ir direto &agrave; linha exata. Nenhum arquivo original foi alterado.
+                </div>
+              </div>
+              <input type="search" id="patch-search" value="${esc(filterQ || "")}" placeholder="Filtrar patches por arquivo..." style="min-width:260px;" />
+            </div>
+          </div>
+          ${cardsHtml}
+          <div class="card">
+            <details>
+              <summary style="cursor:pointer;font-weight:700;font-size:12.5px;color:#93c5fd;">Ver arquivo .diff bruto completo (<code>patches/suggested_fixes.diff</code>)</summary>
+              <div class="code-viewer" style="padding:12px;line-height:1.45;margin-top:8px;">${coloredDiff}</div>
+            </details>
+          </div>`;
+
+        const ps = document.getElementById("patch-search");
+        if (ps) ps.addEventListener("input", () => renderPatchesPanel(ps.value));
+        patchesEl.querySelectorAll("[data-patch-jump]").forEach(btn => {
+          btn.addEventListener("click", () => {
+            window.openFileInExplorer(btn.dataset.patchJump, Number(btn.dataset.patchLn || 1));
+          });
+        });
+        patchesEl.querySelectorAll("[data-copy-hunk]").forEach(btn => {
+          btn.addEventListener("click", () => {
+            const [pi, hi] = btn.dataset.copyHunk.split(":").map(Number);
+            const hk = visible[pi] && visible[pi].hunks[hi];
+            if (hk && navigator.clipboard) {
+              navigator.clipboard.writeText(hk.added.join("\\n")).then(() => {
+                btn.textContent = "Copiado!";
+                setTimeout(() => { btn.textContent = "Copiar trecho novo"; }, 1400);
+              }).catch(() => {});
+            }
+          });
+        });
+      };
+      renderPatchesPanel("");
     } else {
       patchesEl.innerHTML = `<div class="card"><h3>Patches .diff Sugeridos</h3><p style="color:var(--muted);">Nenhuma corre&ccedil;&atilde;o mec&acirc;nica autom&aacute;tica aplic&aacute;vel foi gerada para esta auditoria.</p></div>`;
     }

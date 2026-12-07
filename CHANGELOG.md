@@ -5,6 +5,18 @@ Todas as mudanças relevantes deste projeto seguem [Semantic Versioning](https:/
 ## [Unreleased] — `develop`
 - Próximos itens: validação prática do build portátil PyInstaller (`hermitcore.spec`) e adaptador opcional NIST NVD (CPE) no `tools/kb_manager/`.
 
+## [0.10.0] — 2026-12-07 (`tag: v0.10.0`)
+- **Análise Profunda do Qt Framework & Navegação Universal `← Voltar` — Onda 1 (`feat/qt-deep-analysis-and-nav-back`):**
+  - **Pareamento de Unidades Lógicas (`.h/.hpp` + `.cpp/.cc/.cxx` + `.ui/.qml`) em `src/hermitcore/plugins/qt/plugin.py`:** arquivos unowned/CMake que compartilham `(pasta, stem)` agora são consolidados em uma única unidade lógica, eliminando falsos positivos como `aboutdialog.cpp` classificado como `Tier 1 (std::)` quando `Q_OBJECT`/`QDialog`/`.ui` vivem em `aboutdialog.h`/`.ui`.
+  - **Fan-In Real por `#include` (`consumers`):** cálculo de consumidores de entrada a partir de `artifacts.includes_by_file` + grafo de projetos, exibindo fan-in real em projetos CMake/qmake em vez de `0` em todas as linhas.
+  - **Diagnósticos Profundos de Acoplamento Qt (`metrics["qt_deep"]` e `metrics["qt_units"]`):** Event Loop & Threading (`QThread`, `QTimer`, `moveToThread`, `QEventLoop`, `Qt::QueuedConnection`, `processEvents`, `invokeMethod`), comparativo `connect()` moderno vs. `SIGNAL()`/`SLOT()` legado, detecção de **Vazamentos Domínio → UI** (arquivos em `base/core/domain/model/net/service` importando `QtWidgets`/`QtGui`/`QWidget`), subsistemas (`.ui/.qrc/.qml`, `tr()`/i18n, `QSettings`, `QtNetwork`, `QtSql`) e APIs removidas Qt 4/5 → Qt 6, respeitando `--anonymize-paths`.
+  - **Navegação Universal `← Voltar para <Origem>` (HTML + GUI Flet):** pilha de navegação (`window._navBackStack` + `window.navBackFromExplorer` no HTML; `nav_back_stack` + `_pop_nav_back` no Flet) ao saltar para **Arquivos & Código** a partir de *Issues/Findings*, *Qualidade*, *Segurança CWE*, *Patches `.diff`* ou *Qt Framework*, com retorno direto à aba e posição original.
+- **Aba Condicional Dedicada `Qt Framework` — Onda 2 (`feat/qt-dedicated-tab-html-and-gui`):**
+  - **Relatório HTML Offline (`html_report.py`) & GUI Flet (`results_view.py`):** nova aba dedicada **`Qt Framework`** (com ícone Qt verde) exibida **somente** quando `plugin.qt` detecta uso de Qt no projeto (permanece oculta em projetos sem Qt e removida da aba genérica *Componentes & Matrizes* para evitar duplicação). Inclui 6 KPIs, cards clicáveis de diagnóstico profundo, tabela interativa filtrável por Camada/Módulo/Diagnóstico/Busca com links `Ver no Código` + `VS Code`, e tabela concreta `Qt → C++ std::`.
+- **Correções de Layout & Filtro por Natureza (`fix/patches-wrap-blank-and-findings-domain-filter`):**
+  - Corrigido retângulo cinza inicial na aba **Patches `.diff`** da GUI Flet (`patch_filter_tf` migrado de `expand=True` para `width=320` dentro de `ft.Row(wrap=True)` + auditoria AST em toda `frontend/flet_app/`).
+  - Adicionado filtro de **Natureza** (*Todas / Apenas Migração / Apenas Segurança CWE / Apenas Qualidade & AST / Apenas ABI / Build*) na aba **Findings** da GUI Flet e preservada ordenação estrita por severidade (`Critical → High → Medium → Low → Informational`) no Flet e no HTML (`168 passed`).
+
 ## [0.9.1] — 2026-12-06 (`tag: v0.9.1`)
 - **Correções de UX, Prioridade Visual & Persistência (`fix/ux-tabs-patches-priority-and-prefs-isolation`):**
   - **Bugfix Persistência do Diretório Raiz:** isolado `HERMITCORE_HOME` em nível de sessão e por teste em `tests/conftest.py` + eliminada thread órfã em `test_wave1_and_project_history.py`, impedindo que execuções do `pytest` sobrescrevessem o `C:\Users\<user>\.hermitcore\preferences.json` real com caminhos temporários (`pytest-of-*`).

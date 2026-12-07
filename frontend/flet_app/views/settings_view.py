@@ -19,8 +19,8 @@ from frontend.flet_app.kb_manager_bridge import (
     rollback_knowledge_source,
 )
 from frontend.flet_app.state import AuditAppState
-from frontend.flet_app.theme import icon, palette
-from hermitcore.service import RuleCatalogEntryDTO
+from frontend.flet_app.theme import get_theme_label, icon, list_theme_options, palette
+from hermitcore.service import RuleCatalogEntryDTO, normalize_theme_mode
 
 _VALID_SEVS = ("Critical", "High", "Medium", "Low", "Informational")
 
@@ -39,22 +39,155 @@ def build_settings_view(
     # =========================================================================
     # TAB 1: GERAL, CAMINHOS PERSISTIDOS & CONFIGURAÇÃO UNIFICADA (JSON)
     # =========================================================================
-    def _on_theme_select(e) -> None:
-        new_mode = str(e.control.value or "system")
-        state.theme_mode = new_mode
+    theme_options = list_theme_options()
+    current_theme_mode = normalize_theme_mode(state.theme_mode)
+
+    def _apply_selected_theme(new_mode: str, *, close_dialog: bool = False) -> None:
+        norm_mode = normalize_theme_mode(new_mode)
+        state.theme_mode = norm_mode
         state.save_app_settings()
-        on_theme_changed(new_mode)
+        theme_dd.value = norm_mode
+        if close_dialog:
+            page.pop_dialog()
+        on_theme_changed(norm_mode)
+
+    def _on_theme_select(e) -> None:
+        _apply_selected_theme(str(e.control.value or "system"))
 
     theme_dd = ft.Dropdown(
         label="Tema do Aplicativo",
-        value=state.theme_mode if state.theme_mode in ("system", "dark", "light") else "system",
+        value=current_theme_mode,
         width=280,
         options=[
-            ft.DropdownOption(key="system", text="Seguir tema do Windows (Padrão)"),
-            ft.DropdownOption(key="dark", text="Modo Escuro"),
-            ft.DropdownOption(key="light", text="Modo Claro"),
+            ft.DropdownOption(key=str(opt["id"]), text=str(opt["name"]))
+            for opt in theme_options
         ],
         on_select=_on_theme_select,
+    )
+
+    def _swatch_row(swatches: list[str], size: int = 16) -> ft.Row:
+        return ft.Row(
+            spacing=4,
+            tight=True,
+            controls=[
+                ft.Container(
+                    width=size,
+                    height=size,
+                    border_radius=4,
+                    bgcolor=str(hex_color),
+                    border=ft.Border.all(1, p.border_subtle),
+                )
+                for hex_color in swatches[:5]
+            ],
+        )
+
+    def _open_theme_picker_dialog(_e) -> None:
+        active_id = normalize_theme_mode(state.theme_mode)
+        mode_labels = {"system": "Automático", "dark": "Escuro", "light": "Claro"}
+        cards: list[ft.Control] = []
+        for opt in theme_options:
+            tid = str(opt["id"])
+            tname = str(opt["name"])
+            tdesc = str(opt.get("description") or "")
+            tmode = str(opt.get("base_mode") or "dark")
+            tswatches = [str(c) for c in (opt.get("preview_swatches") or [])]
+            is_active = tid == active_id
+
+            badge_text = mode_labels.get(tmode, tmode.title())
+            status_ctrl: ft.Control = (
+                ft.Container(
+                    bgcolor=p.accent_primary,
+                    border_radius=999,
+                    padding=ft.Padding.symmetric(horizontal=8, vertical=2),
+                    content=ft.Row(
+                        spacing=4,
+                        tight=True,
+                        controls=[
+                            ft.Icon(icon("CHECK"), size=12, color="#FFFFFF"),
+                            ft.Text("Ativo", size=11, weight=ft.FontWeight.W_600, color="#FFFFFF"),
+                        ],
+                    ),
+                )
+                if is_active
+                else ft.Container(
+                    bgcolor=p.bg_surface,
+                    border=ft.Border.all(1, p.border_subtle),
+                    border_radius=999,
+                    padding=ft.Padding.symmetric(horizontal=8, vertical=2),
+                    content=ft.Text(badge_text, size=11, color=p.text_muted),
+                )
+            )
+
+            cards.append(
+                ft.Container(
+                    bgcolor=p.selected_bg if is_active else p.bg_elevated,
+                    border=ft.Border.all(2 if is_active else 1, p.accent_primary if is_active else p.border_subtle),
+                    border_radius=10,
+                    padding=12,
+                    ink=True,
+                    on_click=lambda _ev, _tid=tid: _apply_selected_theme(_tid, close_dialog=True),
+                    content=ft.Row(
+                        spacing=12,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        controls=[
+                            _swatch_row(tswatches, size=18),
+                            ft.Column(
+                                spacing=2,
+                                expand=True,
+                                controls=[
+                                    ft.Text(tname, size=13, weight=ft.FontWeight.W_600, color=p.text_primary),
+                                    ft.Text(tdesc, size=11, color=p.text_muted),
+                                ],
+                            ),
+                            status_ctrl,
+                        ],
+                    ),
+                )
+            )
+
+        dlg = ft.AlertDialog(
+            modal=True,
+            title=ft.Row(
+                spacing=8,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                controls=[
+                    ft.Icon(icon("PALETTE"), color=p.accent_primary, size=22),
+                    ft.Text("Selecionar Tema de Cores", size=16, weight=ft.FontWeight.BOLD),
+                ],
+            ),
+            content=ft.Container(
+                width=560,
+                content=ft.Column(
+                    tight=True,
+                    spacing=8,
+                    scroll=ft.ScrollMode.AUTO,
+                    controls=[
+                        ft.Text(
+                            "Clique em qualquer tema abaixo para aplicar imediatamente (salvo no preferences.json).",
+                            size=12,
+                            color=p.text_muted,
+                        ),
+                        *cards,
+                    ],
+                ),
+            ),
+            actions=[
+                ft.TextButton(content="Fechar", on_click=lambda _: (page.pop_dialog(), page.update())),
+            ],
+        )
+        page.show_dialog(dlg)
+        page.update()
+
+    active_theme_swatches = next(
+        (list(opt.get("preview_swatches") or []) for opt in theme_options if opt["id"] == current_theme_mode),
+        [p.bg_primary, p.bg_surface, p.accent_primary, p.accent_success, p.accent_danger],
+    )
+    select_theme_btn = ft.FilledButton(
+        content=f"Selecionar Tema ({get_theme_label(current_theme_mode)})",
+        icon=icon("PALETTE"),
+        bgcolor=p.accent_primary,
+        color="#FFFFFF",
+        on_click=_open_theme_picker_dialog,
     )
 
     font_dd = ft.Dropdown(
@@ -188,7 +321,7 @@ def build_settings_view(
         saved = state.save_app_settings()
         save_feedback.controls = [
             info_banner(
-                f"Todas as configurações e caminhos foram salvos no JSON: {saved.preferences_file}",
+                f"Configurações salvas em: {saved.preferences_file}",
                 "success",
             )
         ]
@@ -205,7 +338,7 @@ def build_settings_view(
         try:
             exported = state.export_settings_json(dest)
             save_feedback.controls = [
-                info_banner(f"Configurações completas exportadas em JSON com sucesso: {exported}", "success")
+                info_banner(f"Configurações exportadas em: {exported}", "success")
             ]
         except Exception as exc:
             save_feedback.controls = [info_banner(f"Erro ao exportar JSON: {exc}", "error")]
@@ -223,7 +356,7 @@ def build_settings_view(
             default_root_tf.value = loaded.last_root_path
             default_out_tf.value = loaded.last_output_dir
             default_cfg_tf.value = loaded.last_config_file
-            theme_dd.value = loaded.theme_mode
+            theme_dd.value = normalize_theme_mode(loaded.theme_mode)
             font_dd.value = str(loaded.code_font_size)
             max_mb_dd.value = str(int(round(loaded.source_max_mb)))
             ctx_dd.value = str(loaded.source_context_lines)
@@ -237,7 +370,7 @@ def build_settings_view(
             _reload_rules_list()
             save_feedback.controls = [
                 info_banner(
-                    f"Configurações importadas e validadas com sucesso ({len(loaded.rule_overrides)} override(s), "
+                    f"Configurações importadas ({len(loaded.rule_overrides)} override(s), "
                     f"{len(loaded.custom_rules)} regra(s) customizada(s)).",
                     "success",
                 )
@@ -320,8 +453,29 @@ def build_settings_view(
             ),
             surface_card(
                 "Aparência & Visualizador de Código",
-                subtitle="Segue o tema do Windows por padrão; ajuste limites para headers grandes e fonte.",
-                content=ft.Row(wrap=True, spacing=12, run_spacing=12, controls=[theme_dd, max_mb_dd, ctx_dd, font_dd]),
+                subtitle="Escolha o tema de cores (catálogo JSON) ou siga o Windows; ajuste limites para headers grandes e fonte.",
+                content=ft.Column(
+                    spacing=12,
+                    controls=[
+                        ft.Row(
+                            wrap=True,
+                            spacing=12,
+                            run_spacing=10,
+                            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                            controls=[
+                                select_theme_btn,
+                                _swatch_row(active_theme_swatches, size=18),
+                                theme_dd,
+                            ],
+                        ),
+                        ft.Row(
+                            wrap=True,
+                            spacing=12,
+                            run_spacing=12,
+                            controls=[max_mb_dd, ctx_dd, font_dd],
+                        ),
+                    ],
+                ),
             ),
             surface_card(
                 "Padrões de Auditoria e Relatórios",
@@ -371,180 +525,251 @@ def build_settings_view(
     rules_cache: dict[str, list[RuleCatalogEntryDTO]] = {"items": state.list_rules()}
 
     def _open_edit_rule_dialog(rule: RuleCatalogEntryDTO) -> None:
-        name_tf = ft.TextField(
-            label="Nome de Identificação da Regra",
-            value=rule.display_name,
-            helper_text=f"Nome original: {rule.default_title}",
-            width=520,
-        )
-        sev_dd = ft.Dropdown(
-            label="Severidade Efetiva",
-            value=rule.effective_severity,
-            width=220,
-            options=[ft.DropdownOption(key=s, text=s) for s in _VALID_SEVS],
-        )
-        en_sw = ft.Switch(label="Regra ativa nas auditorias", value=rule.enabled)
-        just_tf = ft.TextField(
-            label="Justificativa da Customização (auditoria / rastreabilidade)",
-            value=rule.justification,
-            multiline=True,
-            min_lines=2,
-            max_lines=3,
-            width=520,
-        )
-        dlg_err = ft.Text("", size=12, color=p.accent_danger)
-
-        def _confirm_edit(_e) -> None:
-            ok, msg, updated = state.save_rule_override(
-                rule.rule_id,
-                enabled=bool(en_sw.value),
-                severity_override=str(sev_dd.value or rule.default_severity),
-                display_name=str(name_tf.value or ""),
-                justification=str(just_tf.value or ""),
+        try:
+            name_tf = ft.TextField(
+                label="Nome de Identificação da Regra",
+                value=rule.display_name,
+                helper=f"Nome original: {rule.default_title}",
+                multiline=True,
+                min_lines=1,
+                max_lines=3,
+                width=520,
             )
-            if not ok:
-                dlg_err.value = msg
+            sev_dd = ft.Dropdown(
+                label="Severidade Efetiva",
+                value=rule.effective_severity,
+                width=220,
+                options=[ft.DropdownOption(key=s, text=s) for s in _VALID_SEVS],
+            )
+            en_sw = ft.Switch(label="Regra ativa nas auditorias", value=rule.enabled)
+            why_tf = ft.TextField(
+                label="Descrição / Por que isso é um problema?",
+                value=rule.why_problem or "",
+                multiline=True,
+                min_lines=3,
+                max_lines=5,
+                width=520,
+            )
+            rec_tf = ft.TextField(
+                label="Recomendação de Correção",
+                value=rule.recommendation or "",
+                multiline=True,
+                min_lines=2,
+                max_lines=4,
+                width=520,
+            )
+            just_tf = ft.TextField(
+                label="Justificativa da Customização (auditoria / rastreabilidade)",
+                value=rule.justification,
+                multiline=True,
+                min_lines=2,
+                max_lines=3,
+                width=520,
+            )
+            pat_tf: ft.TextField | None = None
+            ext_tf: ft.TextField | None = None
+            custom_edit_controls: list[ft.Control] = []
+            if rule.is_custom:
+                pat_tf = ft.TextField(
+                    label="Padrão Regex",
+                    value=rule.pattern or "",
+                    width=520,
+                )
+                ext_tf = ft.TextField(
+                    label="Extensões Alvo",
+                    value=", ".join(rule.applicable_extensions or [".c", ".cpp", ".h", ".hpp"]),
+                    width=520,
+                )
+                custom_edit_controls = [pat_tf, ext_tf]
+
+            dlg_err = ft.Text("", size=12, color=p.accent_danger)
+
+            def _confirm_edit(_e) -> None:
+                try:
+                    if rule.is_custom and pat_tf is not None and ext_tf is not None:
+                        ok, msg, updated = state.save_custom_rule(
+                            {
+                                "rule_id": rule.rule_id,
+                                "title": str(name_tf.value or ""),
+                                "pattern": str(pat_tf.value or ""),
+                                "severity": str(sev_dd.value or rule.default_severity),
+                                "category": rule.category or "cpp_compatibility",
+                                "applicable_extensions": str(ext_tf.value or ".c,.cpp,.h,.hpp"),
+                                "why_problem": str(why_tf.value or ""),
+                                "recommendation": str(rec_tf.value or ""),
+                                "justification": str(just_tf.value or ""),
+                                "enabled": bool(en_sw.value),
+                            }
+                        )
+                    else:
+                        ok, msg, updated = state.save_rule_override(
+                            rule.rule_id,
+                            enabled=bool(en_sw.value),
+                            severity_override=str(sev_dd.value or rule.default_severity),
+                            display_name=str(name_tf.value or ""),
+                            justification=str(just_tf.value or ""),
+                            why_problem=str(why_tf.value or ""),
+                            recommendation=str(rec_tf.value or ""),
+                        )
+                    if not ok:
+                        dlg_err.value = msg
+                        page.update()
+                        return
+                    rules_cache["items"] = updated
+                    page.pop_dialog()
+                    rule_feedback.controls = [info_banner(msg, "success")]
+                    _render_rules_list()
+                    page.update()
+                except Exception as exc:
+                    dlg_err.value = f"Erro ao salvar regra: {exc}"
+                    page.update()
+
+            def _restore_one(_e) -> None:
+                rules_cache["items"] = state.reset_rule_override(rule.rule_id)
+                page.pop_dialog()
+                rule_feedback.controls = [info_banner(f"Regra '{rule.rule_id}' restaurada para o padrão original.", "info")]
+                _render_rules_list()
                 page.update()
-                return
-            rules_cache["items"] = updated
-            page.pop_dialog()
-            rule_feedback.controls = [info_banner(msg, "success")]
-            _render_rules_list()
-            page.update()
 
-        def _restore_one(_e) -> None:
-            rules_cache["items"] = state.reset_rule_override(rule.rule_id)
-            page.pop_dialog()
-            rule_feedback.controls = [info_banner(f"Regra '{rule.rule_id}' restaurada para o padrão original.", "info")]
-            _render_rules_list()
-            page.update()
-
-        def _delete_custom(_e) -> None:
-            rules_cache["items"] = state.delete_custom_rule(rule.rule_id)
-            page.pop_dialog()
-            rule_feedback.controls = [info_banner(f"Regra customizada '{rule.rule_id}' removida.", "warning")]
-            _render_rules_list()
-            page.update()
-
-        actions: list[ft.Control] = [
-            ft.TextButton(content="Cancelar", on_click=lambda _: (page.pop_dialog(), page.update())),
-        ]
-        if rule.is_custom:
-            actions.append(
-                ft.OutlinedButton(content="Excluir Regra", icon=icon("DELETE"), on_click=_delete_custom)
-            )
-        elif rule.is_modified:
-            actions.append(
-                ft.OutlinedButton(content="Restaurar Padrão", icon=icon("REFRESH"), on_click=_restore_one)
-            )
-        actions.append(
-            ft.FilledButton(
-                content="Salvar com Segurança",
-                icon=icon("SAVE"),
-                bgcolor=p.accent_primary,
-                color="#FFFFFF",
-                on_click=_confirm_edit,
-            )
-        )
-
-        dlg = ft.AlertDialog(
-            modal=True,
-            title=ft.Text(f"Editar Regra: {rule.rule_id}", size=16, weight=ft.FontWeight.BOLD),
-            content=ft.Container(
-                width=560,
-                content=ft.Column(
-                    tight=True,
-                    spacing=10,
-                    scroll=ft.ScrollMode.AUTO,
-                    controls=[
-                        ft.Text(
-                            f"Origem: {rule.origin}  •  Categoria: {rule.category}"
-                            + (f"  •  Ref.: {rule.standard_ref}" if rule.standard_ref else ""),
-                            size=11,
-                            color=p.accent_primary,
-                        ),
-                        ft.Text(rule.why_problem, size=12, color=p.text_muted),
-                        name_tf,
-                        ft.Row(spacing=16, controls=[sev_dd, en_sw]),
-                        just_tf,
-                        dlg_err,
-                    ],
-                ),
-            ),
-            actions=actions,
-        )
-        page.show_dialog(dlg)
-        page.update()
-
-    def _open_new_custom_rule_dialog(_e) -> None:
-        id_tf = ft.TextField(label="ID Único da Regra (prefixo CUSTOM- automático)", hint_text="Ex.: CUSTOM-BAN-LEGACY-LOG", width=520)
-        title_tf = ft.TextField(label="Nome Claro da Regra", hint_text="Ex.: Proibir uso de LegacyLog() fora do módulo core", width=520)
-        pat_tf = ft.TextField(label="Padrão Regex (validado antes de salvar)", hint_text=r"Ex.: \bLegacyLog\s*\(", width=520)
-        sev_dd = ft.Dropdown(
-            label="Severidade",
-            value="Medium",
-            width=200,
-            options=[ft.DropdownOption(key=s, text=s) for s in _VALID_SEVS],
-        )
-        ext_tf = ft.TextField(label="Extensões Alvo", value=".c, .cc, .cpp, .cxx, .h, .hpp", width=300)
-        why_tf = ft.TextField(
-            label="Por que isso é um problema? (exibido no botão '+ Por quê?')",
-            multiline=True,
-            min_lines=2,
-            max_lines=3,
-            width=520,
-        )
-        rec_tf = ft.TextField(label="Recomendação de Correção", width=520)
-        err_lbl = ft.Text("", size=12, color=p.accent_danger)
-
-        def _create_rule(_ev) -> None:
-            ok, msg, updated = state.save_custom_rule(
-                {
-                    "rule_id": id_tf.value or "",
-                    "title": title_tf.value or "",
-                    "pattern": pat_tf.value or "",
-                    "severity": sev_dd.value or "Medium",
-                    "applicable_extensions": ext_tf.value or ".c,.cpp,.h,.hpp",
-                    "why_problem": why_tf.value or "",
-                    "recommendation": rec_tf.value or "",
-                    "enabled": True,
-                }
-            )
-            if not ok:
-                err_lbl.value = msg
+            def _delete_custom(_e) -> None:
+                rules_cache["items"] = state.delete_custom_rule(rule.rule_id)
+                page.pop_dialog()
+                rule_feedback.controls = [info_banner(f"Regra customizada '{rule.rule_id}' removida.", "warning")]
+                _render_rules_list()
                 page.update()
-                return
-            rules_cache["items"] = updated
-            page.pop_dialog()
-            rule_feedback.controls = [info_banner(msg, "success")]
-            _render_rules_list()
-            page.update()
 
-        dlg = ft.AlertDialog(
-            modal=True,
-            title=ft.Text("Nova Regra Customizada (Validada e Segura)", size=16, weight=ft.FontWeight.BOLD),
-            content=ft.Container(
-                width=560,
-                content=ft.Column(
-                    tight=True,
-                    spacing=8,
-                    scroll=ft.ScrollMode.AUTO,
-                    controls=[id_tf, title_tf, pat_tf, ft.Row(spacing=12, controls=[sev_dd, ext_tf]), why_tf, rec_tf, err_lbl],
-                ),
-            ),
-            actions=[
+            actions: list[ft.Control] = [
                 ft.TextButton(content="Cancelar", on_click=lambda _: (page.pop_dialog(), page.update())),
+            ]
+            if rule.is_custom:
+                actions.append(
+                    ft.OutlinedButton(content="Excluir Regra", icon=icon("DELETE"), on_click=_delete_custom)
+                )
+            elif rule.is_modified:
+                actions.append(
+                    ft.OutlinedButton(content="Restaurar Padrão", icon=icon("REFRESH"), on_click=_restore_one)
+                )
+            actions.append(
                 ft.FilledButton(
-                    content="Validar e Salvar Regra",
-                    icon=icon("ADD"),
+                    content="Salvar",
+                    icon=icon("SAVE"),
                     bgcolor=p.accent_primary,
                     color="#FFFFFF",
-                    on_click=_create_rule,
+                    on_click=_confirm_edit,
+                )
+            )
+
+            dlg = ft.AlertDialog(
+                modal=True,
+                title=ft.Text(f"Editar Regra: {rule.rule_id}", size=16, weight=ft.FontWeight.BOLD),
+                content=ft.Container(
+                    width=560,
+                    content=ft.Column(
+                        tight=True,
+                        spacing=10,
+                        scroll=ft.ScrollMode.AUTO,
+                        controls=[
+                            ft.Text(
+                                f"Origem: {rule.origin}  •  Categoria: {rule.category}"
+                                + (f"  •  Ref.: {rule.standard_ref}" if rule.standard_ref else ""),
+                                size=11,
+                                color=p.accent_primary,
+                            ),
+                            name_tf,
+                            ft.Row(spacing=16, controls=[sev_dd, en_sw]),
+                            *custom_edit_controls,
+                            why_tf,
+                            rec_tf,
+                            just_tf,
+                            dlg_err,
+                        ],
+                    ),
                 ),
-            ],
-        )
-        page.show_dialog(dlg)
-        page.update()
+                actions=actions,
+            )
+            page.show_dialog(dlg)
+            page.update()
+        except Exception as exc:
+            rule_feedback.controls = [info_banner(f"Não foi possível abrir o editor da regra '{rule.rule_id}': {exc}", "error")]
+            page.update()
+
+    def _open_new_custom_rule_dialog(_e) -> None:
+        try:
+            id_tf = ft.TextField(label="ID Único da Regra (prefixo CUSTOM- automático)", hint_text="Ex.: CUSTOM-BAN-LEGACY-LOG", width=520)
+            title_tf = ft.TextField(label="Nome da Regra", hint_text="Ex.: Proibir uso de LegacyLog() fora do módulo core", width=520)
+            pat_tf = ft.TextField(label="Padrão Regex", hint_text=r"Ex.: \bLegacyLog\s*\(", width=520)
+            sev_dd = ft.Dropdown(
+                label="Severidade",
+                value="Medium",
+                width=200,
+                options=[ft.DropdownOption(key=s, text=s) for s in _VALID_SEVS],
+            )
+            ext_tf = ft.TextField(label="Extensões Alvo", value=".c, .cc, .cpp, .cxx, .h, .hpp", width=300)
+            why_tf = ft.TextField(
+                label="Por que isso é um problema? (exibido no botão '+ Por quê?')",
+                multiline=True,
+                min_lines=2,
+                max_lines=3,
+                width=520,
+            )
+            rec_tf = ft.TextField(label="Recomendação de Correção", width=520)
+            err_lbl = ft.Text("", size=12, color=p.accent_danger)
+
+            def _create_rule(_ev) -> None:
+                try:
+                    ok, msg, updated = state.save_custom_rule(
+                        {
+                            "rule_id": id_tf.value or "",
+                            "title": title_tf.value or "",
+                            "pattern": pat_tf.value or "",
+                            "severity": sev_dd.value or "Medium",
+                            "applicable_extensions": ext_tf.value or ".c,.cpp,.h,.hpp",
+                            "why_problem": why_tf.value or "",
+                            "recommendation": rec_tf.value or "",
+                            "enabled": True,
+                        }
+                    )
+                    if not ok:
+                        err_lbl.value = msg
+                        page.update()
+                        return
+                    rules_cache["items"] = updated
+                    page.pop_dialog()
+                    rule_feedback.controls = [info_banner(msg, "success")]
+                    _render_rules_list()
+                    page.update()
+                except Exception as exc:
+                    err_lbl.value = f"Erro ao criar regra: {exc}"
+                    page.update()
+
+            dlg = ft.AlertDialog(
+                modal=True,
+                title=ft.Text("Nova Regra Customizada", size=16, weight=ft.FontWeight.BOLD),
+                content=ft.Container(
+                    width=560,
+                    content=ft.Column(
+                        tight=True,
+                        spacing=8,
+                        scroll=ft.ScrollMode.AUTO,
+                        controls=[id_tf, title_tf, pat_tf, ft.Row(spacing=12, controls=[sev_dd, ext_tf]), why_tf, rec_tf, err_lbl],
+                    ),
+                ),
+                actions=[
+                    ft.TextButton(content="Cancelar", on_click=lambda _: (page.pop_dialog(), page.update())),
+                    ft.FilledButton(
+                        content="Salvar Regra",
+                        icon=icon("ADD"),
+                        bgcolor=p.accent_primary,
+                        color="#FFFFFF",
+                        on_click=_create_rule,
+                    ),
+                ],
+            )
+            page.show_dialog(dlg)
+            page.update()
+        except Exception as exc:
+            rule_feedback.controls = [info_banner(f"Não foi possível abrir o diálogo de nova regra: {exc}", "error")]
+            page.update()
 
     def _render_rules_list() -> None:
         q = (rule_search_tf.value or "").strip().lower()
@@ -574,6 +799,8 @@ def build_settings_view(
                     severity_override=_r.effective_severity,
                     display_name=_r.display_name,
                     justification=_r.justification,
+                    why_problem=_r.why_problem,
+                    recommendation=_r.recommendation,
                 )
                 if ok:
                     rules_cache["items"] = updated
@@ -589,6 +816,8 @@ def build_settings_view(
                     severity_override=new_sev,
                     display_name=_r.display_name,
                     justification=_r.justification,
+                    why_problem=_r.why_problem,
+                    recommendation=_r.recommendation,
                 )
                 if ok:
                     rules_cache["items"] = updated
@@ -692,8 +921,8 @@ def build_settings_view(
         spacing=10,
         controls=[
             info_banner(
-                "Edição Segura de Regras: o catálogo original da ferramenta nunca é sobrescrito. "
-                "Personalizações de nome, severidade, ativação e regras customizadas (validadas por regex) ficam salvas no JSON unificado.",
+                "O catálogo original de regras nunca é sobrescrito. "
+                "Personalizações de nome, descrição, severidade, ativação e regras customizadas ficam salvas no JSON unificado.",
                 "info",
             ),
             ft.Row(
@@ -1067,6 +1296,17 @@ def build_settings_view(
         page.show_dialog(dlg)
 
     def _on_check_single(source_id: str, display_name: str) -> None:
+        if not state.kb_auto_update_enabled:
+            kb_feedback.controls = [
+                info_banner(
+                    "Atualizações automáticas/online estão DESATIVADAS por padrão (modo offline). "
+                    "Ative a opção acima ou use 'Importar offline' para carregar um pacote local.",
+                    "warning",
+                )
+            ]
+            page.update()
+            return
+
         def _done(kind: str, payload: Any) -> None:
             if kind == "err":
                 kb_feedback.controls = [info_banner(f"Erro ao verificar {display_name}: {payload}", "error")]
@@ -1085,6 +1325,17 @@ def build_settings_view(
         )
 
     def _on_check_all(_e=None) -> None:
+        if not state.kb_auto_update_enabled:
+            kb_feedback.controls = [
+                info_banner(
+                    "Atualizações automáticas/online estão DESATIVADAS por padrão (modo offline). "
+                    "Ative o interruptor acima para autorizar consultas de rede às fontes oficiais.",
+                    "warning",
+                )
+            ]
+            page.update()
+            return
+
         def _done(kind: str, payload: Any) -> None:
             if kind == "err":
                 kb_feedback.controls = [info_banner(f"Erro ao verificar fontes: {payload}", "error")]
@@ -1133,7 +1384,7 @@ def build_settings_view(
         res = rollback_knowledge_source(source_id)
         if res.get("success"):
             kb_feedback.controls = [
-                info_banner(f"{display_name}: revertido com sucesso para '{res.get('snapshot_id')}'.", "success")
+                info_banner(f"{display_name}: revertido para '{res.get('snapshot_id')}'.", "success")
             ]
         else:
             kb_feedback.controls = [
@@ -1221,8 +1472,14 @@ def build_settings_view(
                                     ft.FilledButton(
                                         content=str(c.get("action_label") or "Verificar atualizações"),
                                         icon=icon("SYNC"),
-                                        bgcolor=p.accent_primary if st_code == "update_available" else p.bg_surface,
-                                        color="#FFFFFF" if st_code == "update_available" else p.text_primary,
+                                        disabled=not state.kb_auto_update_enabled,
+                                        tooltip=(
+                                            "Consultar fonte remota oficial (pré-visualização obrigatória antes de instalar)"
+                                            if state.kb_auto_update_enabled
+                                            else "Desativado por padrão (modo offline) — ative 'Atualizações automáticas' acima ou use 'Importar offline'"
+                                        ),
+                                        bgcolor=p.accent_primary if (st_code == "update_available" and state.kb_auto_update_enabled) else p.bg_surface,
+                                        color="#FFFFFF" if (st_code == "update_available" and state.kb_auto_update_enabled) else p.text_primary,
                                         on_click=lambda _e, _sid=sid, _dn=dname: _on_check_single(_sid, _dn),
                                     ),
                                     ft.OutlinedButton(
@@ -1244,6 +1501,65 @@ def build_settings_view(
             )
         kb_cards_col.controls = rendered
 
+    kb_check_all_btn = ft.FilledButton(
+        content="Verificar todas as fontes",
+        icon=icon("REFRESH"),
+        disabled=not state.kb_auto_update_enabled,
+        tooltip=(
+            "Consultar versão/status de todas as fontes configuradas"
+            if state.kb_auto_update_enabled
+            else "Desativado por padrão (modo offline) — ative o interruptor acima para consultar a rede"
+        ),
+        bgcolor=p.accent_primary,
+        color="#FFFFFF",
+        on_click=_on_check_all,
+    )
+
+    def _on_toggle_kb_auto(e) -> None:
+        state.kb_auto_update_enabled = bool(e.control.value)
+        state.save_app_settings()
+        kb_check_all_btn.disabled = not state.kb_auto_update_enabled
+        kb_check_all_btn.tooltip = (
+            "Consultar versão/status de todas as fontes configuradas"
+            if state.kb_auto_update_enabled
+            else "Desativado por padrão (modo offline) — ative o interruptor acima para consultar a rede"
+        )
+        kb_feedback.controls = [
+            info_banner(
+                "Atualizações automáticas/online da Base de Conhecimento ATIVADAS. "
+                "Nenhuma alteração é aplicada sem pré-visualização, validação SHA-256 e snapshot de rollback."
+                if state.kb_auto_update_enabled
+                else "Atualizações automáticas/online DESATIVADAS (modo 100% offline). "
+                "Importação manual de pacotes offline e rollback de snapshots continuam disponíveis.",
+                "warning" if state.kb_auto_update_enabled else "info",
+            )
+        ]
+        _render_kb_cards()
+        page.update()
+
+    kb_auto_update_card = surface_card(
+        "Política de Atualização da Base de Conhecimento",
+        subtitle="Padrão de fábrica: DESATIVADO (100% offline até autorização explícita do usuário).",
+        content=ft.Column(
+            spacing=8,
+            controls=[
+                ft.Switch(
+                    label="Permitir atualizações automáticas / consultas online da Base de Conhecimento",
+                    value=bool(state.kb_auto_update_enabled),
+                    on_change=_on_toggle_kb_auto,
+                ),
+                info_banner(
+                    "ATENÇÃO (Privacidade, Modo Offline e Reprodutibilidade): esta opção vem DESATIVADA por padrão "
+                    "para impedir qualquer acesso externo inesperado e manter o catálogo congelado entre auditorias. "
+                    "Ao ativar, o gerenciador externo (tools/kb_manager, isolado do núcleo offline) poderá consultar "
+                    "APIs/RSS/GitHub oficiais. Toda atualização exige pré-visualização, validação de schema/SHA-256 "
+                    "e preserva a versão anterior em snapshot imutável para rollback.",
+                    "warning",
+                ),
+            ],
+        ),
+    )
+
     _render_kb_cards()
 
     tab_kb_sources = ft.Column(
@@ -1251,12 +1567,7 @@ def build_settings_view(
         expand=True,
         spacing=12,
         controls=[
-            info_banner(
-                "Knowledge Base Update Manager (externo ao Core): nenhuma consulta de rede ocorre automaticamente. "
-                "Toda atualização passa por pré-visualização, validação de schema/SHA-256 e gravação em snapshot imutável "
-                "sem apagar a versão anterior — toda auditoria congela o Reference Snapshot exato utilizado.",
-                "info",
-            ),
+            kb_auto_update_card,
             kb_feedback,
             kb_cards_col,
             ft.Container(
@@ -1269,13 +1580,7 @@ def build_settings_view(
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
                     controls=[
                         kb_footer_lbl,
-                        ft.FilledButton(
-                            content="Verificar todas as fontes",
-                            icon=icon("REFRESH"),
-                            bgcolor=p.accent_primary,
-                            color="#FFFFFF",
-                            on_click=_on_check_all,
-                        ),
+                        kb_check_all_btn,
                     ],
                 ),
             ),
@@ -1312,7 +1617,7 @@ def build_settings_view(
                     tabs=[
                         ft.Tab(label="Geral, Caminhos & JSON", icon=icon("SETTINGS")),
                         ft.Tab(label="Plugins & Linguagens", icon=icon("EXTENSION")),
-                        ft.Tab(label="Editor Seguro de Regras", icon=icon("TUNE")),
+                        ft.Tab(label="Editor de Regras", icon=icon("TUNE")),
                         ft.Tab(label="Fontes de Conhecimento", icon=icon("MENU_BOOK")),
                         ft.Tab(label="Ambiente & Catálogo", icon=icon("INFO_OUTLINE")),
                     ]

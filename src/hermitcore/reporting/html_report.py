@@ -17,6 +17,7 @@ from typing import Any
 from hermitcore.analyzers.effort import format_hours_friendly, parse_range_to_hours
 from hermitcore.analyzers.risk_readiness import extract_upgrade_verdict_from_inventory
 from hermitcore.history import (
+    _detect_sandbox_verification,
     derive_project_name,
     diff_scan_parameters,
     filter_comparable_runs,
@@ -383,6 +384,9 @@ def _collect_html_payload(audit_dir: Path) -> dict[str, Any]:
                     "project_name": "<ROOT>" if anon else (r.project_name or current_proj_name),
                     "root_path": "<ROOT>" if anon else r.root_path,
                     "date_label": r.date_label,
+                    "tool_version": r.tool_version,
+                    "sandbox_verified": bool(r.sandbox_verified),
+                    "sandbox_label": r.sandbox_label,
                     "analysis_profile_hash": r.analysis_profile_hash or current_profile_hash,
                     "analysis_profile_label": r.analysis_profile_label or current_profile_label,
                     "findings_total": r.findings_total,
@@ -396,12 +400,16 @@ def _collect_html_payload(audit_dir: Path) -> dict[str, Any]:
                 }
             )
         if current_aid not in seen_ids:
+            cur_sb_ok, cur_sb_lbl = _detect_sandbox_verification(audit_dir)
             history_out.append(
                 {
                     "audit_id": current_aid,
                     "project_name": current_proj_name,
                     "root_path": "<ROOT>" if anon else root_raw,
                     "date_label": current_date_lbl,
+                    "tool_version": str(meta.get("tool_version", "")),
+                    "sandbox_verified": cur_sb_ok,
+                    "sandbox_label": cur_sb_lbl,
                     "analysis_profile_hash": current_profile_hash,
                     "analysis_profile_label": current_profile_label,
                     "findings_total": len(issues_out),
@@ -429,16 +437,23 @@ def _collect_html_payload(audit_dir: Path) -> dict[str, Any]:
                     "report_href": rel_html,
                 }
             )
-    # Compute delta & trend status for each chronological point (strictly comparable series)
+    # Compute delta, trend status, and engine version transitions for each chronological point
     for idx_h, pt in enumerate(history_out):
         if idx_h == 0:
             pt["delta_vs_previous"] = 0
             pt["trend_status"] = "baseline"
+            pt["engine_version_changed"] = False
+            pt["previous_tool_version"] = ""
         else:
-            prev_tot = int(history_out[idx_h - 1]["findings_total"])
+            prev_pt = history_out[idx_h - 1]
+            prev_tot = int(prev_pt["findings_total"])
             diff = int(pt["findings_total"]) - prev_tot
             pt["delta_vs_previous"] = diff
             pt["trend_status"] = "improved" if diff < 0 else ("regressed" if diff > 0 else "unchanged")
+            prev_ver = str(prev_pt.get("tool_version") or "").strip()
+            cur_ver = str(pt.get("tool_version") or "").strip()
+            pt["previous_tool_version"] = prev_ver
+            pt["engine_version_changed"] = bool(prev_ver and cur_ver and prev_ver != cur_ver)
 
     canonical = build_canonical_report_model_from_inventory(inv, audit_dir=audit_dir)
     upgrade_verdict = canonical.verdict
@@ -653,6 +668,14 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     font-weight: 600;
     background: var(--elevated);
     border: 1px solid var(--border);
+  }
+  .qt-sym-hl {
+    background: #41cd5228;
+    color: #86efac;
+    border-bottom: 1.5px solid #41cd52;
+    border-radius: 2px;
+    padding: 0 1px;
+  }
     color: #93c5fd;
     cursor: pointer;
     margin-right: 6px;
@@ -795,6 +818,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         <option value="migration">Migra&ccedil;&atilde;o / Upgrade</option>
         <option value="quality">Qualidade &amp; AST</option>
         <option value="security">Seguran&ccedil;a CWE</option>
+        <option value="compliance">MISRA / ISO CERT</option>
         <option value="abi">ABI / Build / Includes</option>
       </select>
       <select id="f-sev">
@@ -917,8 +941,11 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
   function classifyIssueDomain(ruleId, originComponent) {
     const rid = String(ruleId || "").toUpperCase();
     const oc = String(originComponent || "").toLowerCase();
-    if (rid.startsWith("SEC-") || rid.includes("CWE") || rid.startsWith("MISRA-") || rid.startsWith("CERT-") || oc === "core.security_cwe") {
+    if (rid.startsWith("SEC-") || rid.includes("CWE") || oc === "core.security_cwe") {
       return "security";
+    }
+    if (rid.startsWith("MISRA-") || rid.startsWith("ISO-CERT-") || rid.startsWith("CERT-") || oc === "plugin.misra_iso") {
+      return "compliance";
     }
     if (rid.startsWith("QUAL-") || rid.startsWith("AST-") || oc === "core.code_quality" || oc === "core.ast_declarations") {
       return "quality";
@@ -949,6 +976,12 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         "#f87171",
         "#7f1d1d66",
         `<svg width="11" height="11" viewBox="0 0 24 24" style="vertical-align:-1px;"><path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3z" fill="#fca5a5"/></svg>`
+      ],
+      compliance: [
+        "MISRA / CERT",
+        "#f59e0b",
+        "#78350f66",
+        `<svg width="11" height="11" viewBox="0 0 24 24" style="vertical-align:-1px;"><path d="M5 21h14v-2H5v2zm14.7-9.3l-5.4-5.4-1.4 1.4 1.3 1.3-5.2 5.2-1.3-1.3-1.4 1.4 5.4 5.4 1.4-1.4-1.3-1.3 5.2-5.2 1.3 1.3 1.4-1.4z" fill="#fcd34d"/></svg>`
       ],
       abi: [
         "ABI / Build",
@@ -1034,7 +1067,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
   }
 
   const qualityIssues = DATA.issues.filter(it => String(it.rule_id || "").startsWith("QUAL-") || it.origin_component === "core.code_quality");
-  const securityIssues = DATA.issues.filter(it => String(it.rule_id || "").startsWith("SEC-") || it.origin_component === "core.security_cwe");
+  const securityIssues = DATA.issues.filter(it => classifyIssueDomain(it.rule_id, it.origin_component) === "security");
   const qtSection = DATA.sections.find(s => s.component_id === "plugin.qt") || null;
   const otherSections = DATA.sections.filter(s =>
     s.component_id !== "core.code_quality" &&
@@ -1152,14 +1185,20 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         const dCol = i === 0 ? "#94a3b8" : (d < 0 ? "#34d399" : (d > 0 ? "#f87171" : "#94a3b8"));
         const lblShort = (pt.date_label || pt.audit_id).slice(0, 16);
         const curMark = pt.is_current ? ` stroke="#f8fafc" stroke-width="1.5"` : "";
+        const verShiftMark = pt.engine_version_changed
+          ? `<line x1="${(bx - 6).toFixed(1)}" y1="${padT}" x2="${(bx - 6).toFixed(1)}" y2="${padT + plotH}" stroke="#f59e0b" stroke-width="1.2" stroke-dasharray="3,3" opacity="0.85"/>` +
+            `<text x="${cx.toFixed(1)}" y="${H - 4}" text-anchor="middle" fill="#fbbf24" font-size="8.5" font-weight="700">v${esc(pt.previous_tool_version)}&#8594;v${esc(pt.tool_version)}</text>`
+          : (pt.tool_version ? `<text x="${cx.toFixed(1)}" y="${H - 4}" text-anchor="middle" fill="#64748b" font-size="8.5">v${esc(pt.tool_version)}</text>` : "");
+        const sbTag = pt.sandbox_verified ? " &#10003;" : "";
         return `
           <g>
             ${rects}
             ${pt.is_current ? `<rect x="${(bx - 2).toFixed(1)}" y="${topY.toFixed(1)}" width="${(barW + 4).toFixed(1)}" height="${Math.max(2, padT + plotH - topY).toFixed(1)}" fill="none"${curMark} rx="3"/>` : ""}
             <text x="${cx.toFixed(1)}" y="${Math.max(14, topY - 14).toFixed(1)}" text-anchor="middle" fill="#f8fafc" font-size="11" font-weight="700">${tot}</text>
             <text x="${cx.toFixed(1)}" y="${Math.max(24, topY - 3).toFixed(1)}" text-anchor="middle" fill="${dCol}" font-size="10" font-weight="600">${dTxt}</text>
-            <text x="${cx.toFixed(1)}" y="${H - 32}" text-anchor="middle" fill="#cbd5e1" font-size="10">#${i + 1}</text>
-            <text x="${cx.toFixed(1)}" y="${H - 16}" text-anchor="middle" fill="#94a3b8" font-size="9.5">${esc(lblShort)}</text>
+            <text x="${cx.toFixed(1)}" y="${H - 32}" text-anchor="middle" fill="${pt.sandbox_verified ? "#34d399" : "#cbd5e1"}" font-size="10">#${i + 1}${sbTag}</text>
+            <text x="${cx.toFixed(1)}" y="${H - 18}" text-anchor="middle" fill="#94a3b8" font-size="9">${esc(lblShort)}</text>
+            ${verShiftMark}
           </g>`;
       }).join("");
 
@@ -1183,6 +1222,8 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
           <span><strong style="color:#14b8a6;">&#9632;</strong> Low / Info</span>
           <span><strong style="color:#60a5fa;">&#9679;&mdash;&#9679;</strong> Linha de tend&ecirc;ncia total</span>
           <span><strong style="color:#34d399;">&#8595;</strong> Melhorou &nbsp;|&nbsp; <strong style="color:#f87171;">&#8593;</strong> Piorou</span>
+          <span><strong style="color:#fbbf24;">&#8942;</strong> Mudan&ccedil;a de vers&atilde;o do motor</span>
+          <span><strong style="color:#34d399;">&#10003;</strong> Sandbox/Clang Verificado</span>
         </div>`;
     }
 
@@ -1197,10 +1238,19 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
                 ? `<span style="color:#f87171;font-weight:700;">&#8593; Piorou (+${d})</span>`
                 : `<span style="color:var(--muted)">= Est&aacute;vel (0)</span>`));
       const rowBg = pt.is_current ? ` style="background:#1e3a8a33;"` : "";
+      const verPill = pt.tool_version
+        ? `<span class="pill" style="font-size:9.5px;padding:1px 6px;margin-left:4px;">v${esc(pt.tool_version)}</span>`
+        : "";
+      const shiftPill = pt.engine_version_changed
+        ? `<span class="pill" title="Mudan&ccedil;a de vers&atilde;o do motor HermitCore entre execu&ccedil;&otilde;es: varia&ccedil;&otilde;es podem refletir novas regras ou consolida&ccedil;&atilde;o de unidades." style="font-size:9.5px;padding:1px 6px;margin-left:4px;border-color:#f59e0b;background:#78350f44;color:#fcd34d;font-weight:700;">Motor v${esc(pt.previous_tool_version)} &rarr; v${esc(pt.tool_version)}</span>`
+        : "";
+      const sbPill = pt.sandbox_verified
+        ? `<span class="pill" title="Valida&ccedil;&atilde;o externa do Sandbox Verifier registrada nesta auditoria." style="font-size:9.5px;padding:1px 6px;margin-left:4px;border-color:#10b981;background:#064e3b44;color:#6ee7b7;font-weight:700;">&#10003; ${esc(pt.sandbox_label || "Clang Verificado")}</span>`
+        : "";
       return `
         <tr${rowBg}>
           <td>#${runNo}${pt.is_current ? ' <strong>(Atual)</strong>' : ''}</td>
-          <td><strong>${esc(pt.project_name)}</strong><div style="font-size:10px;color:var(--muted);">${esc(pt.audit_id)}</div></td>
+          <td><strong>${esc(pt.project_name)}</strong>${verPill}${shiftPill}${sbPill}<div style="font-size:10px;color:var(--muted);">${esc(pt.audit_id)}</div></td>
           <td>${esc(pt.date_label)}</td>
           <td><strong>${pt.findings_total}</strong></td>
           <td style="color:#fca5a5;">${pt.critical}</td>
@@ -1294,15 +1344,15 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         </div>`;
     }
 
-    const domCounts = { migration: 0, quality: 0, security: 0, abi: 0 };
+    const domCounts = { migration: 0, quality: 0, security: 0, compliance: 0, abi: 0 };
     DATA.issues.forEach(it => { domCounts[classifyIssueDomain(it.rule_id, it.origin_component)]++; });
     const domStripHtml = `
       <div class="card" style="padding:12px 16px;">
         <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
-          <h3 style="margin:0;">Separa&ccedil;&atilde;o por Natureza: Migra&ccedil;&atilde;o vs. Qualidade vs. Seguran&ccedil;a vs. ABI/Build</h3>
+          <h3 style="margin:0;">Separa&ccedil;&atilde;o por Natureza: Migra&ccedil;&atilde;o vs. Qualidade vs. Seguran&ccedil;a CWE vs. MISRA/CERT vs. ABI/Build</h3>
           <span style="font-size:11px;color:var(--muted);">Clique em qualquer categoria para filtrar os apontamentos</span>
         </div>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;">
           <div class="kpi" data-filter-domain="migration" style="cursor:pointer;border-color:#7c3aed88;">
             <div class="lbl" style="color:#c4b5fd;">Migra&ccedil;&atilde;o / Upgrade</div>
             <div class="val" style="color:#a78bfa;">${domCounts.migration}</div>
@@ -1316,7 +1366,12 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
           <div class="kpi" data-filter-domain="security" style="cursor:pointer;border-color:#dc262688;">
             <div class="lbl" style="color:#fca5a5;">Seguran&ccedil;a CWE</div>
             <div class="val" style="color:#f87171;">${domCounts.security}</div>
-            <div style="font-size:10.5px;color:var(--muted);margin-top:2px;">Fraquezas CWE, MISRA/CERT e vulnerabilidades</div>
+            <div style="font-size:10.5px;color:var(--muted);margin-top:2px;">Fraquezas MITRE CWE e vulnerabilidades</div>
+          </div>
+          <div class="kpi" data-filter-domain="compliance" style="cursor:pointer;border-color:#d9770688;">
+            <div class="lbl" style="color:#fcd34d;">MISRA / ISO CERT</div>
+            <div class="val" style="color:#f59e0b;">${domCounts.compliance}</div>
+            <div style="font-size:10.5px;color:var(--muted);margin-top:2px;">Conformidade MISRA C/C++ e ISO/IEC CERT</div>
           </div>
           <div class="kpi" data-filter-domain="abi" style="cursor:pointer;border-color:#0d948888;">
             <div class="lbl" style="color:#5eead4;">ABI / Build / Includes</div>
@@ -1461,8 +1516,17 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     if (entry && entry.tabId) {
       switchTab(entry.tabId);
       setTimeout(() => {
+        if (entry.anchorKey) {
+          const allRows = document.querySelectorAll("[data-qt-row-key], [data-fid]");
+          for (const row of allRows) {
+            if (row.dataset.qtRowKey === entry.anchorKey || row.dataset.fid === entry.anchorKey) {
+              try { row.scrollIntoView({ behavior: "smooth", block: "center" }); } catch (_e) {}
+              return;
+            }
+          }
+        }
         try { window.scrollTo({ top: Number(entry.scrollY || 0), behavior: "smooth" }); } catch (_e) {}
-      }, 25);
+      }, 30);
     }
   };
 
@@ -1501,13 +1565,18 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
   });
 
   // Jump to SonarQube file viewer at exact line (with automatic Back-Navigation push)
+  let qtLightHighlight = false;
   window.openFileInExplorer = function(filePath, targetLine, originMeta) {
     const origTab = (originMeta && originMeta.tabId) ? originMeta.tabId : activeTabId;
+    if (origTab === "qt") {
+      qtLightHighlight = true;
+    }
     if (origTab && origTab !== "files") {
       window._navBackStack.push({
         tabId: origTab,
         label: (originMeta && originMeta.label) || TAB_LABELS[origTab] || origTab,
         contextLabel: (originMeta && originMeta.contextLabel) || "",
+        anchorKey: (originMeta && originMeta.anchorKey) || "",
         scrollY: window.scrollY || document.documentElement.scrollTop || 0
       });
       if (window._navBackStack.length > 30) window._navBackStack.shift();
@@ -1617,7 +1686,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     det.querySelectorAll("[data-open-idx]").forEach(btn => {
       btn.addEventListener("click", () => {
         const ev = it.evidence[Number(btn.dataset.openIdx)];
-        if (ev) window.openFileInExplorer(ev.path, ev.line_start || 1, { tabId: "issues", label: "Issues", contextLabel: it.rule_id });
+        if (ev) window.openFileInExplorer(ev.path, ev.line_start || 1, { tabId: "issues", label: "Issues", contextLabel: it.rule_id, anchorKey: it.finding_id });
       });
     });
   }
@@ -1686,12 +1755,45 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
   }
 
   let fileDomainFilter = "ALL";
+  const QT_SYM_RE = /\\b(?:Q[A-Z][A-Za-z0-9_]*|Qt::[A-Za-z0-9_]+|Q_OBJECT|Q_GADGET|Q_PROPERTY|Q_INVOKABLE|Q_SIGNALS|Q_SLOTS|SIGNAL|SLOT|emit)\\b/g;
+
+  function qtFileSummary(f, pairs) {
+    const counts = {};
+    let total = 0;
+    for (const [, txt] of pairs) {
+      const matches = String(txt || "").match(QT_SYM_RE);
+      if (matches) {
+        total += matches.length;
+        for (const tok of matches) counts[tok] = (counts[tok] || 0) + 1;
+      }
+    }
+    const topSymbols = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k]) => k);
+    let unit = null;
+    if (qtSection && qtSection.metrics && Array.isArray(qtSection.metrics.qt_units)) {
+      const fRel = String(f.rel_path || "").replace(/\\\\/g, "/").toLowerCase();
+      const fPath = String(f.path || "").replace(/\\\\/g, "/").toLowerCase();
+      unit = qtSection.metrics.qt_units.find(u => {
+        const up = String(u.path || "").replace(/\\\\/g, "/").toLowerCase();
+        const ur = String(u.rel_path || "").replace(/\\\\/g, "/").toLowerCase();
+        const uFiles = (u.files || []).map(x => String(x || "").replace(/\\\\/g, "/").toLowerCase());
+        return (up && up === fPath) || (ur && ur === fRel) || uFiles.includes(fRel);
+      }) || null;
+    }
+    return { total, topSymbols, unit };
+  }
+
+  function highlightQtLineHtml(lineText) {
+    const safe = esc(lineText);
+    if (!qtLightHighlight) return safe;
+    return safe.replace(QT_SYM_RE, '<span class="qt-sym-hl">$&</span>');
+  }
+
   function renderFileCode(f, targetLine) {
     selectedFilePath = f.path;
     renderFilesList();
     const viewer = document.getElementById("file-viewer");
     const annsRaw = f.annotations || [];
-    const fileDomCounts = { migration: 0, quality: 0, security: 0, abi: 0 };
+    const fileDomCounts = { migration: 0, quality: 0, security: 0, compliance: 0, abi: 0 };
     annsRaw.forEach(a => { fileDomCounts[classifyIssueDomain(a.rule_id, a.origin_component)]++; });
     const annsAll = fileDomainFilter === "ALL"
       ? annsRaw
@@ -1728,7 +1830,8 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
       ["ALL", `Todos (${annsRaw.length})`, "#94a3b8"],
       ["migration", `Migra\u00e7\u00e3o (${fileDomCounts.migration})`, "#a78bfa"],
       ["quality", `Qualidade (${fileDomCounts.quality})`, "#38bdf8"],
-      ["security", `Seguran\u00e7a (${fileDomCounts.security})`, "#f87171"],
+      ["security", `Seguran\u00e7a CWE (${fileDomCounts.security})`, "#f87171"],
+      ["compliance", `MISRA/CERT (${fileDomCounts.compliance})`, "#f59e0b"],
       ["abi", `ABI/Build (${fileDomCounts.abi})`, "#2dd4bf"]
     ].map(([k, lbl, col]) => {
       const active = fileDomainFilter === k;
@@ -1754,6 +1857,26 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         </div>
       </div>` : "";
 
+    const qtInfo = qtFileSummary(f, pairs);
+    const showQtBar = Boolean(qtSection && (qtInfo.total > 0 || qtInfo.unit));
+    const qtTierTxt = qtInfo.unit ? `${qtInfo.unit.tier_label || ("Tier " + qtInfo.unit.tier)}` : "Arquivo com s\u00edmbolos Qt";
+    const qtSurfTxt = (qtInfo.unit && qtInfo.unit.qt_surface_label) ? ` &middot; ${esc(qtInfo.unit.qt_surface_label)}` : "";
+    const qtModsTxt = (qtInfo.unit && qtInfo.unit.modules && qtInfo.unit.modules.length)
+      ? ` (${esc(qtInfo.unit.modules.slice(0, 4).join(", "))})`
+      : "";
+    const qtSymsTxt = qtInfo.topSymbols.length ? ` &middot; Ex.: <code>${esc(qtInfo.topSymbols.join(", "))}</code>` : "";
+    const qtBarHtml = showQtBar ? `
+      <div id="qt-file-summary-bar" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:7px 12px;margin-bottom:10px;border-radius:8px;background:#064e3b2e;border:1px solid #41cd5266;font-size:11.5px;">
+        <div>
+          <strong style="color:#41cd52;">Qt</strong> &middot;
+          <strong>${esc(qtTierTxt)}</strong>${qtModsTxt}${qtSurfTxt} &mdash;
+          <span style="color:#86efac;font-weight:700;">${qtInfo.total} refer&ecirc;ncia(s) Qt</span> no c&oacute;digo${qtSymsTxt}
+        </div>
+        <button class="btn-link" id="btn-toggle-qt-hl" style="margin:0;padding:3px 10px;font-size:11px;${qtLightHighlight ? "border-color:#41cd52;background:#41cd5228;color:#86efac;font-weight:700;" : ""}">
+          ${qtLightHighlight ? "&#10003; Destacar s\u00edmbolos Qt (highlight leve): ON" : "Destacar s\u00edmbolos Qt (highlight leve): OFF"}
+        </button>
+      </div>` : "";
+
     let codeHtml = "";
     if (pairs.length) {
       const parts = [];
@@ -1766,7 +1889,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         prevLn = ln;
         const anns = byLine[ln] || [];
         const cls = ["code-line", anns.length ? "has-issue" : "", effectiveTarget === ln ? "highlight-target" : ""].join(" ");
-        parts.push(`<div class="${cls}" id="code-ln-${ln}"><div class="ln-num">${ln}</div><div class="ln-code">${esc(lineText)}</div></div>`);
+        parts.push(`<div class="${cls}" id="code-ln-${ln}"><div class="ln-num">${ln}</div><div class="ln-code">${highlightQtLineHtml(lineText)}</div></div>`);
         for (const a of anns) {
           renderedAnns.add(ln);
           const whyHtml = `
@@ -1823,12 +1946,18 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
           <a class="btn-link" href="${esc(f.file_uri)}" target="_blank">Abrir arquivo (file://)</a>
         </div>
       </div>
+      ${qtBarHtml}
       ${issueChipsHtml}
       ${codeHtml}
     `;
 
     const navBackBtn = document.getElementById("btn-nav-back");
     if (navBackBtn) navBackBtn.addEventListener("click", () => window.navBackFromExplorer());
+    const qtHlBtn = document.getElementById("btn-toggle-qt-hl");
+    if (qtHlBtn) qtHlBtn.addEventListener("click", () => {
+      qtLightHighlight = !qtLightHighlight;
+      renderFileCode(f, effectiveTarget);
+    });
 
     function scrollToLine(ln) {
       viewer.querySelectorAll(".highlight-target").forEach(x => x.classList.remove("highlight-target"));
@@ -2113,6 +2242,11 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     const subs = deep.subsystems_resources || {};
     const brk = deep.breaking_apis || {};
     const remSurf = deep.removal_surface || {};
+    const semTraps = deep.semantic_traps || {};
+    const qrcTrap = semTraps.qrc_resources || {};
+    const uiForms = semTraps.ui_forms || {};
+    const ownTrap = semTraps.qobject_ownership || {};
+    const buildSys = deep.build_system || {};
     const artCounts = m.artifact_counts || {};
 
     const versTxt = (m.detected_versions && m.detected_versions.length)
@@ -2207,6 +2341,51 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
       ? `<div class="card"><h3>Roteiro Recomendado de Remo&ccedil;&atilde;o / Estrat&eacute;gia Qt</h3><ul style="margin:0;padding-left:18px;line-height:1.65;">${sec.recommendations.map(r => `<li>${esc(r)}</li>`).join("")}</ul></div>`
       : "";
 
+    const cmakeDirPills = Object.entries(buildSys.cmake_directives || {})
+      .slice(0, 8)
+      .map(([k, v]) => `<span class="pill"><code>${esc(k)}</code>: ${v}</span>`)
+      .join("");
+    const customWdgPills = (uiForms.custom_widgets || [])
+      .slice(0, 8)
+      .map(cw => `<span class="pill" style="border-color:#c084fc;color:#d8b4fe;">${esc(cw.class)}${cw.header ? ` (${esc(cw.header)})` : ""}</span>`)
+      .join("");
+    const hasWave2Traps = Boolean(
+      Number(qrcTrap.cpp_uri_count || 0) ||
+      Number(qrcTrap.qrc_entries_count || 0) ||
+      Number(uiForms.custom_widgets_count || 0) ||
+      Number(uiForms.hidden_connections_count || 0) ||
+      Number(ownTrap.count || 0) ||
+      Number(buildSys.cmake_qt_files_count || 0)
+    );
+    const wave2TrapsHtml = hasWave2Traps ? `
+      <div class="card" style="border-left:4px solid #f59e0b;margin-bottom:14px;">
+        <h3 style="margin:0 0 8px 0;">Armadilhas Silenciosas de Remo&ccedil;&atilde;o (.qrc / .ui XML / Posse QObject) &amp; Build Qt</h3>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px;">
+          <div style="padding:10px;border:1px solid ${Number(qrcTrap.cpp_uri_count || 0) ? "#ef444488" : "var(--border)"};border-radius:8px;background:var(--bg);">
+            <strong style="color:#fca5a5;">Armadilha .qrc (<code>:/...</code>) &mdash; ${Number(qrcTrap.cpp_uri_count || 0)} ref(s) C++ &middot; ${Number(qrcTrap.qrc_entries_count || 0)} asset(s) em ${Number(qrcTrap.qrc_files_parsed || 0)} .qrc</strong>
+            <div style="font-size:11px;color:var(--muted);margin-top:3px;">N&atilde;o troque <code>QFile(&quot;:/...&quot;)</code> por <code>std::ifstream</code> sem extrair assets do <code>.qrc</code> (compila e falha em runtime).</div>
+            ${sampleLinksHtml(qrcTrap.samples, "Armadilha .qrc")}
+          </div>
+          <div style="padding:10px;border:1px solid ${Number(ownTrap.count || 0) ? "#f59e0b88" : "var(--border)"};border-radius:8px;background:var(--bg);">
+            <strong style="color:#fcd34d;">Posse QObject / Mem&oacute;ria &mdash; ${Number(ownTrap.count || 0)} ocorr. (${Number(ownTrap.files_count || 0)} arq.)</strong>
+            <div style="font-size:11px;color:var(--muted);margin-top:3px;"><code>deleteLater</code>=${Number(ownTrap.delete_later_count || 0)} &middot; <code>QPointer</code>=${Number(ownTrap.qpointer_count || 0)} &middot; <code>new(..., this)</code>=${Number(ownTrap.parented_new_count || 0)} &middot; <code>setParent</code>=${Number(ownTrap.set_parent_count || 0)}. Introduza <code>std::unique_ptr</code> ao remover <code>QObject</code>.</div>
+            ${sampleLinksHtml(ownTrap.samples, "Posse QObject")}
+          </div>
+          <div style="padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--bg);">
+            <strong style="color:#d8b4fe;">Formul&aacute;rios .ui XML &mdash; ${Number(uiForms.ui_files_parsed || 0)} arquivo(s)</strong>
+            <div style="font-size:11px;color:var(--muted);margin-top:3px;">Widgets customizados (<code>&lt;customwidgets&gt;</code>): <strong>${Number(uiForms.custom_widgets_count || 0)}</strong> &middot; Conex&otilde;es ocultas (<code>&lt;connections&gt;</code>): <strong>${Number(uiForms.hidden_connections_count || 0)}</strong></div>
+            ${customWdgPills ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px;">${customWdgPills}</div>` : ""}
+            ${sampleLinksHtml(uiForms.samples, "Formul\u00e1rio .ui")}
+          </div>
+          <div style="padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--bg);">
+            <strong style="color:#93c5fd;">Build System Qt (CMake / qmake) &mdash; ${Number(buildSys.cmake_qt_files_count || 0)} CMake &middot; ${Number(buildSys.pro_pri_count || 0)} .pro/.pri</strong>
+            <div style="font-size:11px;color:var(--muted);margin-top:3px;">Diretivas <code>AUTOMOC/AUTOUIC/AUTORCC</code> e macros Qt a remover por etapa.</div>
+            ${cmakeDirPills ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px;">${cmakeDirPills}</div>` : ""}
+            ${sampleLinksHtml(buildSys.samples, "Build CMake Qt")}
+          </div>
+        </div>
+      </div>` : "";
+
     el.innerHTML = `
       <div class="card" style="border-left:4px solid #41cd52;">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
@@ -2272,6 +2451,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         </div>
       </div>
 
+      ${wave2TrapsHtml}
       ${brkHtml}
 
       <div class="card">
@@ -2309,6 +2489,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
               <option value="consumers">Com Consumidores (Fan-In &gt; 0)</option>
               <option value="loop">Com Event Loop / Threading</option>
               <option value="leak">Com Vazamento Dom&iacute;nio &rarr; UI</option>
+              <option value="traps">Com Armadilhas (.qrc / Posse QObject)</option>
             </select>
             <input type="search" id="qt-f-search" placeholder="Filtrar unidade, arquivo ou consumidor..." style="min-width:220px;" />
           </div>
@@ -2344,7 +2525,8 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
           window.openFileInExplorer(btn.dataset.qtJump, Number(btn.dataset.qtLine || 1), {
             tabId: "qt",
             label: "Qt Framework",
-            contextLabel: btn.dataset.qtCtx || ""
+            contextLabel: btn.dataset.qtCtx || "",
+            anchorKey: btn.dataset.qtRow || ""
           });
         });
       });
@@ -2364,11 +2546,13 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
       const cntLeak = base.filter(u => Number(u.domain_ui_leak_count || 0) > 0).length;
       const cntLoop = base.filter(u => Number(u.event_loop_count || 0) > 0).length;
       const cntMoc = base.filter(u => Number(u.tier) === 2).length;
+      const cntTraps = base.filter(u => Number(u.qrc_refs_count || 0) > 0 || Number(u.qobject_ownership_count || 0) > 0 || Number(u.ui_xml_connections_count || 0) > 0).length;
       const presets = [
         ["all", `Todas (${base.length})`, "#60a5fa"],
         ["quick_wins", `Quick Wins \u2014 Trocar Hoje (${cntQw})`, "#10b981"],
         ["header_public", `Limpar API .h c/ Consumidores (${cntHdr})`, "#f59e0b"],
         ["leak", `Vazamento Dom\u00ednio\u2192UI (${cntLeak})`, "#ef4444"],
+        ["traps", `Armadilhas .qrc / QObject (${cntTraps})`, "#f97316"],
         ["loop", `Event Loop / QThread (${cntLoop})`, "#c084fc"],
         ["moc", `Desacoplar MOC / Tier 2 (${cntMoc})`, "#38bdf8"]
       ];
@@ -2390,7 +2574,8 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
           if (dfEl) {
             dfEl.value = qtPreset === "quick_wins" ? "quick_win"
               : (qtPreset === "leak" ? "leak"
-              : (qtPreset === "loop" ? "loop" : "ALL"));
+              : (qtPreset === "traps" ? "traps"
+              : (qtPreset === "loop" ? "loop" : "ALL")));
           }
           renderPresetBar();
           renderQtUnitsTable();
@@ -2398,7 +2583,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
       });
     }
 
-    function renderXrayHtml(u, uIdx) {
+    function renderXrayHtml(u, uIdx, uKey) {
       const fEntries = Array.isArray(u.file_entries) && u.file_entries.length
         ? u.file_entries
         : (u.path ? [{ path: u.path, rel_path: u.rel_path || u.path, name: u.short_name || u.unit_name, role: "impl", line: u.line || 1 }] : []);
@@ -2409,7 +2594,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
           ? `<a class="btn-link" style="margin:0 0 0 2px;padding:2px 6px;font-size:10.5px;" href="${esc("vscode://file/" + cleanN.replace(/^\\/+/, "") + ":" + Number(fe.line || 1))}">VS Code</a>`
           : "";
         return `<span style="display:inline-flex;align-items:center;gap:3px;">
-          <button class="btn-link" style="margin:0;padding:3px 8px;font-size:11px;border-color:${rCol};" data-qt-jump="${esc(fe.path)}" data-qt-line="${Number(fe.line || 1)}" data-qt-ctx="${esc(fe.name || u.short_name)}">${esc(fe.rel_path || fe.name)} (L${Number(fe.line || 1)})</button>${vsLink}
+          <button class="btn-link" style="margin:0;padding:3px 8px;font-size:11px;border-color:${rCol};" data-qt-jump="${esc(fe.path)}" data-qt-line="${Number(fe.line || 1)}" data-qt-ctx="${esc(fe.name || u.short_name)}" data-qt-row="${esc(uKey)}">${esc(fe.rel_path || fe.name)} (L${Number(fe.line || 1)})</button>${vsLink}
         </span>`;
       }).join("");
 
@@ -2422,7 +2607,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
 
       const hdrIncs = (u.header_qt_includes && u.header_qt_includes.length)
         ? `<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:5px;">` + u.header_qt_includes.map(hi =>
-            `<button class="btn-link" style="margin:0;padding:2px 7px;font-size:10.5px;border-color:#f59e0b;" data-qt-jump="${esc(hi.path)}" data-qt-line="${Number(hi.line || 1)}" data-qt-ctx="${esc(hi.include)}">#include &lt;${esc(hi.include)}&gt; (L${Number(hi.line || 1)})</button>`
+            `<button class="btn-link" style="margin:0;padding:2px 7px;font-size:10.5px;border-color:#f59e0b;" data-qt-jump="${esc(hi.path)}" data-qt-line="${Number(hi.line || 1)}" data-qt-ctx="${esc(hi.include)}" data-qt-row="${esc(uKey)}">#include &lt;${esc(hi.include)}&gt; (L${Number(hi.line || 1)})</button>`
           ).join("") + `</div>`
         : "";
 
@@ -2481,6 +2666,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         if (df === "consumers" && Number(u.consumers || 0) <= 0) return false;
         if (df === "loop" && Number(u.event_loop_count || 0) <= 0) return false;
         if (df === "leak" && Number(u.domain_ui_leak_count || 0) <= 0) return false;
+        if (df === "traps" && !(Number(u.qrc_refs_count || 0) > 0 || Number(u.qobject_ownership_count || 0) > 0 || Number(u.ui_xml_connections_count || 0) > 0)) return false;
         if (q) {
           const hay = `${u.unit_name} ${u.rel_path} ${(u.files || []).join(" ")} ${(u.modules || []).join(" ")} ${(u.consumer_units || []).join(" ")}`.toLowerCase();
           if (!hay.includes(q)) return false;
@@ -2516,13 +2702,15 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
           `<span class="pill" style="font-size:10.5px;">MOC=${u.moc_count || 0}</span>`,
           `<span class="pill" style="font-size:10.5px;">UI=${u.ui_count || 0}</span>`,
           u.event_loop_count ? `<span class="pill" style="font-size:10.5px;border-color:#c084fc;color:#d8b4fe;">Loop=${u.event_loop_count}</span>` : "",
-          u.domain_ui_leak_count ? `<span class="pill" style="font-size:10.5px;border-color:#ef4444;color:#fca5a5;font-weight:700;">LeakUI=${u.domain_ui_leak_count}</span>` : ""
+          u.domain_ui_leak_count ? `<span class="pill" style="font-size:10.5px;border-color:#ef4444;color:#fca5a5;font-weight:700;">LeakUI=${u.domain_ui_leak_count}</span>` : "",
+          u.qrc_refs_count ? `<span class="pill" style="font-size:10.5px;border-color:#f97316;color:#fdba74;font-weight:700;">QRC=${u.qrc_refs_count}</span>` : "",
+          u.qobject_ownership_count ? `<span class="pill" style="font-size:10.5px;border-color:#f59e0b;color:#fcd34d;">Own=${u.qobject_ownership_count}</span>` : ""
         ].filter(Boolean).join(" ");
         const cleanNorm = String(u.path || "").replace(/\\\\/g, "/");
         const vscodeHref = cleanNorm && !cleanNorm.startsWith("<")
           ? `vscode://file/${cleanNorm.replace(/^\\/+/, "")}:${Number(u.line || 1)}`
           : "";
-        const mainRow = `<tr>
+        const mainRow = `<tr data-qt-row-key="${esc(uKey)}">
           <td>
             <div style="display:flex;align-items:center;flex-wrap:wrap;gap:2px;">
               <strong style="word-break:break-all;">${esc(u.unit_name)}</strong>${qwPill}${surfPill}
@@ -2538,11 +2726,11 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
           <td>${acopPills}</td>
           <td style="white-space:nowrap;">
             <button class="btn-link" style="margin:0 4px 0 0;padding:3px 8px;font-size:11px;${isOpen ? "border-color:#41cd52;color:#86efac;" : ""}" data-qt-xray="${esc(uKey)}">${isOpen ? "Fechar Raio-X" : "Raio-X"}</button>
-            ${u.path ? `<button class="btn-link primary" style="margin:0;padding:3px 8px;font-size:11px;" data-qt-jump="${esc(u.path)}" data-qt-line="${Number(u.line || 1)}" data-qt-ctx="${esc(u.short_name || u.unit_name)}">Ver no C&oacute;digo</button>` : ""}
+            ${u.path ? `<button class="btn-link primary" style="margin:0;padding:3px 8px;font-size:11px;" data-qt-jump="${esc(u.path)}" data-qt-line="${Number(u.line || 1)}" data-qt-ctx="${esc(u.short_name || u.unit_name)}" data-qt-row="${esc(uKey)}">Ver no C&oacute;digo</button>` : ""}
             ${vscodeHref ? `<a class="btn-link" style="margin:0 0 0 4px;padding:3px 8px;font-size:11px;" href="${esc(vscodeHref)}">VS Code</a>` : ""}
           </td>
         </tr>`;
-        return isOpen ? (mainRow + renderXrayHtml(u, idx)) : mainRow;
+        return isOpen ? (mainRow + renderXrayHtml(u, idx, uKey)) : mainRow;
       }).join("");
       if (filtered.length > 300) {
         tbody.innerHTML += `<tr><td colspan="6" style="color:var(--muted);text-align:center;">Exibindo as 300 primeiras unidades de ${filtered.length}. Use os filtros acima para refinar.</td></tr>`;
@@ -2595,8 +2783,74 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
   }
   if (qtSection) renderQtPanel(qtSection);
 
-  // --- COMPONENTS & MATRICES TAB ---
+  // --- COMPONENTS & MATRICES TAB (WITH EXPANDABLE AST / ABI / INCLUDES FILE TREE) ---
   const compEl = document.getElementById("panel-components");
+  function buildComponentTreeHtml(sec) {
+    const cid = String(sec.component_id || "");
+    const matching = DATA.issues.filter(it => it.origin_component === cid);
+    if (!matching.length) return "";
+    const byFolder = {};
+    let totalFiles = 0;
+    let totalEvs = 0;
+    const seenFiles = new Set();
+    matching.forEach(it => {
+      (it.evidence || []).forEach(ev => {
+        if (!ev.path) return;
+        const rel = String(ev.rel_path || ev.path).replace(/\\\\/g, "/");
+        const parts = rel.split("/");
+        const folder = parts.length > 1 ? parts.slice(0, -1).join("/") : "(raiz)";
+        if (!byFolder[folder]) byFolder[folder] = {};
+        if (!byFolder[folder][rel]) {
+          byFolder[folder][rel] = { path: ev.path, rel: rel, hits: [] };
+          if (!seenFiles.has(rel)) { seenFiles.add(rel); totalFiles++; }
+        }
+        byFolder[folder][rel].hits.push({
+          rule_id: it.rule_id,
+          severity: it.severity,
+          title: it.title,
+          line: Number(ev.line_start || 1)
+        });
+        totalEvs++;
+      });
+    });
+    const folders = Object.keys(byFolder).sort();
+    if (!folders.length) return "";
+    const folderBlocks = folders.slice(0, 60).map(folder => {
+      const filesObj = byFolder[folder];
+      const fKeys = Object.keys(filesObj).sort();
+      const fRows = fKeys.slice(0, 40).map(fk => {
+        const rec = filesObj[fk];
+        const firstLn = rec.hits[0] ? rec.hits[0].line : 1;
+        const hitBtns = rec.hits.slice(0, 6).map(h =>
+          `<button class="btn-link" style="margin:0;padding:2px 7px;font-size:10.5px;" data-comp-jump="${esc(rec.path)}" data-comp-ln="${h.line}" data-comp-ctx="${esc(sec.display_name + " · " + h.rule_id)}"><span class="sev sev-${esc(h.severity)}">${esc(h.severity[0])}</span> L${h.line}: ${esc(h.rule_id)}</button>`
+        ).join("");
+        return `
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;padding:6px 8px;border-top:1px solid var(--border);background:var(--bg);">
+            <div style="min-width:200px;">
+              <strong style="font-size:12px;color:#93c5fd;">${esc(fk.split("/").pop() || fk)}</strong>
+              <span style="font-size:10.5px;color:var(--muted);margin-left:6px;">${rec.hits.length} ocorr.</span>
+              <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;">${hitBtns}</div>
+            </div>
+            <button class="btn-link primary" style="margin:0;padding:3px 9px;font-size:11px;" data-comp-jump="${esc(rec.path)}" data-comp-ln="${firstLn}" data-comp-ctx="${esc(sec.display_name)}">Ver no C&oacute;digo (L${firstLn})</button>
+          </div>`;
+      }).join("");
+      return `
+        <details style="border:1px solid var(--border);border-radius:6px;margin-top:6px;background:var(--elevated);overflow:hidden;">
+          <summary style="cursor:pointer;padding:6px 10px;font-size:12px;font-weight:700;color:var(--text);">
+            &#128193; ${esc(folder)} <span class="pill" style="margin-left:6px;font-size:10px;">${fKeys.length} arq.</span>
+          </summary>
+          <div>${fRows}</div>
+        </details>`;
+    }).join("");
+    return `
+      <details class="adv-tree-details" style="margin-top:10px;border:1px solid #3b82f666;border-radius:8px;padding:8px 10px;background:var(--bg);">
+        <summary style="cursor:pointer;font-weight:700;font-size:12.5px;color:#93c5fd;">
+          Explorar por &Aacute;rvore de Arquivos / M&oacute;dulos (${folders.length} pasta(s) &middot; ${totalFiles} arquivo(s) &middot; ${totalEvs} ocorr&ecirc;ncia(s))
+        </summary>
+        <div style="margin-top:6px;">${folderBlocks}</div>
+      </details>`;
+  }
+
   compEl.innerHTML = otherSections.map(s => {
     const tbls = (s.tables || []).map(t => `
       <h4 style="margin:12px 0 4px 0;color:#60a5fa;">${esc(t.title || "Tabela")}</h4>
@@ -2607,13 +2861,24 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     const recs = (s.recommendations || []).length
       ? `<h4 style="margin:12px 0 4px 0;color:#34d399;">Recomendações</h4><ul style="margin:0;padding-left:18px;">${s.recommendations.map(r => `<li>${esc(r)}</li>`).join("")}</ul>`
       : "";
+    const treeHtml = buildComponentTreeHtml(s);
     return `
       <div class="card">
         <h3>${esc(s.display_name)} <span class="pill">${esc(s.component_id)}</span></h3>
         <p style="margin:4px 0 8px 0;color:var(--muted)">${esc(s.summary)}</p>
-        ${tbls}${recs}
+        ${treeHtml}${tbls}${recs}
       </div>`;
   }).join("") || '<div class="card">Nenhum componente especializado detectado.</div>';
+
+  compEl.querySelectorAll("[data-comp-jump]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      window.openFileInExplorer(btn.dataset.compJump, Number(btn.dataset.compLn || 1), {
+        tabId: "components",
+        label: "Componentes & Matrizes",
+        contextLabel: btn.dataset.compCtx || ""
+      });
+    });
+  });
 
   // --- SUGGESTED PATCHES .DIFF TAB (PROGRAMMER-FRIENDLY PER-FILE / PER-HUNK EXPLORER) ---
   function parseUnifiedDiff(diffText) {

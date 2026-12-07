@@ -20,6 +20,12 @@ from hermitcore.history import (
 )
 from hermitcore.logging_config import configure_logging
 from hermitcore.pipeline import run_audit_pipeline
+from hermitcore.session_log import (
+    SessionActivityLogger,
+    end_active_session,
+    install_unhandled_exception_hooks,
+    start_session,
+)
 from hermitcore.util.safe_paths import UnsafePathError, validate_output_outside_roots
 from hermitcore.validator import validate_audit_directory
 
@@ -336,12 +342,28 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.print_help()
         return EXIT_USAGE_OR_CONFIG_ERROR
 
+    install_unhandled_exception_hooks()
+    sess = start_session(mode="cli", details={"command": args.command})
+    exit_code = EXIT_FATAL_ERROR
+    try:
+        exit_code = _dispatch_cli_command(args, sess)
+        return exit_code
+    except Exception as exc:
+        sess.log_error("cli.unhandled_error", exc, details={"command": args.command})
+        raise
+    finally:
+        end_active_session(details={"command": args.command, "exit_code": exit_code})
+
+
+def _dispatch_cli_command(args: argparse.Namespace, sess: SessionActivityLogger) -> int:
     if args.command == "show-config":
         try:
             cfg = load_config(args.config)
         except ConfigError as exc:
+            sess.log_error("cli.show_config_error", exc)
             print(f"Configuration error: {exc}", file=sys.stderr)
             return EXIT_USAGE_OR_CONFIG_ERROR
+        sess.log_activity("cli.show_config", details={"format": args.format})
         if args.format == "json":
             print(json.dumps(cfg.to_dict(), indent=2, ensure_ascii=False))
         else:
@@ -350,6 +372,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "validate":
         ok, errors = validate_audit_directory(args.audit_dir)
+        sess.log_activity(
+            "cli.validate",
+            details={"ok": ok, "errors_count": len(errors)},
+            level="INFO" if ok else "WARNING",
+        )
         if ok:
             print(f"VALID: {args.audit_dir}")
             return EXIT_OK
@@ -360,9 +387,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "history":
         if not args.output_dir.exists() or not args.output_dir.is_dir():
+            sess.log_error("cli.history_error", message=f"output directory not found: {args.output_dir}")
             print(f"Usage error: output directory not found: {args.output_dir}", file=sys.stderr)
             return EXIT_USAGE_OR_CONFIG_ERROR
         runs = list_audit_runs(args.output_dir)
+        sess.log_activity("cli.history", details={"runs_count": len(runs), "as_json": bool(args.as_json)})
         if args.as_json:
             print(json.dumps([r.to_dict() for r in runs], indent=2, ensure_ascii=False))
         else:
@@ -372,9 +401,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "compare":
         for label, dpath in (("baseline", args.baseline_dir), ("current", args.current_dir)):
             if not dpath.exists() or not dpath.is_dir():
+                sess.log_error("cli.compare_error", message=f"{label} audit directory not found: {dpath}")
                 print(f"Usage error: {label} audit directory not found: {dpath}", file=sys.stderr)
                 return EXIT_USAGE_OR_CONFIG_ERROR
         comp = compare_audits(args.baseline_dir, args.current_dir)
+        sess.log_activity(
+            "cli.compare",
+            details={
+                "baseline_id": comp.baseline_id,
+                "current_id": comp.current_id,
+                "new_count": len(comp.new_findings),
+                "resolved_count": len(comp.resolved_findings),
+            },
+        )
         if args.as_json:
             payload = {
                 "baseline_id": comp.baseline_id,
@@ -393,6 +432,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "doctor":
         diag = run_environment_diagnostics()
+        sess.log_activity("cli.doctor", details={"python_ok": diag.get("python_ok", "")})
         for k, v in diag.items():
             print(f"{k}: {v}")
         return EXIT_OK
@@ -401,11 +441,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         try:
             written = write_sample_config(args.target, overwrite=args.force)
         except FileExistsError as exc:
+            sess.log_error("cli.init_config_error", exc)
             print(f"Error: {exc} (use --force to overwrite)", file=sys.stderr)
             return EXIT_USAGE_OR_CONFIG_ERROR
         except OSError as exc:
+            sess.log_error("cli.init_config_error", exc)
             print(f"Error writing config: {exc}", file=sys.stderr)
             return EXIT_FATAL_ERROR
+        sess.log_activity("cli.init_config", details={"file": written.name})
         print(f"Starter configuration written to: {written}")
         return EXIT_OK
 
@@ -422,11 +465,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                 view=args.view,
             )
         except (FileNotFoundError, ValueError, PdfDependencyError, UnsafePathError) as exc:
+            sess.log_error("cli.export_pdf_error", exc, details={"mode": args.mode, "view": args.view})
             print(f"PDF export error: {exc}", file=sys.stderr)
             return EXIT_USAGE_OR_CONFIG_ERROR
         except Exception as exc:
+            sess.log_error("cli.export_pdf_fatal", exc, details={"mode": args.mode, "view": args.view})
             print(f"Fatal PDF export error: {exc}", file=sys.stderr)
             return EXIT_FATAL_ERROR
+        sess.log_activity("cli.export_pdf", details={"mode": args.mode, "view": args.view, "files_count": len(pdfs)})
         print(f"Exported {len(pdfs)} PDF report(s) into {args.audit_dir / 'pdf'}")
         return EXIT_OK
 
@@ -436,11 +482,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         try:
             html_path = export_html_for_audit_dir(args.audit_dir)
         except (FileNotFoundError, ValueError, UnsafePathError) as exc:
+            sess.log_error("cli.export_html_error", exc)
             print(f"HTML export error: {exc}", file=sys.stderr)
             return EXIT_USAGE_OR_CONFIG_ERROR
         except Exception as exc:
+            sess.log_error("cli.export_html_fatal", exc)
             print(f"Fatal HTML export error: {exc}", file=sys.stderr)
             return EXIT_FATAL_ERROR
+        sess.log_activity("cli.export_html", details={"file": html_path.name})
         print(f"Exported interactive HTML report to: {html_path}")
         return EXIT_OK
 
@@ -526,9 +575,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             all_audited_roots = [root] + extra_roots
             validate_output_outside_roots(args.output, all_audited_roots)
         except (ConfigError, UnsafePathError) as exc:
+            sess.log_error("cli.scan_config_error", exc)
             print(f"Configuration/safety error: {exc}", file=sys.stderr)
             return EXIT_USAGE_OR_CONFIG_ERROR
 
+        sess.log_activity(
+            "cli.scan_start",
+            details={
+                "root": "<ROOT>" if cfg.anonymize_paths else root.name,
+                "target_standard": cfg.migration.target_standard,
+                "generate_pdf": bool(cfg.generate_pdf),
+                "anonymize_paths": bool(cfg.anonymize_paths),
+            },
+        )
         logger = configure_logging(verbose=args.verbose, quiet=args.quiet)
         try:
             result, run_dir = run_audit_pipeline(
@@ -540,13 +599,27 @@ def main(argv: Sequence[str] | None = None) -> int:
                 quiet=args.quiet,
             )
         except UnsafePathError as exc:
+            sess.log_error("cli.scan_safety_error", exc)
             logger.error("Safety boundary violation: %s", exc)
             return EXIT_USAGE_OR_CONFIG_ERROR
         except Exception as exc:
+            sess.log_error("cli.scan_fatal", exc)
             logger.exception("Fatal audit failure: %s", exc)
             return EXIT_FATAL_ERROR
 
         exit_code = EXIT_PARTIAL_AUDIT if result.coverage.partial_audit else EXIT_OK
+        sess.log_activity(
+            "cli.scan_complete",
+            details={
+                "audit_id": result.metadata.audit_id,
+                "exit_code": exit_code,
+                "partial_audit": bool(result.coverage.partial_audit),
+                "findings_total": len(result.findings),
+                "projects_count": len(result.projects),
+                "files_analyzed": result.coverage.files_analyzed,
+                "duration_s": round(float(result.metadata.duration_seconds or 0.0), 2),
+            },
+        )
         print(
             f"Audit completed ({'PARTIAL' if exit_code == EXIT_PARTIAL_AUDIT else 'OK'}): "
             f"solutions={len(result.solutions)}, projects={len(result.projects)}, "

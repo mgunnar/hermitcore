@@ -43,6 +43,8 @@
 - **Flet 1.1.4 (APIs obrigatórias):**
   - Entrypoint: `ft.run(app_entry)` (não `ft.app`).
   - Botões: `ft.FilledButton(content=...)` / `ft.OutlinedButton(content=...)` (não `text=`).
+  - `ft.TextField` usa `helper=` (nunca `helper_text=`).
+  - Nunca colocar `expand=True` em controles filhos diretos de `ft.Row(wrap=True)`.
   - `ft.FilePicker()` registrado em `page.services` com handlers `async def` (`await file_picker.get_directory_path(...)`, `save_file(...)`, `pick_files(...)`).
   - Abas: **não usar `ft.TabBarView`** em views com árvore/código (causa deslize horizontal fantasma no Flutter); usar `ft.Tabs` + `ft.TabBar` + `ft.Container(expand=True)` controlado por `on_change` com `animation_duration=0`.
   - Scroll programático: `code_scroll_col.scroll_to(...)` é `async` — agendar via `page.run_task(...)` com `ft.ScrollKey(...)`.

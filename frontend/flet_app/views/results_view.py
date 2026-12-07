@@ -52,8 +52,10 @@ def _fmt_kpi_hours(lo: float, hi: float) -> str:
 def _classify_issue_domain(rule_id: str, origin_component: str = "") -> str:
     rid = (rule_id or "").upper()
     oc = (origin_component or "").lower()
-    if rid.startswith(("SEC-", "MISRA-", "CERT-")) or "CWE" in rid or oc == "core.security_cwe":
+    if rid.startswith("SEC-") or "CWE" in rid or oc == "core.security_cwe":
         return "security"
+    if rid.startswith(("MISRA-", "ISO-CERT-", "CERT-")) or oc == "plugin.misra_iso":
+        return "compliance"
     if rid.startswith(("QUAL-", "AST-")) or oc in ("core.code_quality", "core.ast_declarations"):
         return "quality"
     if rid.startswith(("ABI-", "INC-", "PP-", "BUILD-", "TU-")) or oc in (
@@ -71,6 +73,7 @@ def _domain_badge(rule_id: str, origin_component: str = "") -> ft.Control:
         "migration": ("Migração", "#A78BFA", "UPGRADE"),
         "quality": ("Qualidade", "#38BDF8", "SPEED"),
         "security": ("Segurança CWE", "#F87171", "SECURITY"),
+        "compliance": ("MISRA / CERT", "#F59E0B", "GAVEL"),
         "abi": ("ABI / Build", "#2DD4BF", "ACCOUNT_TREE"),
     }[kind]
     return ft.Container(
@@ -208,12 +211,15 @@ def build_results_view(
     current_tab_state: dict[str, int] = {"index": 0}
     tab_index_by_id: dict[str, int] = {}
     tab_labels_by_idx: dict[int, str] = {}
+    tab_scroll_containers: dict[str, ft.Column] = {}
 
     def _pop_nav_back(_e=None) -> None:
         if not nav_back_stack:
             return
         entry = nav_back_stack.pop()
         target_idx = int(entry.get("tab_idx", 0))
+        target_tab_id = str(entry.get("tab_id") or "")
+        target_scroll_key = str(entry.get("scroll_key") or "")
         switch_fn = tabs_ref.get("switch")
         if callable(switch_fn):
             switch_fn(target_idx)
@@ -221,6 +227,20 @@ def build_results_view(
             tabs_ref["tabs"].selected_index = target_idx
             current_tab_state["index"] = target_idx
             page.update()
+        if target_scroll_key and target_tab_id:
+            scroll_col = tab_scroll_containers.get(target_tab_id)
+            if scroll_col is not None and hasattr(page, "run_task") and hasattr(scroll_col, "scroll_to"):
+                async def _restore_origin_scroll(_col=scroll_col, _key=target_scroll_key) -> None:
+                    await asyncio.sleep(0.08)
+                    try:
+                        await _col.scroll_to(scroll_key=_key, duration=150)
+                    except Exception:
+                        pass
+
+                try:
+                    page.run_task(_restore_origin_scroll)
+                except Exception:
+                    pass
 
     # Compact executive Upgrade Readiness Verdict banner with clear traffic-light icon (red/yellow/green)
     verdict = audit.upgrade_verdict or {}
@@ -421,11 +441,163 @@ def build_results_view(
             )
         )
     if spec_cards:
+        # Build collapsed-by-default expandable file/module tree for Advanced Structural Analyses (AST / ABI / Includes)
+        _ADV_TREE_COMPONENTS = frozenset({
+            "core.ast_declarations",
+            "core.abi_dependencies",
+            "core.include_preprocessor",
+            "core.x64",
+            "core.compiler_compat",
+        })
+        adv_findings = [
+            f
+            for f in audit.findings
+            if f.origin_component in _ADV_TREE_COMPONENTS
+            or f.rule_id.startswith(("AST-", "ABI-", "INC-"))
+        ]
+        adv_tree_controls: list[ft.Control] = []
+        if adv_findings:
+            by_folder_adv: dict[str, dict[str, dict[str, Any]]] = {}
+            root_norm_adv = (audit.root_path or "").replace("\\", "/").rstrip("/")
+            total_adv_evs = 0
+            for af_item in adv_findings:
+                for ev in af_item.evidence[:25]:
+                    if not ev.path:
+                        continue
+                    ev_norm = ev.path.replace("\\", "/")
+                    if root_norm_adv and ev_norm.lower().startswith(root_norm_adv.lower() + "/"):
+                        rel_ev = ev_norm[len(root_norm_adv) + 1 :]
+                    else:
+                        rel_ev = Path(ev.path).name
+                    parts_ev = rel_ev.split("/")
+                    folder_ev = "/".join(parts_ev[:-1]) if len(parts_ev) > 1 else "(raiz)"
+                    fmap = by_folder_adv.setdefault(folder_ev, {})
+                    rec = fmap.setdefault(rel_ev, {"path": ev.path, "rel": rel_ev, "hits": []})
+                    rec["hits"].append(
+                        {
+                            "rule_id": af_item.rule_id,
+                            "severity": af_item.severity,
+                            "line": int(ev.line_start or 1),
+                        }
+                    )
+                    total_adv_evs += 1
+
+            total_adv_files = sum(len(fm) for fm in by_folder_adv.values())
+            folder_tiles_adv: list[ft.Control] = []
+            for folder_k in sorted(by_folder_adv.keys())[:50]:
+                fmap = by_folder_adv[folder_k]
+                file_rows_adv: list[ft.Control] = []
+                for rel_k in sorted(fmap.keys())[:35]:
+                    rec = fmap[rel_k]
+                    first_ln_adv = int(rec["hits"][0]["line"]) if rec["hits"] else 1
+                    hit_btns: list[ft.Control] = []
+                    for h in rec["hits"][:6]:
+                        hit_btns.append(
+                            ft.OutlinedButton(
+                                content=f"[{h['severity'][0]}] L{h['line']}: {h['rule_id']}",
+                                on_click=lambda _e, _fp=rec["path"], _ln=h["line"], _rid=h["rule_id"]: _jump_to_code(
+                                    _fp,
+                                    _ln,
+                                    origin_tab_id="overview",
+                                    origin_label="Stack & Componentes",
+                                    origin_context=_rid,
+                                ),
+                            )
+                        )
+                    file_rows_adv.append(
+                        ft.Container(
+                            bgcolor=p.bg_surface,
+                            border=ft.Border.all(1, p.border_subtle),
+                            border_radius=6,
+                            padding=ft.Padding.symmetric(horizontal=10, vertical=6),
+                            content=ft.Column(
+                                spacing=4,
+                                controls=[
+                                    ft.Row(
+                                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                        controls=[
+                                            ft.Text(
+                                                f"{Path(rel_k).name}  ({len(rec['hits'])} ocorr.)",
+                                                size=12,
+                                                weight=ft.FontWeight.W_600,
+                                                color=p.accent_primary,
+                                                expand=True,
+                                            ),
+                                            ft.FilledButton(
+                                                content=f"Ver no Código (L{first_ln_adv})",
+                                                icon=icon("CODE"),
+                                                bgcolor=p.accent_primary,
+                                                color="#FFFFFF",
+                                                on_click=lambda _e, _fp=rec["path"], _ln=first_ln_adv, _nm=Path(rel_k).name: _jump_to_code(
+                                                    _fp,
+                                                    _ln,
+                                                    origin_tab_id="overview",
+                                                    origin_label="Stack & Componentes",
+                                                    origin_context=f"AST/ABI · {_nm}",
+                                                ),
+                                            ),
+                                        ],
+                                    ),
+                                    ft.Row(wrap=True, spacing=6, run_spacing=4, controls=hit_btns),
+                                ],
+                            ),
+                        )
+                    )
+                folder_tiles_adv.append(
+                    ft.Container(
+                        bgcolor=p.bg_elevated,
+                        border=ft.Border.all(1, p.border_subtle),
+                        border_radius=8,
+                        content=ft.ExpansionTile(
+                            leading=ft.Icon(icon("FOLDER"), size=16, color=p.accent_primary),
+                            title=ft.Text(folder_k, size=12, weight=ft.FontWeight.W_600, color=p.text_primary),
+                            subtitle=ft.Text(f"{len(fmap)} arquivo(s)", size=10, color=p.text_muted),
+                            expanded=False,
+                            tile_padding=ft.Padding.symmetric(horizontal=10, vertical=2),
+                            controls=file_rows_adv,
+                        ),
+                    )
+                )
+
+            if folder_tiles_adv:
+                adv_tree_controls.append(
+                    ft.Container(
+                        margin=ft.Margin.only(top=8) if hasattr(ft, "Margin") else None,
+                        bgcolor=p.bg_surface,
+                        border=ft.Border.all(1, p.accent_primary),
+                        border_radius=8,
+                        content=ft.ExpansionTile(
+                            leading=ft.Icon(icon("ACCOUNT_TREE"), size=18, color=p.accent_primary),
+                            title=ft.Text(
+                                f"Explorar por Árvore de Arquivos / Módulos — AST, ABI & Includes "
+                                f"({len(by_folder_adv)} pasta(s) · {total_adv_files} arquivo(s) · {total_adv_evs} ocorr.)",
+                                size=12,
+                                weight=ft.FontWeight.BOLD,
+                                color=p.accent_primary,
+                            ),
+                            subtitle=ft.Text(
+                                "Expanda para navegar por pasta/arquivo e saltar direto ao código (com '← Voltar para Stack & Componentes').",
+                                size=10.5,
+                                color=p.text_muted,
+                            ),
+                            expanded=False,
+                            controls=folder_tiles_adv,
+                        ),
+                    )
+                )
+
         overview_cards.append(
             surface_card(
                 "Análises Avançadas (AST, ABI, Qualidade, Segurança CWE & Supressões)",
                 subtitle="Resumo executivo das camadas estruturais e de segurança executadas 100% offline.",
-                content=ft.Row(wrap=True, spacing=10, run_spacing=10, controls=spec_cards),
+                content=ft.Column(
+                    spacing=8,
+                    controls=[
+                        ft.Row(wrap=True, spacing=10, run_spacing=10, controls=spec_cards),
+                        *adv_tree_controls,
+                    ],
+                ),
             )
         )
 
@@ -471,6 +643,10 @@ def build_results_view(
 
     # --- Tab 2: Full-Height Folder Tree View + 1-Row Issue Navigator Code Explorer ---
     nav_state = {"q": "", "tree_mode": True}
+    qt_highlight_state = {"enabled": False}
+    _QT_SYM_HL_RE = re.compile(
+        r"\b(?:Q[A-Z][A-Za-z0-9_]*|Qt::[A-Za-z0-9_]+|Q_OBJECT|Q_GADGET|Q_PROPERTY|Q_INVOKABLE|Q_SIGNALS|Q_SLOTS|SIGNAL|SLOT|emit)\b"
+    )
     files_nav_col = ft.Column(spacing=4, scroll=ft.ScrollMode.ALWAYS, expand=True)
     code_viewer_box = ft.Container(
         bgcolor=p.bg_code,
@@ -682,6 +858,87 @@ def build_results_view(
             ],
         )
 
+        # Compact Qt File Summary & Light Highlight Toggle (never creates noisy inline error boxes!)
+        qt_summary_bar: ft.Control | None = None
+        qt_sec_for_hl = sec_by_cid.get("plugin.qt")
+        if qt_sec_for_hl is not None and sf.source_available and sf.lines:
+            qt_sym_counts: dict[str, int] = {}
+            qt_total_refs = 0
+            for ln_s in sf.lines:
+                for m_q in _QT_SYM_HL_RE.finditer(ln_s):
+                    tok_q = m_q.group(0)
+                    qt_sym_counts[tok_q] = qt_sym_counts.get(tok_q, 0) + 1
+                    qt_total_refs += 1
+            matched_qt_unit: dict | None = None
+            qt_units_all = list((qt_sec_for_hl.metrics or {}).get("qt_units") or [])
+            sf_rel_l = (sf.rel_path or "").replace("\\", "/").lower()
+            sf_path_l = (sf.path or "").replace("\\", "/").lower()
+            for u_cand in qt_units_all:
+                up = str(u_cand.get("path") or "").replace("\\", "/").lower()
+                ur = str(u_cand.get("rel_path") or "").replace("\\", "/").lower()
+                ufiles = [str(x).replace("\\", "/").lower() for x in (u_cand.get("files") or [])]
+                if (up and up == sf_path_l) or (ur and ur == sf_rel_l) or (sf_rel_l in ufiles):
+                    matched_qt_unit = u_cand
+                    break
+            if qt_total_refs > 0 or matched_qt_unit is not None:
+                top_q_syms = [k for k, _ in sorted(qt_sym_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:6]]
+                tier_desc = (
+                    str(matched_qt_unit.get("tier_label") or f"Tier {matched_qt_unit.get('tier', 3)}")
+                    if matched_qt_unit
+                    else "Arquivo com símbolos Qt"
+                )
+                mods_desc = (
+                    f" ({', '.join((matched_qt_unit.get('modules') or [])[:4])})"
+                    if matched_qt_unit and matched_qt_unit.get("modules")
+                    else ""
+                )
+                surf_desc = (
+                    f" · {matched_qt_unit.get('qt_surface_label')}"
+                    if matched_qt_unit and matched_qt_unit.get("qt_surface_label")
+                    else ""
+                )
+                syms_desc = f" · Ex.: {', '.join(top_q_syms)}" if top_q_syms else ""
+                hl_on = bool(qt_highlight_state["enabled"])
+
+                def _toggle_qt_hl(_e, _fp=sf.path, _fl=eff_focus) -> None:
+                    qt_highlight_state["enabled"] = not qt_highlight_state["enabled"]
+                    _render_source_viewer(_fp, _fl)
+
+                hl_btn = (
+                    ft.FilledButton(
+                        content="✓ Destacar símbolos Qt (highlight leve): ON",
+                        bgcolor="#41CD52",
+                        color="#0B1120",
+                        on_click=_toggle_qt_hl,
+                    )
+                    if hl_on
+                    else ft.OutlinedButton(
+                        content="Destacar símbolos Qt (highlight leve): OFF",
+                        on_click=_toggle_qt_hl,
+                    )
+                )
+                qt_summary_bar = ft.Container(
+                    bgcolor="#064E3B33",
+                    border=ft.Border.all(1, "#41CD52"),
+                    border_radius=8,
+                    padding=ft.Padding.symmetric(horizontal=10, vertical=6),
+                    content=ft.Row(
+                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        spacing=8,
+                        controls=[
+                            ft.Text(
+                                f"Qt · {tier_desc}{mods_desc}{surf_desc} — {qt_total_refs} referência(s) Qt{syms_desc}",
+                                size=11.5,
+                                color=p.text_primary,
+                                weight=ft.FontWeight.W_600,
+                                expand=True,
+                            ),
+                            hl_btn,
+                        ],
+                    ),
+                )
+
         # Ultra-compact 1-row Issue Navigator (replaces multi-row pill wall so >85% is pure source code!)
         nav_bar: ft.Control | None = None
         if sf.annotations:
@@ -782,6 +1039,50 @@ def build_results_view(
                 anns = by_line.get(ln, [])
                 is_target = eff_focus == ln
                 row_bg = p.target_line_bg if is_target else (p.issue_line_bg if anns else None)
+                raw_code_ln = sf.lines[ln - 1]
+                if qt_highlight_state["enabled"] and _QT_SYM_HL_RE.search(raw_code_ln):
+                    code_spans: list[ft.TextSpan] = []
+                    last_pos = 0
+                    for m_hl in _QT_SYM_HL_RE.finditer(raw_code_ln):
+                        if m_hl.start() > last_pos:
+                            code_spans.append(
+                                ft.TextSpan(
+                                    raw_code_ln[last_pos : m_hl.start()],
+                                    style=ft.TextStyle(font_family="Consolas", size=font_sz, color=p.text_primary),
+                                )
+                            )
+                        code_spans.append(
+                            ft.TextSpan(
+                                m_hl.group(0),
+                                style=ft.TextStyle(
+                                    font_family="Consolas",
+                                    size=font_sz,
+                                    color="#41CD52",
+                                    bgcolor="#41CD5224",
+                                    decoration=ft.TextDecoration.UNDERLINE,
+                                    decoration_color="#41CD52",
+                                    weight=ft.FontWeight.W_600,
+                                ),
+                            )
+                        )
+                        last_pos = m_hl.end()
+                    if last_pos < len(raw_code_ln):
+                        code_spans.append(
+                            ft.TextSpan(
+                                raw_code_ln[last_pos:],
+                                style=ft.TextStyle(font_family="Consolas", size=font_sz, color=p.text_primary),
+                            )
+                        )
+                    code_text_ctrl = ft.Text(spans=code_spans, selectable=True, expand=True)
+                else:
+                    code_text_ctrl = ft.Text(
+                        raw_code_ln,
+                        size=font_sz,
+                        font_family="Consolas",
+                        color=p.text_primary,
+                        selectable=True,
+                        expand=True,
+                    )
                 line_controls.append(
                     ft.Container(
                         key=ft.ScrollKey(f"ln-{ln}") if hasattr(ft, "ScrollKey") else f"ln-{ln}",
@@ -799,14 +1100,7 @@ def build_results_view(
                                     weight=ft.FontWeight.BOLD if (is_target or anns) else None,
                                     width=44,
                                 ),
-                                ft.Text(
-                                    sf.lines[ln - 1],
-                                    size=font_sz,
-                                    font_family="Consolas",
-                                    color=p.text_primary,
-                                    selectable=True,
-                                    expand=True,
-                                ),
+                                code_text_ctrl,
                             ],
                         ),
                     )
@@ -827,16 +1121,251 @@ def build_results_view(
                             selectable=True,
                         ),
                     ]
-                    if a.standard_ref:
-                        detail_blocks.append(
-                            ft.Text(
-                                f"Referência: {a.standard_ref}",
-                                size=10,
-                                weight=ft.FontWeight.W_600,
-                                color=p.accent_primary,
-                                selectable=True,
-                            )
+                    if a.standard_ref or a.references:
+                        ref_label = a.standard_ref or ", ".join(
+                            str(r.get("code") or r.get("ref_id") or "")
+                            for r in (a.references or [])
+                            if isinstance(r, dict)
                         )
+                        ref_items_controls: list[ft.Control] = []
+                        structured_refs = [r for r in (a.references or []) if isinstance(r, dict)]
+                        if structured_refs:
+                            for idx_ref, rinfo in enumerate(structured_refs[:4]):
+                                if idx_ref > 0:
+                                    ref_items_controls.append(ft.Divider(height=1, color=p.border_subtle))
+                                r_code = str(rinfo.get("code") or rinfo.get("ref_id") or "")
+                                r_title = str(rinfo.get("title") or "")
+                                r_src = str(rinfo.get("source_name") or "")
+                                r_ed = str(rinfo.get("edition") or "")
+                                r_sum = str(rinfo.get("summary") or "")
+                                r_loc = str(rinfo.get("official_locator") or "")
+                                r_ex = str(rinfo.get("example") or "").strip()
+                                if not r_ex and (a.before_example or a.after_example):
+                                    parts_ex: list[str] = []
+                                    if a.before_example:
+                                        parts_ex.append(f"// Evitar:\n{a.before_example}")
+                                    if a.after_example:
+                                        parts_ex.append(f"// Recomendado:\n{a.after_example}")
+                                    r_ex = "\n\n".join(parts_ex)
+
+                                meta_line = " • ".join(x for x in (r_src, r_ed) if x)
+                                entry_col_controls: list[ft.Control] = [
+                                    ft.Row(
+                                        spacing=6,
+                                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                        controls=[
+                                            ft.Container(
+                                                bgcolor=p.bg_surface,
+                                                border=ft.Border.all(1, p.accent_primary),
+                                                border_radius=999,
+                                                padding=ft.Padding.symmetric(horizontal=7, vertical=1),
+                                                content=ft.Text(
+                                                    r_code,
+                                                    size=10,
+                                                    weight=ft.FontWeight.BOLD,
+                                                    color=p.accent_primary,
+                                                ),
+                                            ),
+                                            ft.Text(
+                                                r_title,
+                                                size=11,
+                                                weight=ft.FontWeight.W_600,
+                                                color=p.text_primary,
+                                                expand=True,
+                                                selectable=True,
+                                            ),
+                                        ],
+                                    ),
+                                ]
+                                if meta_line:
+                                    entry_col_controls.append(
+                                        ft.Text(meta_line, size=10, color=p.text_muted)
+                                    )
+                                if r_sum:
+                                    entry_col_controls.append(
+                                        ft.Text(r_sum, size=11, color=p.text_primary, selectable=True)
+                                    )
+                                if r_ex:
+                                    entry_col_controls.append(
+                                        ft.Container(
+                                            bgcolor=p.bg_code,
+                                            border=ft.Border.all(1, p.border_subtle),
+                                            border_radius=6,
+                                            padding=8,
+                                            content=ft.Column(
+                                                spacing=3,
+                                                controls=[
+                                                    ft.Text(
+                                                        "Exemplo",
+                                                        size=10,
+                                                        weight=ft.FontWeight.BOLD,
+                                                        color=p.accent_success,
+                                                    ),
+                                                    ft.Text(
+                                                        r_ex,
+                                                        size=10,
+                                                        font_family="Consolas",
+                                                        color=p.text_primary,
+                                                        selectable=True,
+                                                    ),
+                                                ],
+                                            ),
+                                        )
+                                    )
+                                if r_loc:
+                                    entry_col_controls.append(
+                                        ft.Text(f"Fonte offline: {r_loc}", size=9, color=p.text_muted, selectable=True)
+                                    )
+                                ref_items_controls.append(ft.Column(spacing=4, controls=entry_col_controls))
+                        else:
+                            fb_controls: list[ft.Control] = [
+                                ft.Text(
+                                    ref_label,
+                                    size=11,
+                                    weight=ft.FontWeight.W_600,
+                                    color=p.accent_primary,
+                                    selectable=True,
+                                ),
+                                ft.Text(
+                                    a.why_problem or a.recommendation or a.message,
+                                    size=11,
+                                    color=p.text_primary,
+                                    selectable=True,
+                                ),
+                            ]
+                            if a.before_example or a.after_example:
+                                parts_ex = []
+                                if a.before_example:
+                                    parts_ex.append(f"// Evitar:\n{a.before_example}")
+                                if a.after_example:
+                                    parts_ex.append(f"// Recomendado:\n{a.after_example}")
+                                fb_controls.append(
+                                    ft.Container(
+                                        bgcolor=p.bg_code,
+                                        border=ft.Border.all(1, p.border_subtle),
+                                        border_radius=6,
+                                        padding=8,
+                                        content=ft.Column(
+                                            spacing=3,
+                                            controls=[
+                                                ft.Text("Exemplo", size=10, weight=ft.FontWeight.BOLD, color=p.accent_success),
+                                                ft.Text(
+                                                    "\n\n".join(parts_ex),
+                                                    size=10,
+                                                    font_family="Consolas",
+                                                    color=p.text_primary,
+                                                    selectable=True,
+                                                ),
+                                            ],
+                                        ),
+                                    )
+                                )
+                            ref_items_controls.append(ft.Column(spacing=4, controls=fb_controls))
+
+                        ref_hover_state = {"dismissed": False}
+                        ref_popup_card = ft.Container(
+                            visible=False,
+                            bgcolor=p.bg_elevated,
+                            border=ft.Border.all(1.5, p.accent_primary),
+                            border_radius=8,
+                            padding=10,
+                            shadow=ft.BoxShadow(
+                                spread_radius=1,
+                                blur_radius=10,
+                                color="#00000044",
+                            ),
+                        )
+
+                        def _close_ref_popup(_ev, _card=ref_popup_card, _st=ref_hover_state) -> None:
+                            _st["dismissed"] = True
+                            _card.visible = False
+                            page.update()
+
+                        ref_popup_card.content = ft.Column(
+                            spacing=6,
+                            controls=[
+                                ft.Row(
+                                    spacing=6,
+                                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                    controls=[
+                                        ft.Icon(icon("MENU_BOOK"), size=15, color=p.accent_primary),
+                                        ft.Text(
+                                            f"Detalhes da Referência — {ref_label}",
+                                            size=11,
+                                            weight=ft.FontWeight.BOLD,
+                                            color=p.text_primary,
+                                            expand=True,
+                                        ),
+                                        ft.IconButton(
+                                            icon=icon("CLOSE"),
+                                            icon_size=16,
+                                            icon_color=p.text_muted,
+                                            tooltip="Fechar referência",
+                                            on_click=_close_ref_popup,
+                                            style=ft.ButtonStyle(padding=ft.Padding.all(2)),
+                                        ),
+                                    ],
+                                ),
+                                ft.Divider(height=1, color=p.border_subtle),
+                                *ref_items_controls,
+                            ],
+                        )
+
+                        ref_trigger = ft.Container(
+                            bgcolor=p.bg_elevated,
+                            border=ft.Border.all(1, p.border_subtle),
+                            border_radius=6,
+                            padding=ft.Padding.symmetric(horizontal=8, vertical=4),
+                            ink=True,
+                            tooltip="Passe o mouse ou clique para ver a referência e exemplo",
+                            content=ft.Row(
+                                spacing=6,
+                                tight=True,
+                                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                controls=[
+                                    ft.Icon(icon("MENU_BOOK"), size=13, color=p.accent_primary),
+                                    ft.Text(
+                                        f"Referência: {ref_label}",
+                                        size=10,
+                                        weight=ft.FontWeight.W_600,
+                                        color=p.accent_primary,
+                                    ),
+                                    ft.Icon(icon("INFO_OUTLINE"), size=12, color=p.text_muted),
+                                ],
+                            ),
+                        )
+
+                        def _on_ref_hover(
+                            e,
+                            _card=ref_popup_card,
+                            _trig=ref_trigger,
+                            _st=ref_hover_state,
+                        ) -> None:
+                            entering = e.data is True or str(e.data).lower() == "true"
+                            if entering:
+                                _trig.border = ft.Border.all(1, p.accent_primary)
+                                if not _st["dismissed"] and not _card.visible:
+                                    _card.visible = True
+                                page.update()
+                            else:
+                                _trig.border = ft.Border.all(1, p.border_subtle)
+                                _st["dismissed"] = False
+                                page.update()
+
+                        def _toggle_ref_popup(
+                            _ev,
+                            _card=ref_popup_card,
+                            _st=ref_hover_state,
+                        ) -> None:
+                            _card.visible = not _card.visible
+                            _st["dismissed"] = not _card.visible
+                            page.update()
+
+                        ref_trigger.on_hover = _on_ref_hover
+                        ref_trigger.on_click = _toggle_ref_popup
+
+                        detail_blocks.append(ft.Row(spacing=6, controls=[ref_trigger]))
+                        detail_blocks.append(ref_popup_card)
                     if a.before_example or a.after_example:
                         ex_controls: list[ft.Control] = []
                         if a.before_example:
@@ -910,7 +1439,7 @@ def build_results_view(
                                         vertical_alignment=ft.CrossAxisAlignment.CENTER,
                                         controls=[
                                             severity_badge(a.severity),
-                                            _domain_badge(a.rule_id),
+                                            _domain_badge(a.rule_id, a.origin_component),
                                             ft.Text(
                                                 f"{a.rule_id} — {a.title}",
                                                 size=12,
@@ -949,7 +1478,7 @@ def build_results_view(
                                     spacing=8,
                                     controls=[
                                         severity_badge(a.severity),
-                                        _domain_badge(a.rule_id),
+                                        _domain_badge(a.rule_id, a.origin_component),
                                         ft.Text(f"Linha {a.line} — {a.rule_id}: {a.title}", size=12, weight=ft.FontWeight.W_600, color=p.text_primary, expand=True),
                                     ],
                                 ),
@@ -1006,6 +1535,7 @@ def build_results_view(
             controls=[
                 *back_bar_controls,
                 header,
+                *([qt_summary_bar] if qt_summary_bar is not None else []),
                 *([nav_bar] if nav_bar is not None else []),
                 ft.Divider(height=1, color=p.border_subtle),
                 code_scroll_col,
@@ -1093,7 +1623,10 @@ def build_results_view(
         origin_tab_id: str | None = None,
         origin_label: str | None = None,
         origin_context: str = "",
+        origin_scroll_key: str = "",
     ) -> None:
+        if origin_tab_id == "qt":
+            qt_highlight_state["enabled"] = True
         code_idx = tab_index_by_id.get("code", 2)
         if origin_tab_id and origin_tab_id in tab_index_by_id:
             orig_idx = tab_index_by_id[origin_tab_id]
@@ -1101,7 +1634,15 @@ def build_results_view(
             orig_idx = int(current_tab_state.get("index", 0))
         if orig_idx != code_idx:
             lbl = origin_label or tab_labels_by_idx.get(orig_idx, "Origem")
-            nav_back_stack.append({"tab_idx": orig_idx, "label": lbl, "context": origin_context})
+            nav_back_stack.append(
+                {
+                    "tab_idx": orig_idx,
+                    "tab_id": origin_tab_id or "",
+                    "label": lbl,
+                    "context": origin_context,
+                    "scroll_key": origin_scroll_key,
+                }
+            )
             if len(nav_back_stack) > 30:
                 nav_back_stack.pop(0)
         _render_source_viewer(file_path, line)
@@ -1196,6 +1737,23 @@ def build_results_view(
 
     # --- Tab 4: Interactive Findings Explorer (Full-Height!) ---
     findings_list = ft.Column(spacing=8, scroll=ft.ScrollMode.ALWAYS, expand=True)
+    tab_scroll_containers["findings"] = findings_list
+    selected_finding_state: dict[str, str] = {"identity": "", "scroll_key": ""}
+    finding_row_containers: dict[str, ft.Container] = {}
+
+    def _finding_identity(f: FindingItemDTO) -> str:
+        fid = str(getattr(f, "finding_id", "") or "").strip()
+        if fid:
+            return fid
+        return f"{f.rule_id}|{f.origin_component}|{','.join(f.affected_projects or [])}|{f.title}"
+
+    def _apply_finding_selection_styles() -> None:
+        sel_id = selected_finding_state.get("identity") or ""
+        for fid, card in finding_row_containers.items():
+            is_sel = bool(sel_id) and (fid == sel_id)
+            card.bgcolor = p.selected_bg if is_sel else p.bg_surface
+            card.border = ft.Border.all(2, p.accent_primary) if is_sel else ft.Border.all(1, p.border_subtle)
+
     finding_detail_box = ft.Container(
         bgcolor=p.bg_elevated,
         border=ft.Border.all(1, p.border_subtle),
@@ -1209,7 +1767,13 @@ def build_results_view(
         ),
     )
 
-    def _show_finding_detail(f: FindingItemDTO) -> None:
+    def _show_finding_detail(f: FindingItemDTO, scroll_key: str = "") -> None:
+        fid = _finding_identity(f)
+        selected_finding_state["identity"] = fid
+        if scroll_key:
+            selected_finding_state["scroll_key"] = scroll_key
+        _apply_finding_selection_styles()
+        target_skey = selected_finding_state.get("scroll_key") or scroll_key
         ev_controls: list[ft.Control] = []
         for ev in f.evidence[:20]:
             loc = f"{ev.path}:{ev.line_start}" if ev.line_start else ev.path
@@ -1229,12 +1793,13 @@ def build_results_view(
                                     ft.OutlinedButton(
                                         content="Ver no Código",
                                         icon=icon("CODE"),
-                                        on_click=lambda _e, _p=ev.path, _ln=ev.line_start, _rid=f.rule_id: _jump_to_code(
+                                        on_click=lambda _e, _p=ev.path, _ln=ev.line_start, _rid=f.rule_id, _sk=target_skey: _jump_to_code(
                                             _p,
                                             _ln,
                                             origin_tab_id="findings",
                                             origin_label="Findings",
                                             origin_context=_rid,
+                                            origin_scroll_key=_sk,
                                         ),
                                     ),
                                 ],
@@ -1301,39 +1866,47 @@ def build_results_view(
             )
         )
         findings_count_lbl.value = f"Exibindo {min(len(filtered), 200)} de {len(filtered)} finding(s) (ordenado por severidade)"
+        finding_row_containers.clear()
+        sel_id = selected_finding_state.get("identity") or ""
         items: list[ft.Control] = []
-        for f in filtered[:200]:
+        for idx, f in enumerate(filtered[:200]):
+            fid = _finding_identity(f)
+            row_skey = f"finding-row-{idx}"
+            is_sel = bool(sel_id) and (fid == sel_id)
+            if is_sel:
+                selected_finding_state["scroll_key"] = row_skey
             hrs_lbl = _fmt_hours_short(f.estimated_hours_min, f.estimated_hours_max, f.hours_friendly)
-            items.append(
-                ft.Container(
-                    bgcolor=p.bg_surface,
-                    border=ft.Border.all(1, p.border_subtle),
-                    border_radius=8,
-                    padding=10,
-                    ink=True,
-                    on_click=lambda _ev, _f=f: _show_finding_detail(_f),
-                    content=ft.Row(
-                        spacing=10,
-                        controls=[
-                            severity_badge(f.severity),
-                            _domain_badge(f.rule_id, f.origin_component),
-                            ft.Column(
-                                spacing=2,
-                                expand=True,
-                                controls=[
-                                    ft.Text(f"{f.rule_id} — {f.title}", size=12, weight=ft.FontWeight.W_600, color=p.text_primary),
-                                    ft.Text(
-                                        f"{f.origin_component}  •  Projetos: {', '.join(f.affected_projects) or 'global'}  •  "
-                                        f"{len(f.evidence)} evidência(s)  •  {hrs_lbl}",
-                                        size=11,
-                                        color=p.text_muted,
-                                    ),
-                                ],
-                            ),
-                        ],
-                    ),
-                )
+            card = ft.Container(
+                key=ft.ScrollKey(row_skey) if hasattr(ft, "ScrollKey") else row_skey,
+                bgcolor=p.selected_bg if is_sel else p.bg_surface,
+                border=ft.Border.all(2, p.accent_primary) if is_sel else ft.Border.all(1, p.border_subtle),
+                border_radius=8,
+                padding=10,
+                ink=True,
+                on_click=lambda _ev, _f=f, _sk=row_skey: _show_finding_detail(_f, _sk),
+                content=ft.Row(
+                    spacing=10,
+                    controls=[
+                        severity_badge(f.severity),
+                        _domain_badge(f.rule_id, f.origin_component),
+                        ft.Column(
+                            spacing=2,
+                            expand=True,
+                            controls=[
+                                ft.Text(f"{f.rule_id} — {f.title}", size=12, weight=ft.FontWeight.W_600, color=p.text_primary),
+                                ft.Text(
+                                    f"{f.origin_component}  •  Projetos: {', '.join(f.affected_projects) or 'global'}  •  "
+                                    f"{len(f.evidence)} evidência(s)  •  {hrs_lbl}",
+                                    size=11,
+                                    color=p.text_muted,
+                                ),
+                            ],
+                        ),
+                    ],
+                ),
             )
+            finding_row_containers[fid] = card
+            items.append(card)
         findings_list.controls = items or [info_banner("Nenhum finding corresponde aos filtros selecionados.", "info")]
         page.update()
 
@@ -1346,6 +1919,7 @@ def build_results_view(
             ft.DropdownOption(key="ALL", text="Todas"),
             ft.DropdownOption(key="migration", text="Apenas Migração"),
             ft.DropdownOption(key="security", text="Apenas Segurança CWE"),
+            ft.DropdownOption(key="compliance", text="Apenas MISRA / ISO CERT"),
             ft.DropdownOption(key="quality", text="Apenas Qualidade & AST"),
             ft.DropdownOption(key="abi", text="Apenas ABI / Build"),
         ],
@@ -1454,46 +2028,44 @@ def build_results_view(
         ],
     )
 
-    # --- Tab 6: HTML & PDF Direct Hyperlinks ---
+    # --- Unified Tab 5: Markdown (.md) + Compact Collapsible HTML & PDF Drawer ---
     html_file_path = audit.html_report_path or str(Path(audit.audit_dir) / "html" / "audit_report.html")
     html_exists = Path(html_file_path).is_file()
-    html_section = surface_card(
-        "Relatório HTML Interativo (SonarQube Offline)",
-        subtitle="Gerado automaticamente junto com toda auditoria.",
-        content=ft.Column(
-            spacing=8,
-            controls=[
-                ft.Row(
-                    wrap=True,
-                    spacing=10,
-                    controls=[
-                        ft.FilledButton(
-                            content="Abrir Relatório HTML no Navegador",
-                            icon=icon("OPEN_IN_BROWSER"),
-                            bgcolor=p.accent_primary,
-                            color="#FFFFFF",
-                            disabled=not html_exists,
-                            on_click=lambda _e, _hp=html_file_path: _open_file_action(_hp),
-                        ),
-                        ft.TextButton(
-                            content=Path(html_file_path).name if html_exists else "HTML não encontrado nesta pasta antiga",
-                            url=path_to_file_uri(html_file_path) if html_exists else None,
-                            on_click=lambda _e, _hp=html_file_path: _open_file_action(_hp) if html_exists else None,
-                        ),
-                    ],
-                ),
-                ft.Text(html_file_path, size=11, color=p.text_muted, selectable=True),
-            ],
-        ),
+
+    pdf_status = ft.Column(spacing=4, visible=False, tight=True)
+    pdf_links_col = ft.Column(spacing=4, scroll=ft.ScrollMode.AUTO, expand=True)
+    pdf_drawer_state: dict[str, bool] = {"open": False}
+    pdf_toggle_btn = ft.OutlinedButton(
+        content=f"PDFs gerados ({len(audit.pdf_files or [])})",
+        icon=icon("EXPAND_MORE"),
+    )
+    pdf_drawer = ft.Container(
+        visible=False,
+        height=170,
+        bgcolor=p.bg_elevated,
+        border=ft.Border.all(1, p.border_subtle),
+        border_radius=8,
+        padding=8,
+        content=pdf_links_col,
     )
 
-    pdf_status = ft.Column(spacing=6)
-    pdf_links_col = ft.Column(spacing=6)
+    def _sync_pdf_toggle_label(pdf_count: int) -> None:
+        pdf_toggle_btn.content = f"PDFs gerados ({pdf_count})"
+        pdf_toggle_btn.icon = icon("EXPAND_LESS") if pdf_drawer_state["open"] else icon("EXPAND_MORE")
+
+    def _toggle_pdf_drawer(_e=None) -> None:
+        pdf_drawer_state["open"] = not pdf_drawer_state["open"]
+        pdf_drawer.visible = pdf_drawer_state["open"]
+        _sync_pdf_toggle_label(len(audit.pdf_files or []))
+        page.update()
+
+    pdf_toggle_btn.on_click = _toggle_pdf_drawer
 
     def _populate_pdf_links(pdf_paths: list[str]) -> None:
+        _sync_pdf_toggle_label(len(pdf_paths or []))
         if not pdf_paths:
             pdf_links_col.controls = [
-                ft.Text("Nenhum PDF gerado nesta execução (habilite PDF em Config. ou clique abaixo).", size=12, color=p.text_muted)
+                ft.Text("Nenhum PDF gerado nesta execução (habilite PDF em Config. ou clique em Exportar / Atualizar PDFs).", size=12, color=p.text_muted)
             ]
             return
         rows: list[ft.Control] = []
@@ -1502,7 +2074,7 @@ def build_results_view(
                 ft.Row(
                     spacing=8,
                     controls=[
-                        ft.Icon(icon("PICTURE_AS_PDF"), color=p.accent_danger, size=18),
+                        ft.Icon(icon("PICTURE_AS_PDF"), color=p.accent_danger, size=16),
                         ft.TextButton(
                             content=Path(pp).name,
                             url=path_to_file_uri(pp),
@@ -1517,6 +2089,7 @@ def build_results_view(
     _populate_pdf_links(audit.pdf_files)
 
     def _export_pdf_now(_e) -> None:
+        pdf_status.visible = True
         pdf_status.controls = [info_banner("Exportando relatórios PDF...", "info")]
         page.update()
 
@@ -1525,8 +2098,13 @@ def build_results_view(
                 pdfs = state.backend.export_pdf(audit.audit_dir, mode=state.pdf_mode, view=state.pdf_view)
                 audit.pdf_files = pdfs
                 _populate_pdf_links(pdfs)
+                pdf_drawer_state["open"] = True
+                pdf_drawer.visible = True
+                _sync_pdf_toggle_label(len(pdfs))
+                pdf_status.visible = True
                 pdf_status.controls = [info_banner(f"{len(pdfs)} PDF(s) prontos para abrir abaixo.", "success")]
             except Exception as exc:
+                pdf_status.visible = True
                 pdf_status.controls = [info_banner(f"Erro ao exportar PDF: {exc}", "error")]
             page.update()
 
@@ -1535,23 +2113,58 @@ def build_results_view(
         else:
             threading.Thread(target=_worker, daemon=True).start()
 
-    pdf_section = surface_card(
-        "Relatórios PDF (Hiperlinks Diretos)",
-        subtitle="Clique em qualquer arquivo para abrir no leitor de PDF padrão.",
-        trailing=ft.OutlinedButton(
-            content="Exportar / Atualizar PDFs",
-            icon=icon("PICTURE_AS_PDF"),
-            disabled=not state.environment.pdf_available,
-            on_click=_export_pdf_now,
+    # Unified Reports Tab: single-line HTML & PDF strip (PDFs collapsed by default) + full-height Markdown (.md) reader below
+    tab_reports_exports_bar = ft.Container(
+        bgcolor=p.bg_surface,
+        border=ft.Border.all(1, p.border_subtle),
+        border_radius=10,
+        padding=ft.Padding.symmetric(horizontal=10, vertical=8),
+        content=ft.Column(
+            spacing=6,
+            tight=True,
+            controls=[
+                ft.Row(
+                    wrap=True,
+                    spacing=8,
+                    run_spacing=6,
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    controls=[
+                        ft.Text("HTML & PDF:", size=12, weight=ft.FontWeight.BOLD, color=p.text_primary),
+                        ft.FilledButton(
+                            content="Abrir HTML Interativo",
+                            icon=icon("OPEN_IN_BROWSER"),
+                            bgcolor=p.accent_primary,
+                            color="#FFFFFF",
+                            disabled=not html_exists,
+                            on_click=lambda _e, _hp=html_file_path: _open_file_action(_hp),
+                        ),
+                        ft.OutlinedButton(
+                            content="Exportar / Atualizar PDFs",
+                            icon=icon("PICTURE_AS_PDF"),
+                            disabled=not state.environment.pdf_available,
+                            on_click=_export_pdf_now,
+                        ),
+                        pdf_toggle_btn,
+                        ft.TextButton(
+                            content=Path(html_file_path).name if html_exists else "HTML não encontrado",
+                            url=path_to_file_uri(html_file_path) if html_exists else None,
+                            on_click=lambda _e, _hp=html_file_path: _open_file_action(_hp) if html_exists else None,
+                        ),
+                    ],
+                ),
+                pdf_status,
+                pdf_drawer,
+            ],
         ),
-        content=ft.Column(spacing=8, controls=[pdf_status, pdf_links_col]),
     )
 
-    tab_artifacts = ft.Column(
-        scroll=ft.ScrollMode.ALWAYS,
+    tab_reports = ft.Column(
         expand=True,
-        spacing=14,
-        controls=[html_section, pdf_section],
+        spacing=8,
+        controls=[
+            tab_reports_exports_bar,
+            ft.Container(expand=True, content=tab_md),
+        ],
     )
 
     def _open_sandbox_verifier_dialog(_e=None) -> None:
@@ -2216,7 +2829,7 @@ def build_results_view(
         f for f in audit.findings if f.rule_id.startswith("QUAL-") or f.origin_component == "core.code_quality"
     ]
     security_findings = [
-        f for f in audit.findings if f.rule_id.startswith("SEC-") or f.origin_component == "core.security_cwe"
+        f for f in audit.findings if _classify_issue_domain(f.rule_id, f.origin_component) == "security"
     ]
     tab_quality = _build_domain_tab(
         "core.code_quality",
@@ -2241,6 +2854,11 @@ def build_results_view(
         subs = deep.get("subsystems_resources") or {}
         brk = deep.get("breaking_apis") or {}
         rem_surf = deep.get("removal_surface") or {}
+        sem_traps = deep.get("semantic_traps") or {}
+        qrc_trap = sem_traps.get("qrc_resources") or {}
+        ui_forms = sem_traps.get("ui_forms") or {}
+        own_trap = sem_traps.get("qobject_ownership") or {}
+        build_sys = deep.get("build_system") or {}
         art_counts = m.get("artifact_counts") or {}
 
         vers_list = m.get("detected_versions") or []
@@ -2299,7 +2917,7 @@ def build_results_view(
             lines.append("- [ ] Remover includes `<Q...>` residuais e validar compilação + testes unitários.")
             return "\n".join(lines)
 
-        def _sample_btn_row(samples: list[dict], ctx_lbl: str) -> ft.Control:
+        def _sample_btn_row(samples: list[dict], ctx_lbl: str, scroll_key: str = "") -> ft.Control:
             if not samples:
                 return ft.Text("Nenhuma ocorrência registrada.", size=11, color=p.text_muted)
             btns: list[ft.Control] = []
@@ -2313,12 +2931,13 @@ def build_results_view(
                     ft.OutlinedButton(
                         content=lbl,
                         icon=icon("CODE"),
-                        on_click=lambda _e, _fp=sp, _ln=sln, _ctx=ctx_lbl: _jump_to_code(
+                        on_click=lambda _e, _fp=sp, _ln=sln, _ctx=ctx_lbl, _sk=scroll_key: _jump_to_code(
                             _fp,
                             _ln,
                             origin_tab_id="qt",
                             origin_label="Qt Framework",
                             origin_context=_ctx,
+                            origin_scroll_key=_sk,
                         ),
                     )
                 )
@@ -2361,50 +2980,122 @@ def build_results_view(
             ],
         )
 
-        # Deep Coupling Diagnostic Cards
+        # Deep Coupling Diagnostic Cards (wrapped with ScrollKey so Back restores exact card!)
         ev_syms = ", ".join(f"{k}={v}" for k, v in list((ev_loop.get("symbols") or {}).items())[:8]) or "nenhum"
         diag_cards: list[ft.Control] = [
-            surface_card(
-                f"Event Loop & Threading ({ev_loop.get('count', 0)} ocorr. · {ev_loop.get('files_count', 0)} arq.)",
-                subtitle=f"Símbolos: {ev_syms}",
-                content=_sample_btn_row(list(ev_loop.get("samples") or []), "Event Loop"),
-            ),
-            surface_card(
-                f"Signals, Slots & MOC ({sig_slots.get('moc_macro_count', 0)} macros MOC)",
-                subtitle=(
-                    f"connect() moderno (ponteiro): {sig_slots.get('modern_connect_count', 0)}  •  "
-                    f"SIGNAL()/SLOT() legado (string): {sig_slots.get('legacy_connect_count', 0)}"
-                ),
-                content=_sample_btn_row(
-                    list(sig_slots.get("legacy_samples") or sig_slots.get("moc_samples") or []),
-                    "MOC/Signals",
+            ft.Container(
+                key=ft.ScrollKey("qt-diag-loop") if hasattr(ft, "ScrollKey") else "qt-diag-loop",
+                content=surface_card(
+                    f"Event Loop & Threading ({ev_loop.get('count', 0)} ocorr. · {ev_loop.get('files_count', 0)} arq.)",
+                    subtitle=f"Símbolos: {ev_syms}",
+                    content=_sample_btn_row(list(ev_loop.get("samples") or []), "Event Loop", "qt-diag-loop"),
                 ),
             ),
-            surface_card(
-                f"Fronteira Domínio ↔ UI ({leaks.get('count', 0)} vazamento(s) · {leaks.get('files_count', 0)} arq.)",
-                subtitle="Arquivos em base/core/domain/model/net/service importando QtWidgets/QtGui/QWidget.",
-                content=(
-                    _sample_btn_row(list(leaks.get("samples") or []), "Vazamento Domínio→UI")
-                    if int(leaks.get("count", 0) or 0) > 0
-                    else ft.Text(
-                        "Nenhum vazamento de UI detectado nas pastas de domínio/core.",
-                        size=12,
-                        color=p.accent_success,
-                        weight=ft.FontWeight.W_600,
-                    )
+            ft.Container(
+                key=ft.ScrollKey("qt-diag-moc") if hasattr(ft, "ScrollKey") else "qt-diag-moc",
+                content=surface_card(
+                    f"Signals, Slots & MOC ({sig_slots.get('moc_macro_count', 0)} macros MOC)",
+                    subtitle=(
+                        f"connect() moderno (ponteiro): {sig_slots.get('modern_connect_count', 0)}  •  "
+                        f"SIGNAL()/SLOT() legado (string): {sig_slots.get('legacy_connect_count', 0)}"
+                    ),
+                    content=_sample_btn_row(
+                        list(sig_slots.get("legacy_samples") or sig_slots.get("moc_samples") or []),
+                        "MOC/Signals",
+                        "qt-diag-moc",
+                    ),
                 ),
             ),
-            surface_card(
-                "Subsistemas, Recursos & i18n",
-                subtitle=(
-                    f".ui={subs.get('ui_files', 0)}  •  .qrc={subs.get('qrc_files', 0)}  •  "
-                    f".qml={subs.get('qml_files', 0)}  •  tr()/i18n={subs.get('i18n_count', 0)}  •  "
-                    f"QSettings={subs.get('settings_count', 0)}  •  QtNetwork={subs.get('network_count', 0)}  •  "
-                    f"QtSql={subs.get('sql_count', 0)}"
+            ft.Container(
+                key=ft.ScrollKey("qt-diag-leak") if hasattr(ft, "ScrollKey") else "qt-diag-leak",
+                content=surface_card(
+                    f"Fronteira Domínio ↔ UI ({leaks.get('count', 0)} vazamento(s) · {leaks.get('files_count', 0)} arq.)",
+                    subtitle="Arquivos em base/core/domain/model/net/service importando QtWidgets/QtGui/QWidget.",
+                    content=(
+                        _sample_btn_row(list(leaks.get("samples") or []), "Vazamento Domínio→UI", "qt-diag-leak")
+                        if int(leaks.get("count", 0) or 0) > 0
+                        else ft.Text(
+                            "Nenhum vazamento de UI detectado nas pastas de domínio/core.",
+                            size=12,
+                            color=p.accent_success,
+                            weight=ft.FontWeight.W_600,
+                        )
+                    ),
                 ),
-                content=_sample_btn_row(list(subs.get("samples") or []), "Subsistemas Qt"),
+            ),
+            ft.Container(
+                key=ft.ScrollKey("qt-diag-subs") if hasattr(ft, "ScrollKey") else "qt-diag-subs",
+                content=surface_card(
+                    "Subsistemas, Recursos & i18n",
+                    subtitle=(
+                        f".ui={subs.get('ui_files', 0)}  •  .qrc={subs.get('qrc_files', 0)}  •  "
+                        f".qml={subs.get('qml_files', 0)}  •  tr()/i18n={subs.get('i18n_count', 0)}  •  "
+                        f"QSettings={subs.get('settings_count', 0)}  •  QtNetwork={subs.get('network_count', 0)}  •  "
+                        f"QtSql={subs.get('sql_count', 0)}"
+                    ),
+                    content=_sample_btn_row(list(subs.get("samples") or []), "Subsistemas Qt", "qt-diag-subs"),
+                ),
             ),
         ]
+
+        has_wave2_traps = bool(
+            int(qrc_trap.get("cpp_uri_count", 0) or 0)
+            or int(qrc_trap.get("qrc_entries_count", 0) or 0)
+            or int(ui_forms.get("custom_widgets_count", 0) or 0)
+            or int(ui_forms.get("hidden_connections_count", 0) or 0)
+            or int(own_trap.get("count", 0) or 0)
+            or int(build_sys.get("cmake_qt_files_count", 0) or 0)
+        )
+        if has_wave2_traps:
+            cmake_dirs_txt = ", ".join(
+                f"{k}={v}" for k, v in list((build_sys.get("cmake_directives") or {}).items())[:8]
+            ) or "nenhuma"
+            cw_names = ", ".join(str(cw.get("class", "")) for cw in (ui_forms.get("custom_widgets") or [])[:6]) or "nenhum"
+            diag_cards.append(
+                ft.Container(
+                    key=ft.ScrollKey("qt-diag-traps") if hasattr(ft, "ScrollKey") else "qt-diag-traps",
+                    content=surface_card(
+                        "Armadilhas Silenciosas de Remoção (.qrc / .ui XML / Posse QObject) & Build Qt",
+                        subtitle="Pontos onde uma substituição mecânica de Qt para std:: pode falhar em runtime ou vazar memória.",
+                        content=ft.Column(
+                            spacing=8,
+                            controls=[
+                                ft.Text(
+                                    f"• Armadilha .qrc (:/...): {qrc_trap.get('cpp_uri_count', 0)} ref(s) C++ · "
+                                    f"{qrc_trap.get('qrc_entries_count', 0)} asset(s) em {qrc_trap.get('qrc_files_parsed', 0)} .qrc "
+                                    "(NÃO trocar QFile por std::ifstream sem extrair assets).",
+                                    size=11.5,
+                                    color=p.accent_danger if int(qrc_trap.get("cpp_uri_count", 0) or 0) else p.text_primary,
+                                    weight=ft.FontWeight.W_600 if int(qrc_trap.get("cpp_uri_count", 0) or 0) else None,
+                                ),
+                                _sample_btn_row(list(qrc_trap.get("samples") or []), "Armadilha .qrc", "qt-diag-traps"),
+                                ft.Text(
+                                    f"• Posse QObject / Memória: {own_trap.get('count', 0)} ocorr. ({own_trap.get('files_count', 0)} arq.) — "
+                                    f"deleteLater={own_trap.get('delete_later_count', 0)} · QPointer={own_trap.get('qpointer_count', 0)} · "
+                                    f"new(..., this)={own_trap.get('parented_new_count', 0)} · setParent={own_trap.get('set_parent_count', 0)}.",
+                                    size=11.5,
+                                    color=p.accent_warning if int(own_trap.get("count", 0) or 0) else p.text_primary,
+                                    weight=ft.FontWeight.W_600 if int(own_trap.get("count", 0) or 0) else None,
+                                ),
+                                _sample_btn_row(list(own_trap.get("samples") or []), "Posse QObject", "qt-diag-traps"),
+                                ft.Text(
+                                    f"• Formulários .ui XML ({ui_forms.get('ui_files_parsed', 0)} arq.): "
+                                    f"customwidgets={ui_forms.get('custom_widgets_count', 0)} ({cw_names}) · "
+                                    f"<connections> ocultas={ui_forms.get('hidden_connections_count', 0)}.",
+                                    size=11.5,
+                                    color=p.text_primary,
+                                ),
+                                ft.Text(
+                                    f"• Build System Qt: {build_sys.get('cmake_qt_files_count', 0)} CMake · "
+                                    f"{build_sys.get('pro_pri_count', 0)} .pro/.pri · Diretivas: {cmake_dirs_txt}.",
+                                    size=11.5,
+                                    color=p.text_muted,
+                                ),
+                            ],
+                        ),
+                    ),
+                )
+            )
 
         if brk.get("apis"):
             guarded_n = int(brk.get("guarded_count", m.get("guarded_breaking_count", 0)) or 0)
@@ -2490,6 +3181,7 @@ def build_results_view(
                 ft.DropdownOption("consumers", "Com Consumidores (Fan-In > 0)"),
                 ft.DropdownOption("loop", "Com Event Loop / Threading"),
                 ft.DropdownOption("leak", "Com Vazamento Domínio → UI"),
+                ft.DropdownOption("traps", "Com Armadilhas (.qrc / Posse QObject)"),
             ],
         )
         search_tf = ft.TextField(
@@ -2511,7 +3203,15 @@ def build_results_view(
             qt_filter_state["diag"] = (
                 "quick_win"
                 if preset_id == "quick_wins"
-                else ("leak" if preset_id == "leak" else ("loop" if preset_id == "loop" else "ALL"))
+                else (
+                    "leak"
+                    if preset_id == "leak"
+                    else (
+                        "traps"
+                        if preset_id == "traps"
+                        else ("loop" if preset_id == "loop" else "ALL")
+                    )
+                )
             )
             tier_dd.value = qt_filter_state["tier"]
             surf_dd.value = qt_filter_state["surf"]
@@ -2527,11 +3227,19 @@ def build_results_view(
             cnt_leak = sum(1 for u in base if int(u.get("domain_ui_leak_count", 0) or 0) > 0)
             cnt_loop = sum(1 for u in base if int(u.get("event_loop_count", 0) or 0) > 0)
             cnt_moc = sum(1 for u in base if int(u.get("tier", 3) or 3) == 2)
+            cnt_traps = sum(
+                1
+                for u in base
+                if int(u.get("qrc_refs_count", 0) or 0) > 0
+                or int(u.get("qobject_ownership_count", 0) or 0) > 0
+                or int(u.get("ui_xml_connections_count", 0) or 0) > 0
+            )
             specs = [
                 ("all", f"Todas ({len(base)})", p.accent_primary),
                 ("quick_wins", f"Quick Wins — Trocar Hoje ({cnt_qw})", p.accent_success),
                 ("header_public", f"Limpar API .h c/ Consumidores ({cnt_hdr})", p.accent_warning),
                 ("leak", f"Vazamento Domínio→UI ({cnt_leak})", p.accent_danger),
+                ("traps", f"Armadilhas .qrc / QObject ({cnt_traps})", "#F97316"),
                 ("loop", f"Event Loop / QThread ({cnt_loop})", "#C084FC"),
                 ("moc", f"Desacoplar MOC / Tier 2 ({cnt_moc})", "#38BDF8"),
             ]
@@ -2556,7 +3264,7 @@ def build_results_view(
                     )
             presets_row.controls = p_btns
 
-        def _build_xray_panel(u: dict) -> ft.Control:
+        def _build_xray_panel(u: dict, u_scroll_key: str) -> ft.Control:
             f_entries = list(u.get("file_entries") or [])
             if not f_entries and u.get("path"):
                 f_entries = [
@@ -2578,12 +3286,13 @@ def build_results_view(
                     ft.OutlinedButton(
                         content=f"{frel} (L{fln})",
                         icon=icon("CODE"),
-                        on_click=lambda _e, _fp=fp, _ln=fln, _ctx=fname: _jump_to_code(
+                        on_click=lambda _e, _fp=fp, _ln=fln, _ctx=fname, _sk=u_scroll_key: _jump_to_code(
                             _fp,
                             _ln,
                             origin_tab_id="qt",
                             origin_label="Qt Framework",
                             origin_context=_ctx,
+                            origin_scroll_key=_sk,
                         ),
                     )
                 )
@@ -2602,12 +3311,13 @@ def build_results_view(
                 hdr_inc_btns.append(
                     ft.OutlinedButton(
                         content=f"#include <{hinc}> (L{hiln})",
-                        on_click=lambda _e, _fp=hip, _ln=hiln, _ctx=hinc: _jump_to_code(
+                        on_click=lambda _e, _fp=hip, _ln=hiln, _ctx=hinc, _sk=u_scroll_key: _jump_to_code(
                             _fp,
                             _ln,
                             origin_tab_id="qt",
                             origin_label="Qt Framework",
                             origin_context=_ctx,
+                            origin_scroll_key=_sk,
                         ),
                     )
                 )
@@ -2731,6 +3441,12 @@ def build_results_view(
                     continue
                 if df == "leak" and int(u.get("domain_ui_leak_count", 0) or 0) <= 0:
                     continue
+                if df == "traps" and not (
+                    int(u.get("qrc_refs_count", 0) or 0) > 0
+                    or int(u.get("qobject_ownership_count", 0) or 0) > 0
+                    or int(u.get("ui_xml_connections_count", 0) or 0) > 0
+                ):
+                    continue
                 if q:
                     hay = (
                         f"{u.get('unit_name', '')} {u.get('rel_path', '')} "
@@ -2754,6 +3470,7 @@ def build_results_view(
             }
             for idx_u, u in enumerate(shown):
                 u_key = f"{u.get('unit_name', '')}::{u.get('rel_path', idx_u)}"
+                u_scroll_key = f"qt-unit-{idx_u}"
                 is_open = u_key in expanded_units
                 tier_i = int(u.get("tier", 3) or 3)
                 t_col = p.accent_success if tier_i == 1 else (p.accent_primary if tier_i == 2 else p.accent_warning)
@@ -2767,6 +3484,8 @@ def build_results_view(
                     f"MOC={u.get('moc_count', 0)} · UI={u.get('ui_count', 0)}"
                     + (f" · Loop={u.get('event_loop_count', 0)}" if int(u.get("event_loop_count", 0) or 0) else "")
                     + (f" · LeakUI={u.get('domain_ui_leak_count', 0)}" if int(u.get("domain_ui_leak_count", 0) or 0) else "")
+                    + (f" · QRC={u.get('qrc_refs_count', 0)}" if int(u.get("qrc_refs_count", 0) or 0) else "")
+                    + (f" · Own={u.get('qobject_ownership_count', 0)}" if int(u.get("qobject_ownership_count", 0) or 0) else "")
                 )
 
                 def _toggle_xray(_e, _k=u_key) -> None:
@@ -2791,12 +3510,13 @@ def build_results_view(
                             icon=icon("CODE"),
                             bgcolor=p.accent_primary,
                             color="#FFFFFF",
-                            on_click=lambda _e, _fp=u_path, _ln=u_line, _ctx=u_short: _jump_to_code(
+                            on_click=lambda _e, _fp=u_path, _ln=u_line, _ctx=u_short, _sk=u_scroll_key: _jump_to_code(
                                 _fp,
                                 _ln,
                                 origin_tab_id="qt",
                                 origin_label="Qt Framework",
                                 origin_context=_ctx,
+                                origin_scroll_key=_sk,
                             ),
                         )
                     )
@@ -2876,10 +3596,11 @@ def build_results_view(
                     )
                 ]
                 if is_open:
-                    card_inner.append(_build_xray_panel(u))
+                    card_inner.append(_build_xray_panel(u, u_scroll_key))
 
                 rows_ui.append(
                     ft.Container(
+                        key=ft.ScrollKey(u_scroll_key) if hasattr(ft, "ScrollKey") else u_scroll_key,
                         bgcolor=p.bg_elevated,
                         border=ft.Border.all(
                             1,
@@ -3039,6 +3760,8 @@ def build_results_view(
     qt_tab_entry: list[tuple[str, str, ft.Tab, ft.Control]] = []
     if qt_sec_detected is not None:
         tab_qt, qt_units_cnt = _build_qt_tab(qt_sec_detected)
+        if isinstance(tab_qt, ft.Column):
+            tab_scroll_containers["qt"] = tab_qt
         qt_tab_entry.append(
             ("qt", "Qt Framework", ft.Tab(label=f"Qt Framework ({qt_units_cnt})", icon=icon("WIDGETS")), tab_qt)
         )
@@ -3052,8 +3775,7 @@ def build_results_view(
         ("security", "Segurança CWE", ft.Tab(label=f"Segurança CWE ({len(security_findings)})", icon=icon("SECURITY")), tab_security),
         *qt_tab_entry,
         ("patches", "Patches .diff", ft.Tab(label=f"Patches .diff ({audit.suggested_patch_files_count})", icon=icon("DIFFERENCE")), tab_patches),
-        ("md", "Markdown (.md)", ft.Tab(label="Markdown (.md)", icon=icon("ARTICLE")), tab_md),
-        ("artifacts", "HTML & PDF", ft.Tab(label="HTML & PDF", icon=icon("PICTURE_AS_PDF")), tab_artifacts),
+        ("reports", "Relatórios (.md / HTML / PDF)", ft.Tab(label="Relatórios (.md / HTML / PDF)", icon=icon("DESCRIPTION")), tab_reports),
     ]
     tab_bodies: list[ft.Control] = []
     tab_headers: list[ft.Tab] = []
@@ -3109,6 +3831,10 @@ def build_results_view(
     tabs_ref["tab_index_by_id"] = tab_index_by_id
     tabs_ref["nav_back_stack"] = nav_back_stack
     tabs_ref["pop_nav_back"] = _pop_nav_back
+    tabs_ref["tab_scroll_containers"] = tab_scroll_containers
+    tabs_ref["selected_finding_state"] = selected_finding_state
+    tabs_ref["pdf_drawer"] = pdf_drawer
+    tabs_ref["pdf_toggle_btn"] = pdf_toggle_btn
 
     mig_desc = ""
     if audit.migration_profile:

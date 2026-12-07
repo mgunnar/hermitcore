@@ -119,6 +119,9 @@ class AuditRunOverview:
     hours_friendly: str = ""
     partial: bool = False
     has_pdf: bool = False
+    tool_version: str = ""
+    sandbox_verified: bool = False
+    sandbox_label: str = ""
     migration_label: str = ""
     analysis_profile_hash: str = ""
     analysis_profile_label: str = ""
@@ -219,6 +222,7 @@ class SourceAnnotationDTO:
     before_example: str = ""
     after_example: str = ""
     false_positive_notes: str = ""
+    references: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
@@ -261,6 +265,11 @@ class ProgressTimelinePointDTO:
     new_vs_previous: int = 0
     delta_vs_previous: int = 0
     trend_status: str = "baseline"  # baseline | improved | regressed | unchanged
+    tool_version: str = ""
+    previous_tool_version: str = ""
+    engine_version_changed: bool = False
+    sandbox_verified: bool = False
+    sandbox_label: str = ""
 
 
 @dataclass
@@ -334,7 +343,7 @@ class WorkspacePreferencesDTO:
     migration_mode: str = "upgrade"
     enabled_languages: list[str] = field(default_factory=list)
     enabled_plugins: list[str] = field(default_factory=list)
-    theme_mode: str = "system"  # system | dark | light
+    theme_mode: str = "system"  # system | dark | light | <theme_id from themes.json>
     code_font_size: int = 12
     source_max_mb: float = 16.0
     source_context_lines: int = 10
@@ -345,6 +354,7 @@ class WorkspacePreferencesDTO:
     hash_binaries: bool = False
     default_qt_strategy: str = "remove_framework"
     default_misra_profile: str = "all"
+    kb_auto_update_enabled: bool = False
     rule_overrides: dict[str, dict[str, Any]] = field(default_factory=dict)
     custom_rules: list[dict[str, Any]] = field(default_factory=list)
     preferences_file: str = ""
@@ -431,9 +441,21 @@ class ComparisonDeltaDTO:
         return asdict(self)
 
 
+@dataclass(frozen=True)
+class ThemeDefinitionDTO:
+    """Frontend-agnostic UI theme definition loaded from the JSON theme catalog."""
+
+    id: str
+    name: str
+    description: str
+    base_mode: str  # "dark" | "light"
+    colors: dict[str, Any] = field(default_factory=dict)
+    preview_swatches: list[str] = field(default_factory=list)
+
+
 @dataclass
 class CatalogInfoDTO:
-    """Metadata describing available languages, standards, plugins, and options for dynamic UI rendering."""
+    """Metadata describing available languages, standards, plugins, themes, and options for dynamic UI rendering."""
 
     tool_name: str
     tool_version: str
@@ -448,6 +470,7 @@ class CatalogInfoDTO:
     misra_profiles: list[str] = field(default_factory=list)
     pdf_modes: list[str] = field(default_factory=list)
     pdf_views: list[str] = field(default_factory=list)
+    themes: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
@@ -531,6 +554,8 @@ class AuditBackendProtocol(Protocol):
         severity_override: str = "",
         display_name: str = "",
         justification: str = "",
+        why_problem: str = "",
+        recommendation: str = "",
     ) -> tuple[bool, str, list[RuleCatalogEntryDTO]]: ...
 
     def reset_rule_override(self, rule_id: str | None = None) -> list[RuleCatalogEntryDTO]: ...
@@ -544,3 +569,23 @@ class AuditBackendProtocol(Protocol):
     def import_settings_json(self, source_path: str) -> WorkspacePreferencesDTO: ...
 
     def validate_audit_dir(self, audit_dir: str) -> tuple[bool, list[str]]: ...
+
+    def start_session(self, mode: str = "service", details: dict[str, Any] | None = None) -> str: ...
+
+    def log_activity(
+        self,
+        event: str,
+        message: str = "",
+        details: dict[str, Any] | None = None,
+        level: str = "INFO",
+    ) -> None: ...
+
+    def log_error(
+        self,
+        event: str,
+        message: str = "",
+        error_type: str = "",
+        details: dict[str, Any] | None = None,
+    ) -> None: ...
+
+    def get_session_log_path(self) -> str: ...

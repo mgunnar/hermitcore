@@ -26,6 +26,7 @@ from hermitcore.service import (
     SourceAnnotationDTO,
     SourceFileViewDTO,
     WorkspacePreferencesDTO,
+    normalize_theme_mode,
 )
 
 
@@ -53,6 +54,7 @@ class AuditAppState:
     enabled_plugins: set[str] = field(default_factory=set)
     qt_strategy: str = "remove_framework"
     misra_profile: str = "all"
+    kb_auto_update_enabled: bool = False
     generate_pdf: bool = True
     pdf_mode: str = "all"
     pdf_view: str = "full"
@@ -72,7 +74,7 @@ class AuditAppState:
     selected_source_line: int | None = None
 
     # App UI preferences & rule customizations (persisted in unified JSON outside audited repos)
-    theme_mode: str = "system"  # system | dark | light
+    theme_mode: str = "system"  # system | dark | light | <theme_id from themes.json>
     code_font_size: int = 12
     source_max_mb: float = 16.0
     source_context_lines: int = 10
@@ -95,12 +97,13 @@ class AuditAppState:
     def apply_preferences_dto(self, prefs: WorkspacePreferencesDTO) -> None:
         all_langs = {str(l["id"]) for l in self.catalog.languages}
         all_plugs = {str(p["id"]) for p in self.catalog.plugins}
-        self.theme_mode = prefs.theme_mode if prefs.theme_mode in ("system", "dark", "light") else "system"
+        self.theme_mode = normalize_theme_mode(prefs.theme_mode)
         self.code_font_size = prefs.code_font_size
         self.source_max_mb = prefs.source_max_mb
         self.source_context_lines = prefs.source_context_lines
         self.qt_strategy = prefs.default_qt_strategy or self.qt_strategy
         self.misra_profile = prefs.default_misra_profile or self.misra_profile
+        self.kb_auto_update_enabled = bool(prefs.kb_auto_update_enabled)
         self.pdf_mode = prefs.pdf_mode or self.pdf_mode
         self.pdf_view = prefs.pdf_view or self.pdf_view
         self.anonymize_paths = prefs.anonymize_paths
@@ -153,6 +156,7 @@ class AuditAppState:
             hash_binaries=self.hash_binaries,
             default_qt_strategy=self.qt_strategy,
             default_misra_profile=self.misra_profile,
+            kb_auto_update_enabled=bool(self.kb_auto_update_enabled),
             rule_overrides=dict(self.rule_overrides),
             custom_rules=list(self.custom_rules),
         )
@@ -182,6 +186,8 @@ class AuditAppState:
         severity_override: str = "",
         display_name: str = "",
         justification: str = "",
+        why_problem: str = "",
+        recommendation: str = "",
     ) -> tuple[bool, str, list[RuleCatalogEntryDTO]]:
         ok, msg, rules = self.backend.save_rule_override(
             rule_id,
@@ -189,6 +195,8 @@ class AuditAppState:
             severity_override=severity_override,
             display_name=display_name,
             justification=justification,
+            why_problem=why_problem,
+            recommendation=recommendation,
         )
         prefs = self.backend.get_workspace_preferences()
         self.rule_overrides = dict(prefs.rule_overrides)

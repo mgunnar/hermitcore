@@ -17,6 +17,7 @@ from typing import Any
 
 from hermitcore import __version__
 from hermitcore.models.finding import VALID_SEVERITIES
+from hermitcore.themes import normalize_theme_mode
 from hermitcore.util.safe_paths import atomic_write_text
 
 PREFS_ENV_VAR = "HERMITCORE_HOME"
@@ -54,6 +55,8 @@ class AuditRunSummary:
     hours_friendly: str = ""
     partial: bool = False
     has_pdf: bool = False
+    sandbox_verified: bool = False
+    sandbox_label: str = ""
     valid_metadata: bool = True
 
     def to_dict(self) -> dict[str, Any]:
@@ -118,12 +121,13 @@ class UserPreferences:
     pdf_view: str = "full"
     anonymize_paths: bool = False
     hash_binaries: bool = False
-    theme_mode: str = "system"  # system | dark | light
+    theme_mode: str = "system"  # system | dark | light | <theme_id from themes.json>
     code_font_size: int = 12
     source_max_mb: float = 16.0
     source_context_lines: int = 10
     default_qt_strategy: str = "remove_framework"
     default_misra_profile: str = "all"
+    kb_auto_update_enabled: bool = False
     rule_overrides: dict[str, dict[str, Any]] = field(default_factory=dict)
     custom_rules: list[dict[str, Any]] = field(default_factory=list)
 
@@ -273,7 +277,51 @@ def summarize_audit_dir(audit_dir: Path) -> AuditRunSummary:
 
     pdf_dir = audit_dir / "pdf"
     summary.has_pdf = pdf_dir.is_dir() and any(pdf_dir.glob("*.pdf"))
+    sb_ok, sb_lbl = _detect_sandbox_verification(audit_dir)
+    summary.sandbox_verified = sb_ok
+    summary.sandbox_label = sb_lbl
     return summary
+
+
+def _detect_sandbox_verification(audit_dir: Path) -> tuple[bool, str]:
+    """Passively check whether optional external Sandbox Verifier artifacts exist inside `audit_dir`."""
+    candidates: list[Path] = []
+    for sub_name in ("sandbox_verification", "sandbox_verifier"):
+        sub_dir = audit_dir / sub_name
+        if not sub_dir.is_dir():
+            continue
+        direct = sub_dir / "verification_report.json"
+        if direct.is_file():
+            candidates.append(direct)
+        try:
+            for child in sorted(sub_dir.iterdir(), reverse=True):
+                if child.is_dir():
+                    rep = child / "verification_report.json"
+                    if rep.is_file():
+                        candidates.append(rep)
+        except OSError:
+            continue
+
+    if not candidates:
+        return False, ""
+
+    data = _read_json(candidates[0]) or {}
+    comp = str(
+        data.get("compiler_used")
+        or data.get("compiler")
+        or (data.get("config") or {}).get("compiler", "")
+    ).strip()
+    tidy_ran = bool(
+        data.get("clang_tidy_executed")
+        or data.get("clang_tidy_ran")
+        or data.get("clang_tidy_diagnostics")
+        or (data.get("config") or {}).get("run_clang_tidy")
+    )
+    if "clang" in comp.lower() or tidy_ran:
+        return True, "Clang Verificado"
+    if comp and comp.lower() != "auto":
+        return True, f"Sandbox Verificado ({comp})"
+    return True, "Sandbox Verificado"
 
 
 def list_audit_runs(
@@ -661,6 +709,7 @@ def run_environment_diagnostics() -> dict[str, str]:
     from hermitcore.knowledge.references import get_reference_catalog_status
     from hermitcore.knowledge.vuln_intel import inspect_vuln_db_status
     from hermitcore.reporting.pdf_report import is_pdf_backend_available
+    from hermitcore.session_log import session_logs_dir
     from hermitcore.util.environment import detect_local_toolchains_passively
 
     ref_st = get_reference_catalog_status()
@@ -690,6 +739,7 @@ def run_environment_diagnostics() -> dict[str, str]:
         "reference_intel_catalog": ref_summary,
         "vuln_intel_db": vdb_summary,
         "preferences_file": str(preferences_path()),
+        "session_logs_dir": str(session_logs_dir()),
     }
     for k, v in detect_local_toolchains_passively().items():
         diag[f"toolchain_{k}"] = v
@@ -723,8 +773,7 @@ def _coerce_preferences(data: dict[str, Any]) -> UserPreferences:
     if not prefs.last_config_file and prefs.default_config:
         prefs.last_config_file = prefs.default_config
 
-    if prefs.theme_mode not in ("system", "dark", "light"):
-        prefs.theme_mode = "system"
+    prefs.theme_mode = normalize_theme_mode(prefs.theme_mode)
     prefs.code_font_size = max(10, min(18, int(prefs.code_font_size or 12)))
     prefs.source_max_mb = max(1.0, min(64.0, float(prefs.source_max_mb or 16.0)))
     prefs.source_context_lines = max(3, min(40, int(prefs.source_context_lines or 10)))
@@ -744,6 +793,8 @@ def _coerce_preferences(data: dict[str, Any]) -> UserPreferences:
                 "severity_override": sev,
                 "display_name": str(entry.get("display_name") or "").strip()[:160],
                 "justification": str(entry.get("justification") or "").strip()[:400],
+                "why_problem": str(entry.get("why_problem") or "").strip()[:800],
+                "recommendation": str(entry.get("recommendation") or "").strip()[:400],
             }
         prefs.rule_overrides = clean_ov
 

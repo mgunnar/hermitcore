@@ -75,6 +75,78 @@
         "before_example": "int port = atoi(input);",
         "after_example": "// C++17: std::from_chars(begin, end, port)\n// C: strtol(input, &end, 10) verificando errno e end"
       }
+    },
+    {
+      "rule_id": "ISO-CERT-INSECURE-MEMSET-ZEROIZE",
+      "title": "Limpeza de segredo com memset() otimizável pelo compilador (CERT MSC06-C / CWE-14)",
+      "description": "Usar `memset(..., 0, ...)` para apagar buffers sensíveis (senhas, chaves, tokens) pode ser eliminado silenciosamente pelo otimizador (dead-store elimination) se o buffer não for lido depois.",
+      "category": "compliance_misra_iso",
+      "owner_component": "plugin.misra_iso",
+      "origin_label": "MISRA / ISO CERT",
+      "default_severity": "Medium",
+      "default_confidence": "Medium",
+      "effort_profile": "mechanical",
+      "applicable_extensions": [
+        ".c",
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "\\bmemset\\s*\\(\\s*&?\\s*[A-Za-z_]\\w*(?:pass|Pass|PASS|pwd|Pwd|PWD|secret|Secret|SECRET|key|Key|KEY|token|Token|TOKEN|cred|Cred|CRED)\\w*\\s*,\\s*0\\s*,",
+      "message": "CERT MSC06-C / CWE-14: `memset(..., 0, ...)` em buffer sensível pode ser removido pela otimização do compilador.",
+      "investigation_guidance": "Usar `SecureZeroMemory()` no Windows, `explicit_bzero()` em POSIX/BSD ou `memset_s()` (ISO C11 Annex K / C23 `memset_explicit`).",
+      "false_positives": "Variáveis cujo nome contém 'key' para chaves de mapa/UI não criptográficas.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "Compiladores modernos (MSVC `/O2`, GCC, Clang) removem chamadas a `memset(pwd, 0, sizeof(pwd))` imediatamente antes do retorno da função ou `free()`, deixando senhas e chaves intactas na memória RAM/crash dumps.",
+        "standard_ref": "CERT MSC06-C | CWE-14 | ISO C23 memset_explicit",
+        "before_example": "char password[64];\n// ... usa password ...\nmemset(password, 0, sizeof(password)); // pode ser otimizado fora!",
+        "after_example": "SecureZeroMemory(password, sizeof(password)); // ou memset_explicit (C23) / explicit_bzero"
+      }
+    },
+    {
+      "rule_id": "ISO-CERT-HARDCODED-CREDENTIAL",
+      "title": "Credencial ou chave secreta embutida no código-fonte (CWE-798)",
+      "description": "Atribuição de string literal diretamente a variável de senha, API key ou chave secreta expõe credenciais no binário compilado e no histórico de controle de versão.",
+      "category": "compliance_misra_iso",
+      "owner_component": "plugin.misra_iso",
+      "origin_label": "MISRA / ISO CERT",
+      "default_severity": "High",
+      "default_confidence": "Medium",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".c",
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_raw",
+      "pattern": "\\b(?:password|passwd|api_key|apikey|secret_key|private_key)\\s*=\\s*\"[^\"\\n]{4,}\"",
+      "message": "CWE-798: possível senha ou chave secreta hardcoded detectada no código-fonte.",
+      "investigation_guidance": "Mover segredos para cofres do SO (Windows Credential Manager / DPAPI), variáveis de ambiente seguras ou injeção em tempo de execução.",
+      "false_positives": "Fixtures de teste unitário ou strings de exemplo/placeholder não usadas em produção.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "Credenciais gravadas literalmente no código-fonte permanecem legíveis em binários compilados (`strings`) e no histórico Git, permitindo comprometimento trivial do ambiente.",
+        "standard_ref": "CWE-798 | CERT MSC",
+        "before_example": "const char* api_key = \"sk-prod-982341abcd\";",
+        "after_example": "// Carregar segredo em runtime via DPAPI / Windows Credential Manager / cofre seguro"
+      }
     }
   ]
 }

@@ -74,6 +74,39 @@
         "before_example": "union Value { int i; double d; };",
         "after_example": "using Value = std::variant<int, double>; // C++17 type-safe"
       }
+    },
+    {
+      "rule_id": "MISRA-CPP-21.6-C-ALLOC-IN-CPP",
+      "title": "Alocação estilo C (malloc/calloc/realloc/free) em código C++ (MISRA C++:2023 Rule 21.6.1)",
+      "description": "Usar `malloc`/`calloc`/`realloc`/`free` em código C++ ignora construtores e destrutores, não oferece exception safety e pode ser misturado incorretamente com `new`/`delete`.",
+      "category": "compliance_misra_iso",
+      "owner_component": "plugin.misra_iso",
+      "origin_label": "MISRA / ISO CERT",
+      "default_severity": "Medium",
+      "default_confidence": "High",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "(?<![.\\w>:])(?:std\\s*::\\s*)?(?:malloc|calloc|realloc|free)\\s*\\(",
+      "message": "MISRA C++:2023 Rule 21.6.1 / CERT MEM51-CPP: uso de `malloc`/`calloc`/`realloc`/`free` em C++.",
+      "investigation_guidance": "Substituir por containers RAII (`std::vector`, `std::string`) ou smart pointers (`std::make_unique`, `std::make_shared`).",
+      "false_positives": "Adaptadores de interoperabilidade com APIs C externas que exigem `free()` explicitamente.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "`malloc`/`free` alocam e liberam apenas bytes brutos sem invocar construtores ou destrutores de objetos C++, além de causar comportamento indefinido se combinados com `new`/`delete`.",
+        "standard_ref": "MISRA C++:2023 Rule 21.6.1 | CERT MEM51-CPP | C++ Core Guidelines R.10",
+        "before_example": "auto* items = static_cast<Item*>(malloc(n * sizeof(Item)));\nfree(items);",
+        "after_example": "std::vector<Item> items(n); // RAII, exception-safe, invoca construtores/destrutores"
+      }
     }
   ]
 }

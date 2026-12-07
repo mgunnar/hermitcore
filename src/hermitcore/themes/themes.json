@@ -1,0 +1,196 @@
+{
+  "schema_version": "1.0",
+  "default_mode": "system",
+  "system_option": {
+    "id": "system",
+    "name": "Seguir tema do Windows (Padrão)",
+    "description": "Alterna automaticamente entre Modo Claro e Modo Escuro conforme o sistema operacional."
+  },
+  "themes": [
+    {
+      "id": "dark",
+      "name": "Modo Escuro",
+      "description": "Tema escuro padrão do HermitCore em tons Slate e azul.",
+      "base_mode": "dark",
+      "colors": {
+        "bg_primary": "#0F172A",
+        "bg_surface": "#1E293B",
+        "bg_elevated": "#263349",
+        "bg_code": "#0B1120",
+        "border_subtle": "#334155",
+        "text_primary": "#F8FAFC",
+        "text_muted": "#94A3B8",
+        "accent_primary": "#3B82F6",
+        "accent_success": "#10B981",
+        "accent_warning": "#F59E0B",
+        "accent_danger": "#EF4444",
+        "issue_line_bg": "#7F1D1D44",
+        "target_line_bg": "#1D4ED844",
+        "selected_bg": "#1D4ED833",
+        "badge_hours_bg": "#1E3A8A",
+        "badge_hours_fg": "#93C5FD",
+        "severity_colors": {
+          "Critical": ["#7F1D1D", "#FCA5A5"],
+          "High": ["#78350F", "#FCD34D"],
+          "Medium": ["#1E3A8A", "#93C5FD"],
+          "Low": ["#134E4A", "#5EEAD4"],
+          "Informational": ["#334155", "#CBD5E1"]
+        },
+        "banner_colors": {
+          "info": ["#1E3A8A", "#60A5FA", "INFO_OUTLINE"],
+          "success": ["#064E3B", "#10B981", "CHECK_CIRCLE_OUTLINE"],
+          "warning": ["#78350F", "#F59E0B", "WARNING_AMBER"],
+          "error": ["#7F1D1D", "#EF4444", "ERROR_OUTLINE"]
+        }
+      }
+    },
+    {
+      "id": "light",
+      "name": "Modo Claro",
+      "description": "Tema claro padrão de alto contraste para ambientes iluminados.",
+      "base_mode": "light",
+      "colors": {
+        "bg_primary": "#F1F5F9",
+        "bg_surface": "#FFFFFF",
+        "bg_elevated": "#E2E8F0",
+        "bg_code": "#F8FAFC",
+        "border_subtle": "#CBD5E1",
+        "text_primary": "#0F172A",
+        "text_muted": "#475569",
+        "accent_primary": "#2563EB",
+        "accent_success": "#059669",
+        "accent_warning": "#D97706",
+        "accent_danger": "#DC2626",
+        "issue_line_bg": "#FEE2E2",
+        "target_line_bg": "#DBEAFE",
+        "selected_bg": "#DBEAFE",
+        "badge_hours_bg": "#DBEAFE",
+        "badge_hours_fg": "#1D4ED8",
+        "severity_colors": {
+          "Critical": ["#FEE2E2", "#991B1B"],
+          "High": ["#FEF3C7", "#92400E"],
+          "Medium": ["#DBEAFE", "#1E40AF"],
+          "Low": ["#CCFBF1", "#115E59"],
+          "Informational": ["#E2E8F0", "#334155"]
+        },
+        "banner_colors": {
+          "info": ["#EFF6FF", "#2563EB", "INFO_OUTLINE"],
+          "success": ["#ECFDF5", "#059669", "CHECK_CIRCLE_OUTLINE"],
+          "warning": ["#FFFBEB", "#D97706", "WARNING_AMBER"],
+          "error": ["#FEF2F2", "#DC2626", "ERROR_OUTLINE"]
+        }
+      }
+    },
+    {
+      "id": "dracula",
+      "name": "Dracula",
+      "description": "Paleta escura clássica com destaque roxo vibrante, ciano, verde neon e rosa.",
+      "base_mode": "dark",
+      "colors": {
+        "bg_primary": "#282A36",
+        "bg_surface": "#303341",
+        "bg_elevated": "#3B3E51",
+        "bg_code": "#21222C",
+        "border_subtle": "#44475A",
+        "text_primary": "#F8F8F2",
+        "text_muted": "#B2B8D6",
+        "accent_primary": "#9A66F5",
+        "accent_success": "#50FA7B",
+        "accent_warning": "#FFB86C",
+        "accent_danger": "#FF5555",
+        "issue_line_bg": "#FF555533",
+        "target_line_bg": "#BD93F933",
+        "selected_bg": "#44475A88",
+        "badge_hours_bg": "#44475A",
+        "badge_hours_fg": "#8BE9FD",
+        "severity_colors": {
+          "Critical": ["#5C1F2B", "#FF79C6"],
+          "High": ["#573B22", "#FFB86C"],
+          "Medium": ["#3E2F5B", "#BD93F9"],
+          "Low": ["#1E494D", "#8BE9FD"],
+          "Informational": ["#44475A", "#F8F8F2"]
+        },
+        "banner_colors": {
+          "info": ["#2B324D", "#8BE9FD", "INFO_OUTLINE"],
+          "success": ["#1E4033", "#50FA7B", "CHECK_CIRCLE_OUTLINE"],
+          "warning": ["#4D3A22", "#F1FA8C", "WARNING_AMBER"],
+          "error": ["#52222B", "#FF5555", "ERROR_OUTLINE"]
+        }
+      }
+    },
+    {
+      "id": "solarized_dark",
+      "name": "Solarized Dark",
+      "description": "Paleta escura em azul-petróleo de baixo cansaço visual com acentos âmbar e ciano.",
+      "base_mode": "dark",
+      "colors": {
+        "bg_primary": "#002B36",
+        "bg_surface": "#073642",
+        "bg_elevated": "#0D4250",
+        "bg_code": "#00212B",
+        "border_subtle": "#1C515E",
+        "text_primary": "#EEE8D5",
+        "text_muted": "#93A1A1",
+        "accent_primary": "#268BD2",
+        "accent_success": "#2AA198",
+        "accent_warning": "#B58900",
+        "accent_danger": "#DC322F",
+        "issue_line_bg": "#DC322F38",
+        "target_line_bg": "#268BD238",
+        "selected_bg": "#268BD22E",
+        "badge_hours_bg": "#0B4352",
+        "badge_hours_fg": "#2AA198",
+        "severity_colors": {
+          "Critical": ["#541B1E", "#FF7B76"],
+          "High": ["#523015", "#F29B56"],
+          "Medium": ["#0D3E5E", "#6CB8EE"],
+          "Low": ["#0B4542", "#4FD1C5"],
+          "Informational": ["#154652", "#93A1A1"]
+        },
+        "banner_colors": {
+          "info": ["#0A394D", "#268BD2", "INFO_OUTLINE"],
+          "success": ["#0B3F3B", "#2AA198", "CHECK_CIRCLE_OUTLINE"],
+          "warning": ["#4A3908", "#B58900", "WARNING_AMBER"],
+          "error": ["#4F1D1E", "#DC322F", "ERROR_OUTLINE"]
+        }
+      }
+    },
+    {
+      "id": "catppuccin_latte",
+      "name": "Catppuccin Latte",
+      "description": "Tema claro colorido em tons pastel suaves com acentos em lavanda, pêssego, verde e carmim.",
+      "base_mode": "light",
+      "colors": {
+        "bg_primary": "#E8EBF4",
+        "bg_surface": "#F7F8FC",
+        "bg_elevated": "#DCE0EE",
+        "bg_code": "#F2F4FA",
+        "border_subtle": "#BCC0CC",
+        "text_primary": "#4C4F69",
+        "text_muted": "#6C6F85",
+        "accent_primary": "#8839EF",
+        "accent_success": "#40A02B",
+        "accent_warning": "#DF8E1D",
+        "accent_danger": "#D20F39",
+        "issue_line_bg": "#F8D7E0",
+        "target_line_bg": "#E5D7FA",
+        "selected_bg": "#DDD1F8",
+        "badge_hours_bg": "#E9DDFC",
+        "badge_hours_fg": "#7227D6",
+        "severity_colors": {
+          "Critical": ["#FAD4DF", "#B50B31"],
+          "High": ["#FDE4CF", "#C24E0A"],
+          "Medium": ["#E6D9FC", "#6D28D9"],
+          "Low": ["#D2F0EE", "#147A7F"],
+          "Informational": ["#DCE0EE", "#4C4F69"]
+        },
+        "banner_colors": {
+          "info": ["#E3EEFC", "#1E66F5", "INFO_OUTLINE"],
+          "success": ["#DEF5D9", "#40A02B", "CHECK_CIRCLE_OUTLINE"],
+          "warning": ["#FDF0D5", "#DF8E1D", "WARNING_AMBER"],
+          "error": ["#FADCE4", "#D20F39", "ERROR_OUTLINE"]
+        }
+      }
+    }
+  ]
+}

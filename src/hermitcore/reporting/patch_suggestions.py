@@ -25,8 +25,23 @@ SUPPORTED_PATCH_RULES: frozenset[str] = frozenset(
         "AST-HEADER-NON-INLINE-DEF",
         "AST-IMPLICIT-SINGLE-ARG-CTOR",
         "ABI-PRAGMA-PACK-UNBALANCED",
+        "QT-STD-REPLACEABLE",
+        "QT-UPGRADE-BREAKING-API",
+        "QT-LEGACY-STRING-CONNECT",
     }
 )
+
+_QT_FOREACH_LINE_RE = re.compile(
+    r"^([ \t]*)(?:Q_FOREACH|foreach)[ \t]*\([ \t]*([^,;()]+?)[ \t]*,[ \t]*([A-Za-z_][A-Za-z0-9_.\->:()]*)[ \t]*\)(.*)$"
+)
+_QT_SELF_CONNECT_RE = re.compile(
+    r"\b((?:QObject::)?connect)[ \t]*\([ \t]*this[ \t]*,[ \t]*SIGNAL[ \t]*\([ \t]*([A-Za-z_][A-Za-z0-9_]*)[ \t]*\(\)[ \t]*\)[ \t]*,"
+    r"[ \t]*this[ \t]*,[ \t]*SLOT[ \t]*\([ \t]*([A-Za-z_][A-Za-z0-9_]*)[ \t]*\(\)[ \t]*\)"
+)
+_ENCLOSING_METHOD_CLASS_RE = re.compile(
+    r"^[ \t]*(?:[\w:*&<>]+[ \t]+)+([A-Za-z_][A-Za-z0-9_]*)::[~A-Za-z_][A-Za-z0-9_]*[ \t]*\("
+)
+_ENCLOSING_CLASS_DECL_RE = re.compile(r"^[ \t]*(?:class|struct)[ \t]+(?:[A-Z0-9_]+_EXPORT[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)\b")
 
 
 @dataclass
@@ -48,7 +63,37 @@ def _display_rel_path(fpath: str, root: Path, *, anonymize: bool) -> str:
         return Path(fpath).name
 
 
-def _apply_line_fix(rule_id: str, line: str) -> str:
+def _find_enclosing_class_name(orig_lines: list[str] | None, line_idx: int) -> str:
+    """Deterministically find enclosing C++ class name from preceding method definition or class declaration."""
+    if not orig_lines or line_idx <= 0:
+        return ""
+    start = max(0, line_idx - 100)
+    for k in range(line_idx - 1, start - 1, -1):
+        txt = orig_lines[k]
+        m_meth = _ENCLOSING_METHOD_CLASS_RE.match(txt)
+        if m_meth:
+            return m_meth.group(1)
+        m_cls = _ENCLOSING_CLASS_DECL_RE.match(txt)
+        if m_cls and ";" not in txt:
+            return m_cls.group(1)
+    return ""
+
+
+def _apply_qt_foreach_fix(line: str) -> str:
+    m = _QT_FOREACH_LINE_RE.match(line)
+    if not m:
+        return line
+    indent, decl, container, tail = m.groups()
+    return f"{indent}for ({decl.strip()} : std::as_const({container.strip()})){tail}"
+
+
+def _apply_line_fix(
+    rule_id: str,
+    line: str,
+    *,
+    orig_lines: list[str] | None = None,
+    line_idx: int = 0,
+) -> str:
     """Apply one conservative single-line mechanical transformation; return unchanged line if uncertain."""
     if rule_id == "INC-BACKSLASH-SEPARATOR":
         m = re.match(r'^([ \t]*#[ \t]*include[ \t]*[<"])([^>"]+)([>"].*)$', line)
@@ -81,6 +126,39 @@ def _apply_line_fix(rule_id: str, line: str) -> str:
         m_ws = re.match(r"^([ \t]*)(.+)$", line)
         if m_ws:
             return f"{m_ws.group(1)}explicit {m_ws.group(2)}"
+        return line
+
+    if rule_id == "QT-STD-REPLACEABLE":
+        out = _apply_qt_foreach_fix(line)
+        if out != line:
+            return out
+        # Safe 1:1 QtCore -> C++ Standard Library single-line replacements
+        out = re.sub(r"^([ \t]*#[ \t]*include[ \t]*)[<\"]QScopedPointer[>\"]", r"\1<memory>", out)
+        out = re.sub(r"^([ \t]*#[ \t]*include[ \t]*)[<\"]QLinkedList[>\"]", r"\1<list>", out)
+        out = re.sub(r"^([ \t]*#[ \t]*include[ \t]*)[<\"]QPair[>\"]", r"\1<utility>", out)
+        out = re.sub(r"\bQScopedPointer[ \t]*<", "std::unique_ptr<", out)
+        out = re.sub(r"\bQLinkedList[ \t]*<", "std::list<", out)
+        out = re.sub(r"\bQPair[ \t]*<", "std::pair<", out)
+        out = re.sub(r"\bqMakePair[ \t]*\(", "std::make_pair(", out)
+        return out
+
+    if rule_id == "QT-UPGRADE-BREAKING-API":
+        out = _apply_qt_foreach_fix(line)
+        if out != line:
+            return out
+        out = re.sub(r"\bQLinkedList[ \t]*<", "std::list<", out)
+        out = re.sub(r"\bQStringRef\b", "QStringView", out)
+        out = out.replace("QString::SkipEmptyParts", "Qt::SkipEmptyParts")
+        return out
+
+    if rule_id == "QT-LEGACY-STRING-CONNECT":
+        m_conn = _QT_SELF_CONNECT_RE.search(line)
+        if m_conn:
+            cls_name = _find_enclosing_class_name(orig_lines, line_idx)
+            if cls_name:
+                fn_call, sig_name, slot_name = m_conn.groups()
+                repl = f"{fn_call}(this, &{cls_name}::{sig_name}, this, &{cls_name}::{slot_name}"
+                return line[: m_conn.start()] + repl + line[m_conn.end() :]
         return line
 
     return line
@@ -143,7 +221,7 @@ def write_suggested_patches(
                 raw_ln = new_lines[idx]
                 eol = "\r\n" if raw_ln.endswith("\r\n") else ("\n" if raw_ln.endswith("\n") else "")
                 body = raw_ln[: len(raw_ln) - len(eol)] if eol else raw_ln
-                patched = _apply_line_fix(rule_id, body)
+                patched = _apply_line_fix(rule_id, body, orig_lines=orig_lines, line_idx=idx)
                 if patched != body:
                     new_lines[idx] = patched + eol
                     applied_here.add(rule_id)

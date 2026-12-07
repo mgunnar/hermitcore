@@ -595,6 +595,78 @@
         "before_example": "auto p = std::filesystem::u8path(utf8_str);",
         "after_example": "auto p = std::filesystem::path(std::u8string_view(u8_str));"
       }
+    },
+    {
+      "rule_id": "CPP20-STD-REL-OPS",
+      "title": "Deprecated std::rel_ops Namespace (C++20)",
+      "description": "`std::rel_ops` was deprecated in C++20 in favor of defaulted comparison operators (`operator<=>` / `operator==`) because it causes template overload ambiguity.",
+      "category": "cpp_compatibility",
+      "owner_component": "language.cpp",
+      "origin_label": "Linguagem C++",
+      "default_severity": "Medium",
+      "default_confidence": "High",
+      "effort_profile": "mechanical",
+      "applicable_extensions": [
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "\\bstd\\s*::\\s*rel_ops\\b",
+      "message": "`std::rel_ops` is deprecated in C++20 and causes overload ambiguities.",
+      "investigation_guidance": "Replace `using namespace std::rel_ops;` with C++20 `auto operator<=>(const T&) const = default;` or explicit relational operators.",
+      "false_positives": "None.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "`std::rel_ops` gera sobrecargas gananciosas para `!=`, `>`, `<=`, `>=` que colidem com tipos modernos e foi depreciado no C++20 em favor do operador spaceship (`<=>`).",
+        "standard_ref": "ISO/IEC 14882:2020 (C++20 — P0768R1)",
+        "before_example": "using namespace std::rel_ops;\nbool ok = (a != b);",
+        "after_example": "struct Point { int x, y; auto operator<=>(const Point&) const = default; };"
+      }
+    },
+    {
+      "rule_id": "CPP-THREAD-DETACH",
+      "title": "Thread desanexada via .detach() (risco de Use-After-Free no encerramento)",
+      "description": "Chamar `thread.detach()` desvincula o ciclo de vida da thread do escopo criador, facilitando acesso a variáveis locais, ponteiros ou singletons já destruídos durante o shutdown.",
+      "category": "modernization_candidate",
+      "owner_component": "language.cpp",
+      "origin_label": "Linguagem C++",
+      "default_severity": "Medium",
+      "default_confidence": "Medium",
+      "effort_profile": "semantic",
+      "applicable_extensions": [
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "(?:->|\\.)\\s*detach\\s*\\(\\s*\\)",
+      "message": "Chamada `.detach()` detectada: threads desanexadas dificultam shutdown seguro e propiciam Use-After-Free.",
+      "investigation_guidance": "Preferir `std::jthread` (C++20, com cancelamento cooperativo e join automático no destrutor) ou um pool de threads com shutdown explícito via `join()`.",
+      "false_positives": "Métodos `.detach()` em classes não relacionadas a threads (ex.: containers copy-on-write do Qt ou wrappers de handle).",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "Uma `std::thread` desanexada com `.detach()` continua rodando em segundo plano sem garantia de término antes da destruição de objetos da stack ou estáticos no `exit()`, gerando crashes intermitentes (Use-After-Free).",
+        "standard_ref": "C++ Core Guidelines CP.26 | CWE-416",
+        "before_example": "std::thread worker([&cfg]() { run(cfg); });\nworker.detach(); // cfg pode morrer antes da thread!",
+        "after_example": "std::jthread worker([cfg](std::stop_token st) { run(cfg, st); }); // join automático em C++20"
+      }
     }
   ]
 }

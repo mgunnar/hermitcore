@@ -644,6 +644,183 @@
         "before_example": "MyClass::MyClass() { memset(this, 0, sizeof(*this)); }",
         "after_example": "MyClass::MyClass() : count_(0), active_(false) {} // ou inicializadores in-class (= 0)"
       }
+    },
+    {
+      "rule_id": "CPP-THROW-RAW-POINTER",
+      "title": "Lançamento de ponteiro alocado no heap (throw new ...)",
+      "description": "Lançar ponteiros brutos via `throw new ...` cria risco imediato de vazamento de memória caso o bloco `catch` não saiba que precisa chamar `delete` (ou capture por referência/catch-all).",
+      "category": "cpp_compatibility",
+      "owner_component": "language.cpp",
+      "origin_label": "Linguagem C++",
+      "default_severity": "Medium",
+      "default_confidence": "High",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "\\bthrow\\s+new\\b",
+      "message": "Exceção lançada como ponteiro bruto (`throw new ...`): alto risco de leak e incompatibilidade com `catch (const std::exception&)`.",
+      "investigation_guidance": "Lançar exceções por valor (`throw MyException(...)`) herdando de `std::exception` e capturar por `const&`.",
+      "false_positives": "Hierarquias MFC antigas (`CException*`) que exigem `e->Delete()` no catch — ainda assim candidatas à migração.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "Em C++, lançar objetos por ponteiro (`throw new MyError()`) deixa ambígua a responsabilidade de liberação da memória e impede captura polimórfica limpa por `const std::exception&`, causando leaks frequentes.",
+        "standard_ref": "C++ Core Guidelines E.14 | CERT ERR61-CPP | CWE-401",
+        "before_example": "throw new std::runtime_error(\"falha de rede\");",
+        "after_example": "throw std::runtime_error(\"falha de rede\"); // lançar por valor, capturar por const&"
+      }
+    },
+    {
+      "rule_id": "CPP-CATCH-BY-VALUE",
+      "title": "Captura de exceção por valor (risco de object slicing)",
+      "description": "Capturar tipos de exceção por valor (`catch (std::exception e)`) copia apenas a subclasse base, descartando dados e `what()` da classe derivada (object slicing).",
+      "category": "cpp_compatibility",
+      "owner_component": "language.cpp",
+      "origin_label": "Linguagem C++",
+      "default_severity": "Medium",
+      "default_confidence": "Medium",
+      "effort_profile": "mechanical",
+      "applicable_extensions": [
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "\\bcatch\\s*\\(\\s*(?:const\\s+)?(?:std\\s*::\\s*(?:exception|runtime_error|logic_error|bad_alloc|out_of_range|invalid_argument)|[A-Z]\\w*(?:::[A-Za-z_]\\w*)*(?:Exception|Error))\\s+[A-Za-z_]\\w*\\s*\\)",
+      "message": "Exceção capturada por valor em vez de referência constante (`const&`), causando object slicing.",
+      "investigation_guidance": "Alterar a assinatura para `catch (const TipoExcecao& e)` para preservar polimorfismo e evitar cópia desnecessária.",
+      "false_positives": "Tipos de exceção finais triviais sem herança (ainda assim recomenda-se `const&`).",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "Ao capturar uma exceção por valor (`catch (std::exception e)`), o compilador fatia (slice) o objeto derivado para a classe base, perdendo a mensagem `what()` especializada e realizando cópia extra durante stack unwinding.",
+        "standard_ref": "C++ Core Guidelines E.15 | CERT ERR61-CPP",
+        "before_example": "catch (std::exception e) {\n    log(e.what()); // objeto fatiado!\n}",
+        "after_example": "catch (const std::exception& e) {\n    log(e.what()); // preserva tipo dinâmico sem cópia\n}"
+      }
+    },
+    {
+      "rule_id": "CPP-EMPTY-CATCH-ALL",
+      "title": "Bloco catch (...) vazio (supressão silenciosa de exceções)",
+      "description": "Um bloco `catch (...) {}` vazio descarta todas as exceções sem log, recuperação ou propagação, mascarando corrupção de estado e falhas críticas.",
+      "category": "cpp_compatibility",
+      "owner_component": "language.cpp",
+      "origin_label": "Linguagem C++",
+      "default_severity": "Medium",
+      "default_confidence": "High",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "\\bcatch\\s*\\(\\s*\\.\\.\\.\\s*\\)\\s*\\{\\s*\\}",
+      "message": "Bloco `catch (...) {}` vazio engole exceções silenciosamente (CWE-390).",
+      "investigation_guidance": "Registrar o erro (log/telemetria), converter para código de erro na fronteira C/DLL ou capturar apenas exceções específicas tratáveis.",
+      "false_positives": "Destrutores `noexcept` que intencionalmente bloqueiam propagação — ainda assim recomenda-se registrar diagnóstico.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "Ignorar qualquer exceção em `catch (...) {}` oculta falhas de alocação (`std::bad_alloc`), violações de invariantes e erros de I/O, tornando bugs em produção quase impossíveis de diagnosticar.",
+        "standard_ref": "C++ Core Guidelines E.15 | CWE-390",
+        "before_example": "try {\n    save_state();\n} catch (...) {}",
+        "after_example": "try {\n    save_state();\n} catch (const std::exception& e) {\n    log_error(e.what());\n}"
+      }
+    },
+    {
+      "rule_id": "CPP-DELETE-THIS",
+      "title": "Auto-destruição via delete this",
+      "description": "Executar `delete this` dentro de um método é extremamente frágil: qualquer acesso posterior a membros, retorno a chamadores que retêm ponteiro ou alocação em stack/array causa Use-After-Free imediato.",
+      "category": "cpp_compatibility",
+      "owner_component": "language.cpp",
+      "origin_label": "Linguagem C++",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "semantic",
+      "applicable_extensions": [
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "\\bdelete\\s+this\\b",
+      "message": "`delete this` detectado: padrão frágil propenso a Use-After-Free (CWE-416).",
+      "investigation_guidance": "Substituir gerenciamento intrusivo de tempo de vida por `std::shared_ptr` / `std::enable_shared_from_this` ou ownership explícito via `std::unique_ptr` no dono do objeto.",
+      "false_positives": "Implementações COM (`IUnknown::Release()`) auditadas com contagem de referência atômica.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "Após `delete this`, o ponteiro `this` fica inválido imediatamente. Se o objeto foi alocado na stack, como membro de outra classe, ou se qualquer linha seguinte tocar em um campo, ocorre Use-After-Free/crash.",
+        "standard_ref": "C++ Core Guidelines R.1 | CWE-416 | CERT MEM50-CPP",
+        "before_example": "void Session::close() {\n    delete this;\n    closed_ = true; // Use-After-Free!\n}",
+        "after_example": "// Gerenciar ciclo de vida externamente com std::unique_ptr<Session>\n// ou std::shared_ptr<Session>."
+      }
+    },
+    {
+      "rule_id": "CPP-VOID-PTR-DELETE",
+      "title": "Operador delete aplicado sobre void* (Comportamento Indefinido)",
+      "description": "Aplicar `delete` ou `delete[]` em um ponteiro `void*` é Comportamento Indefinido em ISO C++: o destrutor do objeto real nunca é executado e o alocador pode corromper o heap.",
+      "category": "cpp_compatibility",
+      "owner_component": "language.cpp",
+      "origin_label": "Linguagem C++",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".hxx",
+        ".inl",
+        ".ipp"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "\\bdelete\\s*(?:\\[\\s*\\])?\\s*(?:\\(\\s*(?:const\\s+)?void\\s*\\*\\s*\\)|(?:static|reinterpret|const)_cast\\s*<\\s*(?:const\\s+)?void\\s*\\*\\s*>)",
+      "message": "`delete` sobre `void*` causa Comportamento Indefinido e não chama destrutores (CWE-758).",
+      "investigation_guidance": "Converter para o tipo concreto (ou base com destrutor virtual) antes de chamar `delete`, ou encapsular em `std::unique_ptr<T>` / `std::shared_ptr<void>` (que preserva o deleter tipado).",
+      "false_positives": "Nenhum.",
+      "validation_status": "validated",
+      "tags": [
+        "compile_blocking"
+      ],
+      "explanation": {
+        "why_problem": "O padrão ISO C++ define `delete` em `void*` como Comportamento Indefinido: o compilador não sabe qual destrutor invocar nem o tamanho/alinhamento exato do tipo desalocado.",
+        "standard_ref": "ISO/IEC 14882 [expr.delete] | CERT MEM51-CPP | CWE-758",
+        "before_example": "delete static_cast<void*>(obj); // UB: destrutor não é chamado",
+        "after_example": "delete obj; // ou usar std::unique_ptr<MyType> / std::shared_ptr<void>"
+      }
     }
   ]
 }

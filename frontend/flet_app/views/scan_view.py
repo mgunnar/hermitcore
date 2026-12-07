@@ -63,19 +63,21 @@ def build_scan_view(
     )
 
     def _on_root_change(e) -> None:
-        state.root_path = e.control.value or ""
+        state.root_path = (e.control.value or "").strip()
 
     def _on_root_blur(_e) -> None:
-        state.save_app_settings()
+        if state.root_path:
+            state.save_app_settings()
 
     def _on_out_change(e) -> None:
-        val = e.control.value or ""
+        val = (e.control.value or "").strip()
         state.output_dir = val
         if val:
             state.history_dir = val
 
     def _on_out_blur(_e) -> None:
-        state.save_app_settings()
+        if state.output_dir:
+            state.save_app_settings()
 
     def _on_cfg_change(e) -> None:
         state.config_path = e.control.value or ""

@@ -156,6 +156,15 @@ def make_coff_import_payload(symbol: str, dll_name: str, machine: int = 0x014C) 
     )
 
 
+@pytest.fixture(autouse=True)
+def _isolate_hermitcore_user_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Redirect HERMITCORE_HOME, KB snapshots, and vuln DB away from the user's real profile during pytest."""
+    isolated = tmp_path / "_pytest_hermitcore_home"
+    monkeypatch.setenv("HERMITCORE_HOME", str(isolated))
+    monkeypatch.setenv("HERMITCORE_KB_SNAPSHOTS_DIR", str(isolated / "knowledge_snapshots"))
+    monkeypatch.setenv("HERMITCORE_VULN_DB_DIR", str(isolated / "vuln_intel"))
+
+
 @pytest.fixture
 def synthetic_workspace(tmp_path: Path) -> Path:
     """Materialize the full synthetic legacy ecosystem inside pytest `tmp_path`."""

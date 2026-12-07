@@ -183,6 +183,8 @@ class RoadmapTaskDTO:
     affected_projects: list[str] = field(default_factory=list)
     proposed_actions: list[str] = field(default_factory=list)
     prerequisites: list[str] = field(default_factory=list)
+    deferrable: bool = False
+    origin_evidence: list[str] = field(default_factory=list)
 
 
 @dataclass

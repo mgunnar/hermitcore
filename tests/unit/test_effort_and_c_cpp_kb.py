@@ -219,12 +219,12 @@ def test_results_view_avoids_sliding_tabbarview_and_has_plus_why_button(tmp_path
     # Prove no sliding ft.TabBarView exists anywhere in results_view
     assert not any(isinstance(n, ft.TabBarView) for n in _walk(rv))
 
-    # Trigger tab change to index 1 (Arquivos & Código) and verify '+ Por quê?' button exists
+    # Trigger tab change to index 2 (Arquivos & Código — after Tab 1 Findings) and verify '+ Por quê?' button exists
     class _Evt:
         control = tabs_ctrl
-        data = "1"
+        data = "2"
 
-    tabs_ctrl.selected_index = 1
+    tabs_ctrl.selected_index = 2
     tabs_ctrl.on_change(_Evt())
 
     code_nodes = _walk(rv)

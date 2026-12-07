@@ -17,6 +17,7 @@ from typing import Any
 from hermitcore.analyzers.effort import format_hours_friendly, parse_range_to_hours
 from hermitcore.analyzers.risk_readiness import extract_upgrade_verdict_from_inventory
 from hermitcore.history import (
+    _detect_sandbox_verification,
     derive_project_name,
     diff_scan_parameters,
     filter_comparable_runs,
@@ -383,6 +384,9 @@ def _collect_html_payload(audit_dir: Path) -> dict[str, Any]:
                     "project_name": "<ROOT>" if anon else (r.project_name or current_proj_name),
                     "root_path": "<ROOT>" if anon else r.root_path,
                     "date_label": r.date_label,
+                    "tool_version": r.tool_version,
+                    "sandbox_verified": bool(r.sandbox_verified),
+                    "sandbox_label": r.sandbox_label,
                     "analysis_profile_hash": r.analysis_profile_hash or current_profile_hash,
                     "analysis_profile_label": r.analysis_profile_label or current_profile_label,
                     "findings_total": r.findings_total,
@@ -396,12 +400,16 @@ def _collect_html_payload(audit_dir: Path) -> dict[str, Any]:
                 }
             )
         if current_aid not in seen_ids:
+            cur_sb_ok, cur_sb_lbl = _detect_sandbox_verification(audit_dir)
             history_out.append(
                 {
                     "audit_id": current_aid,
                     "project_name": current_proj_name,
                     "root_path": "<ROOT>" if anon else root_raw,
                     "date_label": current_date_lbl,
+                    "tool_version": str(meta.get("tool_version", "")),
+                    "sandbox_verified": cur_sb_ok,
+                    "sandbox_label": cur_sb_lbl,
                     "analysis_profile_hash": current_profile_hash,
                     "analysis_profile_label": current_profile_label,
                     "findings_total": len(issues_out),
@@ -429,16 +437,23 @@ def _collect_html_payload(audit_dir: Path) -> dict[str, Any]:
                     "report_href": rel_html,
                 }
             )
-    # Compute delta & trend status for each chronological point (strictly comparable series)
+    # Compute delta, trend status, and engine version transitions for each chronological point
     for idx_h, pt in enumerate(history_out):
         if idx_h == 0:
             pt["delta_vs_previous"] = 0
             pt["trend_status"] = "baseline"
+            pt["engine_version_changed"] = False
+            pt["previous_tool_version"] = ""
         else:
-            prev_tot = int(history_out[idx_h - 1]["findings_total"])
+            prev_pt = history_out[idx_h - 1]
+            prev_tot = int(prev_pt["findings_total"])
             diff = int(pt["findings_total"]) - prev_tot
             pt["delta_vs_previous"] = diff
             pt["trend_status"] = "improved" if diff < 0 else ("regressed" if diff > 0 else "unchanged")
+            prev_ver = str(prev_pt.get("tool_version") or "").strip()
+            cur_ver = str(pt.get("tool_version") or "").strip()
+            pt["previous_tool_version"] = prev_ver
+            pt["engine_version_changed"] = bool(prev_ver and cur_ver and prev_ver != cur_ver)
 
     canonical = build_canonical_report_model_from_inventory(inv, audit_dir=audit_dir)
     upgrade_verdict = canonical.verdict
@@ -653,6 +668,14 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     font-weight: 600;
     background: var(--elevated);
     border: 1px solid var(--border);
+  }
+  .qt-sym-hl {
+    background: #41cd5228;
+    color: #86efac;
+    border-bottom: 1.5px solid #41cd52;
+    border-radius: 2px;
+    padding: 0 1px;
+  }
     color: #93c5fd;
     cursor: pointer;
     margin-right: 6px;
@@ -1152,14 +1175,20 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         const dCol = i === 0 ? "#94a3b8" : (d < 0 ? "#34d399" : (d > 0 ? "#f87171" : "#94a3b8"));
         const lblShort = (pt.date_label || pt.audit_id).slice(0, 16);
         const curMark = pt.is_current ? ` stroke="#f8fafc" stroke-width="1.5"` : "";
+        const verShiftMark = pt.engine_version_changed
+          ? `<line x1="${(bx - 6).toFixed(1)}" y1="${padT}" x2="${(bx - 6).toFixed(1)}" y2="${padT + plotH}" stroke="#f59e0b" stroke-width="1.2" stroke-dasharray="3,3" opacity="0.85"/>` +
+            `<text x="${cx.toFixed(1)}" y="${H - 4}" text-anchor="middle" fill="#fbbf24" font-size="8.5" font-weight="700">v${esc(pt.previous_tool_version)}&#8594;v${esc(pt.tool_version)}</text>`
+          : (pt.tool_version ? `<text x="${cx.toFixed(1)}" y="${H - 4}" text-anchor="middle" fill="#64748b" font-size="8.5">v${esc(pt.tool_version)}</text>` : "");
+        const sbTag = pt.sandbox_verified ? " &#10003;" : "";
         return `
           <g>
             ${rects}
             ${pt.is_current ? `<rect x="${(bx - 2).toFixed(1)}" y="${topY.toFixed(1)}" width="${(barW + 4).toFixed(1)}" height="${Math.max(2, padT + plotH - topY).toFixed(1)}" fill="none"${curMark} rx="3"/>` : ""}
             <text x="${cx.toFixed(1)}" y="${Math.max(14, topY - 14).toFixed(1)}" text-anchor="middle" fill="#f8fafc" font-size="11" font-weight="700">${tot}</text>
             <text x="${cx.toFixed(1)}" y="${Math.max(24, topY - 3).toFixed(1)}" text-anchor="middle" fill="${dCol}" font-size="10" font-weight="600">${dTxt}</text>
-            <text x="${cx.toFixed(1)}" y="${H - 32}" text-anchor="middle" fill="#cbd5e1" font-size="10">#${i + 1}</text>
-            <text x="${cx.toFixed(1)}" y="${H - 16}" text-anchor="middle" fill="#94a3b8" font-size="9.5">${esc(lblShort)}</text>
+            <text x="${cx.toFixed(1)}" y="${H - 32}" text-anchor="middle" fill="${pt.sandbox_verified ? "#34d399" : "#cbd5e1"}" font-size="10">#${i + 1}${sbTag}</text>
+            <text x="${cx.toFixed(1)}" y="${H - 18}" text-anchor="middle" fill="#94a3b8" font-size="9">${esc(lblShort)}</text>
+            ${verShiftMark}
           </g>`;
       }).join("");
 
@@ -1183,6 +1212,8 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
           <span><strong style="color:#14b8a6;">&#9632;</strong> Low / Info</span>
           <span><strong style="color:#60a5fa;">&#9679;&mdash;&#9679;</strong> Linha de tend&ecirc;ncia total</span>
           <span><strong style="color:#34d399;">&#8595;</strong> Melhorou &nbsp;|&nbsp; <strong style="color:#f87171;">&#8593;</strong> Piorou</span>
+          <span><strong style="color:#fbbf24;">&#8942;</strong> Mudan&ccedil;a de vers&atilde;o do motor</span>
+          <span><strong style="color:#34d399;">&#10003;</strong> Sandbox/Clang Verificado</span>
         </div>`;
     }
 
@@ -1197,10 +1228,19 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
                 ? `<span style="color:#f87171;font-weight:700;">&#8593; Piorou (+${d})</span>`
                 : `<span style="color:var(--muted)">= Est&aacute;vel (0)</span>`));
       const rowBg = pt.is_current ? ` style="background:#1e3a8a33;"` : "";
+      const verPill = pt.tool_version
+        ? `<span class="pill" style="font-size:9.5px;padding:1px 6px;margin-left:4px;">v${esc(pt.tool_version)}</span>`
+        : "";
+      const shiftPill = pt.engine_version_changed
+        ? `<span class="pill" title="Mudan&ccedil;a de vers&atilde;o do motor HermitCore entre execu&ccedil;&otilde;es: varia&ccedil;&otilde;es podem refletir novas regras ou consolida&ccedil;&atilde;o de unidades." style="font-size:9.5px;padding:1px 6px;margin-left:4px;border-color:#f59e0b;background:#78350f44;color:#fcd34d;font-weight:700;">Motor v${esc(pt.previous_tool_version)} &rarr; v${esc(pt.tool_version)}</span>`
+        : "";
+      const sbPill = pt.sandbox_verified
+        ? `<span class="pill" title="Valida&ccedil;&atilde;o externa do Sandbox Verifier registrada nesta auditoria." style="font-size:9.5px;padding:1px 6px;margin-left:4px;border-color:#10b981;background:#064e3b44;color:#6ee7b7;font-weight:700;">&#10003; ${esc(pt.sandbox_label || "Clang Verificado")}</span>`
+        : "";
       return `
         <tr${rowBg}>
           <td>#${runNo}${pt.is_current ? ' <strong>(Atual)</strong>' : ''}</td>
-          <td><strong>${esc(pt.project_name)}</strong><div style="font-size:10px;color:var(--muted);">${esc(pt.audit_id)}</div></td>
+          <td><strong>${esc(pt.project_name)}</strong>${verPill}${shiftPill}${sbPill}<div style="font-size:10px;color:var(--muted);">${esc(pt.audit_id)}</div></td>
           <td>${esc(pt.date_label)}</td>
           <td><strong>${pt.findings_total}</strong></td>
           <td style="color:#fca5a5;">${pt.critical}</td>
@@ -1501,8 +1541,12 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
   });
 
   // Jump to SonarQube file viewer at exact line (with automatic Back-Navigation push)
+  let qtLightHighlight = false;
   window.openFileInExplorer = function(filePath, targetLine, originMeta) {
     const origTab = (originMeta && originMeta.tabId) ? originMeta.tabId : activeTabId;
+    if (origTab === "qt") {
+      qtLightHighlight = true;
+    }
     if (origTab && origTab !== "files") {
       window._navBackStack.push({
         tabId: origTab,
@@ -1686,6 +1730,39 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
   }
 
   let fileDomainFilter = "ALL";
+  const QT_SYM_RE = /\\b(?:Q[A-Z][A-Za-z0-9_]*|Qt::[A-Za-z0-9_]+|Q_OBJECT|Q_GADGET|Q_PROPERTY|Q_INVOKABLE|Q_SIGNALS|Q_SLOTS|SIGNAL|SLOT|emit)\\b/g;
+
+  function qtFileSummary(f, pairs) {
+    const counts = {};
+    let total = 0;
+    for (const [, txt] of pairs) {
+      const matches = String(txt || "").match(QT_SYM_RE);
+      if (matches) {
+        total += matches.length;
+        for (const tok of matches) counts[tok] = (counts[tok] || 0) + 1;
+      }
+    }
+    const topSymbols = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k]) => k);
+    let unit = null;
+    if (qtSection && qtSection.metrics && Array.isArray(qtSection.metrics.qt_units)) {
+      const fRel = String(f.rel_path || "").replace(/\\\\/g, "/").toLowerCase();
+      const fPath = String(f.path || "").replace(/\\\\/g, "/").toLowerCase();
+      unit = qtSection.metrics.qt_units.find(u => {
+        const up = String(u.path || "").replace(/\\\\/g, "/").toLowerCase();
+        const ur = String(u.rel_path || "").replace(/\\\\/g, "/").toLowerCase();
+        const uFiles = (u.files || []).map(x => String(x || "").replace(/\\\\/g, "/").toLowerCase());
+        return (up && up === fPath) || (ur && ur === fRel) || uFiles.includes(fRel);
+      }) || null;
+    }
+    return { total, topSymbols, unit };
+  }
+
+  function highlightQtLineHtml(lineText) {
+    const safe = esc(lineText);
+    if (!qtLightHighlight) return safe;
+    return safe.replace(QT_SYM_RE, '<span class="qt-sym-hl">$&</span>');
+  }
+
   function renderFileCode(f, targetLine) {
     selectedFilePath = f.path;
     renderFilesList();
@@ -1754,6 +1831,26 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         </div>
       </div>` : "";
 
+    const qtInfo = qtFileSummary(f, pairs);
+    const showQtBar = Boolean(qtSection && (qtInfo.total > 0 || qtInfo.unit));
+    const qtTierTxt = qtInfo.unit ? `${qtInfo.unit.tier_label || ("Tier " + qtInfo.unit.tier)}` : "Arquivo com s\u00edmbolos Qt";
+    const qtSurfTxt = (qtInfo.unit && qtInfo.unit.qt_surface_label) ? ` &middot; ${esc(qtInfo.unit.qt_surface_label)}` : "";
+    const qtModsTxt = (qtInfo.unit && qtInfo.unit.modules && qtInfo.unit.modules.length)
+      ? ` (${esc(qtInfo.unit.modules.slice(0, 4).join(", "))})`
+      : "";
+    const qtSymsTxt = qtInfo.topSymbols.length ? ` &middot; Ex.: <code>${esc(qtInfo.topSymbols.join(", "))}</code>` : "";
+    const qtBarHtml = showQtBar ? `
+      <div id="qt-file-summary-bar" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:7px 12px;margin-bottom:10px;border-radius:8px;background:#064e3b2e;border:1px solid #41cd5266;font-size:11.5px;">
+        <div>
+          <strong style="color:#41cd52;">Qt</strong> &middot;
+          <strong>${esc(qtTierTxt)}</strong>${qtModsTxt}${qtSurfTxt} &mdash;
+          <span style="color:#86efac;font-weight:700;">${qtInfo.total} refer&ecirc;ncia(s) Qt</span> no c&oacute;digo${qtSymsTxt}
+        </div>
+        <button class="btn-link" id="btn-toggle-qt-hl" style="margin:0;padding:3px 10px;font-size:11px;${qtLightHighlight ? "border-color:#41cd52;background:#41cd5228;color:#86efac;font-weight:700;" : ""}">
+          ${qtLightHighlight ? "&#10003; Destacar s\u00edmbolos Qt (highlight leve): ON" : "Destacar s\u00edmbolos Qt (highlight leve): OFF"}
+        </button>
+      </div>` : "";
+
     let codeHtml = "";
     if (pairs.length) {
       const parts = [];
@@ -1766,7 +1863,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         prevLn = ln;
         const anns = byLine[ln] || [];
         const cls = ["code-line", anns.length ? "has-issue" : "", effectiveTarget === ln ? "highlight-target" : ""].join(" ");
-        parts.push(`<div class="${cls}" id="code-ln-${ln}"><div class="ln-num">${ln}</div><div class="ln-code">${esc(lineText)}</div></div>`);
+        parts.push(`<div class="${cls}" id="code-ln-${ln}"><div class="ln-num">${ln}</div><div class="ln-code">${highlightQtLineHtml(lineText)}</div></div>`);
         for (const a of anns) {
           renderedAnns.add(ln);
           const whyHtml = `
@@ -1823,12 +1920,18 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
           <a class="btn-link" href="${esc(f.file_uri)}" target="_blank">Abrir arquivo (file://)</a>
         </div>
       </div>
+      ${qtBarHtml}
       ${issueChipsHtml}
       ${codeHtml}
     `;
 
     const navBackBtn = document.getElementById("btn-nav-back");
     if (navBackBtn) navBackBtn.addEventListener("click", () => window.navBackFromExplorer());
+    const qtHlBtn = document.getElementById("btn-toggle-qt-hl");
+    if (qtHlBtn) qtHlBtn.addEventListener("click", () => {
+      qtLightHighlight = !qtLightHighlight;
+      renderFileCode(f, effectiveTarget);
+    });
 
     function scrollToLine(ln) {
       viewer.querySelectorAll(".highlight-target").forEach(x => x.classList.remove("highlight-target"));
@@ -2595,8 +2698,74 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
   }
   if (qtSection) renderQtPanel(qtSection);
 
-  // --- COMPONENTS & MATRICES TAB ---
+  // --- COMPONENTS & MATRICES TAB (WITH EXPANDABLE AST / ABI / INCLUDES FILE TREE) ---
   const compEl = document.getElementById("panel-components");
+  function buildComponentTreeHtml(sec) {
+    const cid = String(sec.component_id || "");
+    const matching = DATA.issues.filter(it => it.origin_component === cid);
+    if (!matching.length) return "";
+    const byFolder = {};
+    let totalFiles = 0;
+    let totalEvs = 0;
+    const seenFiles = new Set();
+    matching.forEach(it => {
+      (it.evidence || []).forEach(ev => {
+        if (!ev.path) return;
+        const rel = String(ev.rel_path || ev.path).replace(/\\\\/g, "/");
+        const parts = rel.split("/");
+        const folder = parts.length > 1 ? parts.slice(0, -1).join("/") : "(raiz)";
+        if (!byFolder[folder]) byFolder[folder] = {};
+        if (!byFolder[folder][rel]) {
+          byFolder[folder][rel] = { path: ev.path, rel: rel, hits: [] };
+          if (!seenFiles.has(rel)) { seenFiles.add(rel); totalFiles++; }
+        }
+        byFolder[folder][rel].hits.push({
+          rule_id: it.rule_id,
+          severity: it.severity,
+          title: it.title,
+          line: Number(ev.line_start || 1)
+        });
+        totalEvs++;
+      });
+    });
+    const folders = Object.keys(byFolder).sort();
+    if (!folders.length) return "";
+    const folderBlocks = folders.slice(0, 60).map(folder => {
+      const filesObj = byFolder[folder];
+      const fKeys = Object.keys(filesObj).sort();
+      const fRows = fKeys.slice(0, 40).map(fk => {
+        const rec = filesObj[fk];
+        const firstLn = rec.hits[0] ? rec.hits[0].line : 1;
+        const hitBtns = rec.hits.slice(0, 6).map(h =>
+          `<button class="btn-link" style="margin:0;padding:2px 7px;font-size:10.5px;" data-comp-jump="${esc(rec.path)}" data-comp-ln="${h.line}" data-comp-ctx="${esc(sec.display_name + " · " + h.rule_id)}"><span class="sev sev-${esc(h.severity)}">${esc(h.severity[0])}</span> L${h.line}: ${esc(h.rule_id)}</button>`
+        ).join("");
+        return `
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;padding:6px 8px;border-top:1px solid var(--border);background:var(--bg);">
+            <div style="min-width:200px;">
+              <strong style="font-size:12px;color:#93c5fd;">${esc(fk.split("/").pop() || fk)}</strong>
+              <span style="font-size:10.5px;color:var(--muted);margin-left:6px;">${rec.hits.length} ocorr.</span>
+              <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;">${hitBtns}</div>
+            </div>
+            <button class="btn-link primary" style="margin:0;padding:3px 9px;font-size:11px;" data-comp-jump="${esc(rec.path)}" data-comp-ln="${firstLn}" data-comp-ctx="${esc(sec.display_name)}">Ver no C&oacute;digo (L${firstLn})</button>
+          </div>`;
+      }).join("");
+      return `
+        <details style="border:1px solid var(--border);border-radius:6px;margin-top:6px;background:var(--elevated);overflow:hidden;">
+          <summary style="cursor:pointer;padding:6px 10px;font-size:12px;font-weight:700;color:var(--text);">
+            &#128193; ${esc(folder)} <span class="pill" style="margin-left:6px;font-size:10px;">${fKeys.length} arq.</span>
+          </summary>
+          <div>${fRows}</div>
+        </details>`;
+    }).join("");
+    return `
+      <details class="adv-tree-details" style="margin-top:10px;border:1px solid #3b82f666;border-radius:8px;padding:8px 10px;background:var(--bg);">
+        <summary style="cursor:pointer;font-weight:700;font-size:12.5px;color:#93c5fd;">
+          Explorar por &Aacute;rvore de Arquivos / M&oacute;dulos (${folders.length} pasta(s) &middot; ${totalFiles} arquivo(s) &middot; ${totalEvs} ocorr&ecirc;ncia(s))
+        </summary>
+        <div style="margin-top:6px;">${folderBlocks}</div>
+      </details>`;
+  }
+
   compEl.innerHTML = otherSections.map(s => {
     const tbls = (s.tables || []).map(t => `
       <h4 style="margin:12px 0 4px 0;color:#60a5fa;">${esc(t.title || "Tabela")}</h4>
@@ -2607,13 +2776,24 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     const recs = (s.recommendations || []).length
       ? `<h4 style="margin:12px 0 4px 0;color:#34d399;">Recomendações</h4><ul style="margin:0;padding-left:18px;">${s.recommendations.map(r => `<li>${esc(r)}</li>`).join("")}</ul>`
       : "";
+    const treeHtml = buildComponentTreeHtml(s);
     return `
       <div class="card">
         <h3>${esc(s.display_name)} <span class="pill">${esc(s.component_id)}</span></h3>
         <p style="margin:4px 0 8px 0;color:var(--muted)">${esc(s.summary)}</p>
-        ${tbls}${recs}
+        ${treeHtml}${tbls}${recs}
       </div>`;
   }).join("") || '<div class="card">Nenhum componente especializado detectado.</div>';
+
+  compEl.querySelectorAll("[data-comp-jump]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      window.openFileInExplorer(btn.dataset.compJump, Number(btn.dataset.compLn || 1), {
+        tabId: "components",
+        label: "Componentes & Matrizes",
+        contextLabel: btn.dataset.compCtx || ""
+      });
+    });
+  });
 
   // --- SUGGESTED PATCHES .DIFF TAB (PROGRAMMER-FRIENDLY PER-FILE / PER-HUNK EXPLORER) ---
   function parseUnifiedDiff(diffText) {

@@ -403,6 +403,90 @@
         "before_example": "printf(user_msg);\nfprintf(fp, err_text);",
         "after_example": "printf(\"%s\", user_msg);\nfputs(err_text, fp);"
       }
+    },
+    {
+      "rule_id": "C-UNCHECKED-REALLOC-OVERWRITE",
+      "title": "Sobrescrita direta de ponteiro em realloc() (vazamento em falha de alocação)",
+      "description": "Atribuir `p = realloc(p, new_size)` diretamente ao mesmo ponteiro perde a referência ao bloco original caso `realloc` falhe e retorne `NULL` (CWE-401).",
+      "category": "c_modernization",
+      "owner_component": "language.c",
+      "origin_label": "Linguagem C",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".c",
+        ".h"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "\\b([A-Za-z_]\\w*)\\s*=\\s*(?:\\([^)]*\\)\\s*)?realloc\\s*\\(\\s*\\1\\s*,",
+      "message": "`p = realloc(p, ...)` sobrescreve o ponteiro original e causa memory leak se `realloc` retornar `NULL`.",
+      "investigation_guidance": "Armazenar o retorno de `realloc()` em um ponteiro temporário (`tmp`), verificar `if (tmp == NULL)` para tratar/liberar `p` e só então atribuir `p = tmp`.",
+      "false_positives": "Nenhum.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "Quando `realloc(p, n)` não consegue expandir o bloco, ela retorna `NULL` mas mantém o bloco antigo alocado. Ao fazer `p = realloc(p, n)`, o endereço antigo é sobrescrito com `NULL`, causando vazamento irreversível.",
+        "standard_ref": "CERT MEM04-C | CWE-401",
+        "before_example": "buf = realloc(buf, new_size); // se falhar, buf vira NULL e o bloco antigo vaza!",
+        "after_example": "void* tmp = realloc(buf, new_size);\nif (tmp == NULL) { free(buf); return -1; }\nbuf = tmp;"
+      }
+    },
+    {
+      "rule_id": "C-MEMSET-SWAPPED-ARGS",
+      "title": "Argumentos invertidos em memset() (tamanho igual a 0)",
+      "description": "Chamada `memset(ptr, len, 0)` com o terceiro argumento literal `0` indica inversão acidental entre o byte de preenchimento e o tamanho, resultando em operação no-op e memória não inicializada.",
+      "category": "c_compatibility",
+      "owner_component": "language.c",
+      "origin_label": "Linguagem C",
+      "default_severity": "High",
+      "default_confidence": "High",
+      "effort_profile": "mechanical",
+      "applicable_extensions": [
+        ".c",
+        ".h"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "\\bmemset\\s*\\([^,;]+,\\s*[^,;]+,\\s*0\\s*\\)",
+      "message": "`memset(..., 0)` com contagem de bytes igual a zero (provável inversão de argumentos).",
+      "investigation_guidance": "Corrigir a ordem dos parâmetros para `memset(destino, valor_byte, tamanho_em_bytes)` (ex.: `memset(buf, 0, sizeof(buf))`).",
+      "false_positives": "Nenhum (chamar `memset` com 0 bytes é sempre bug ou código morto).",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "A assinatura de `memset` é `memset(void* dest, int ch, size_t count)`. Inverter o 2º e 3º argumentos faz a função gravar 0 bytes, deixando o buffer com lixo de memória não inicializado.",
+        "standard_ref": "ISO/IEC 9899 (<string.h>) | CWE-687",
+        "before_example": "memset(buf, sizeof(buf), 0); // grava 0 bytes!",
+        "after_example": "memset(buf, 0, sizeof(buf));"
+      }
+    },
+    {
+      "rule_id": "C-UNSAFE-GETENV-USAGE",
+      "title": "Uso de getenv() sem cópia defensiva (CERT ENV34-C / CON33-C)",
+      "description": "O ponteiro retornado por `getenv()` referencia um buffer interno que pode ser invalidado por chamadas subsequentes a `getenv`/`setenv`/`putenv` e não é seguro em ambientes multithread.",
+      "category": "c_modernization",
+      "owner_component": "language.c",
+      "origin_label": "Linguagem C",
+      "default_severity": "Medium",
+      "default_confidence": "Medium",
+      "effort_profile": "localized",
+      "applicable_extensions": [
+        ".c",
+        ".h"
+      ],
+      "detection_method": "regex_code",
+      "pattern": "(?<![.\\w>:])getenv\\s*\\(",
+      "message": "`getenv()` retorna ponteiro volátil/não thread-safe (CERT ENV34-C / CON33-C).",
+      "investigation_guidance": "No Windows/MSVC usar `_dupenv_s()` ou `GetEnvironmentVariableW()`; em código portável, copiar imediatamente a string retornada antes de qualquer outra chamada de ambiente.",
+      "false_positives": "Aplicações CLI single-thread que copiam imediatamente o valor retornado.",
+      "validation_status": "validated",
+      "tags": [],
+      "explanation": {
+        "why_problem": "Em ISO C, o ponteiro devolvido por `getenv()` pode ser sobrescrito na próxima chamada a `getenv`/`putenv`, gerando leitura de memória corrompida ou data race em aplicações multithread (além de aviso C4996 no MSVC).",
+        "standard_ref": "CERT ENV34-C | CERT CON33-C | ISO/IEC 9899",
+        "before_example": "const char* p = getenv(\"APP_DIR\");\nconst char* q = getenv(\"TMP\"); // pode invalidar p!",
+        "after_example": "char* p = NULL;\nsize_t len = 0;\n_dupenv_s(&p, &len, \"APP_DIR\"); // liberar com free(p)"
+      }
     }
   ]
 }

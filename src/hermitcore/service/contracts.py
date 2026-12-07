@@ -222,6 +222,7 @@ class SourceAnnotationDTO:
     before_example: str = ""
     after_example: str = ""
     false_positive_notes: str = ""
+    references: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
@@ -553,6 +554,8 @@ class AuditBackendProtocol(Protocol):
         severity_override: str = "",
         display_name: str = "",
         justification: str = "",
+        why_problem: str = "",
+        recommendation: str = "",
     ) -> tuple[bool, str, list[RuleCatalogEntryDTO]]: ...
 
     def reset_rule_override(self, rule_id: str | None = None) -> list[RuleCatalogEntryDTO]: ...

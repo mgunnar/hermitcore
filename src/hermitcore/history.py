@@ -791,6 +791,8 @@ def _coerce_preferences(data: dict[str, Any]) -> UserPreferences:
                 "severity_override": sev,
                 "display_name": str(entry.get("display_name") or "").strip()[:160],
                 "justification": str(entry.get("justification") or "").strip()[:400],
+                "why_problem": str(entry.get("why_problem") or "").strip()[:800],
+                "recommendation": str(entry.get("recommendation") or "").strip()[:400],
             }
         prefs.rule_overrides = clean_ov
 

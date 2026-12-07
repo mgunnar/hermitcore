@@ -52,6 +52,8 @@ class RuleOverride:
     justification: str = ""
     severity_override: str | None = None
     display_name: str = ""
+    why_problem: str = ""
+    recommendation: str = ""
 
 
 @dataclass

@@ -186,6 +186,8 @@ class AuditAppState:
         severity_override: str = "",
         display_name: str = "",
         justification: str = "",
+        why_problem: str = "",
+        recommendation: str = "",
     ) -> tuple[bool, str, list[RuleCatalogEntryDTO]]:
         ok, msg, rules = self.backend.save_rule_override(
             rule_id,
@@ -193,6 +195,8 @@ class AuditAppState:
             severity_override=severity_override,
             display_name=display_name,
             justification=justification,
+            why_problem=why_problem,
+            recommendation=recommendation,
         )
         prefs = self.backend.get_workspace_preferences()
         self.rule_overrides = dict(prefs.rule_overrides)

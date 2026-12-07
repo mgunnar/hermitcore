@@ -1118,16 +1118,251 @@ def build_results_view(
                             selectable=True,
                         ),
                     ]
-                    if a.standard_ref:
-                        detail_blocks.append(
-                            ft.Text(
-                                f"Referência: {a.standard_ref}",
-                                size=10,
-                                weight=ft.FontWeight.W_600,
-                                color=p.accent_primary,
-                                selectable=True,
-                            )
+                    if a.standard_ref or a.references:
+                        ref_label = a.standard_ref or ", ".join(
+                            str(r.get("code") or r.get("ref_id") or "")
+                            for r in (a.references or [])
+                            if isinstance(r, dict)
                         )
+                        ref_items_controls: list[ft.Control] = []
+                        structured_refs = [r for r in (a.references or []) if isinstance(r, dict)]
+                        if structured_refs:
+                            for idx_ref, rinfo in enumerate(structured_refs[:4]):
+                                if idx_ref > 0:
+                                    ref_items_controls.append(ft.Divider(height=1, color=p.border_subtle))
+                                r_code = str(rinfo.get("code") or rinfo.get("ref_id") or "")
+                                r_title = str(rinfo.get("title") or "")
+                                r_src = str(rinfo.get("source_name") or "")
+                                r_ed = str(rinfo.get("edition") or "")
+                                r_sum = str(rinfo.get("summary") or "")
+                                r_loc = str(rinfo.get("official_locator") or "")
+                                r_ex = str(rinfo.get("example") or "").strip()
+                                if not r_ex and (a.before_example or a.after_example):
+                                    parts_ex: list[str] = []
+                                    if a.before_example:
+                                        parts_ex.append(f"// Evitar:\n{a.before_example}")
+                                    if a.after_example:
+                                        parts_ex.append(f"// Recomendado:\n{a.after_example}")
+                                    r_ex = "\n\n".join(parts_ex)
+
+                                meta_line = " • ".join(x for x in (r_src, r_ed) if x)
+                                entry_col_controls: list[ft.Control] = [
+                                    ft.Row(
+                                        spacing=6,
+                                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                        controls=[
+                                            ft.Container(
+                                                bgcolor=p.bg_surface,
+                                                border=ft.Border.all(1, p.accent_primary),
+                                                border_radius=999,
+                                                padding=ft.Padding.symmetric(horizontal=7, vertical=1),
+                                                content=ft.Text(
+                                                    r_code,
+                                                    size=10,
+                                                    weight=ft.FontWeight.BOLD,
+                                                    color=p.accent_primary,
+                                                ),
+                                            ),
+                                            ft.Text(
+                                                r_title,
+                                                size=11,
+                                                weight=ft.FontWeight.W_600,
+                                                color=p.text_primary,
+                                                expand=True,
+                                                selectable=True,
+                                            ),
+                                        ],
+                                    ),
+                                ]
+                                if meta_line:
+                                    entry_col_controls.append(
+                                        ft.Text(meta_line, size=10, color=p.text_muted)
+                                    )
+                                if r_sum:
+                                    entry_col_controls.append(
+                                        ft.Text(r_sum, size=11, color=p.text_primary, selectable=True)
+                                    )
+                                if r_ex:
+                                    entry_col_controls.append(
+                                        ft.Container(
+                                            bgcolor=p.bg_code,
+                                            border=ft.Border.all(1, p.border_subtle),
+                                            border_radius=6,
+                                            padding=8,
+                                            content=ft.Column(
+                                                spacing=3,
+                                                controls=[
+                                                    ft.Text(
+                                                        "Exemplo",
+                                                        size=10,
+                                                        weight=ft.FontWeight.BOLD,
+                                                        color=p.accent_success,
+                                                    ),
+                                                    ft.Text(
+                                                        r_ex,
+                                                        size=10,
+                                                        font_family="Consolas",
+                                                        color=p.text_primary,
+                                                        selectable=True,
+                                                    ),
+                                                ],
+                                            ),
+                                        )
+                                    )
+                                if r_loc:
+                                    entry_col_controls.append(
+                                        ft.Text(f"Fonte offline: {r_loc}", size=9, color=p.text_muted, selectable=True)
+                                    )
+                                ref_items_controls.append(ft.Column(spacing=4, controls=entry_col_controls))
+                        else:
+                            fb_controls: list[ft.Control] = [
+                                ft.Text(
+                                    ref_label,
+                                    size=11,
+                                    weight=ft.FontWeight.W_600,
+                                    color=p.accent_primary,
+                                    selectable=True,
+                                ),
+                                ft.Text(
+                                    a.why_problem or a.recommendation or a.message,
+                                    size=11,
+                                    color=p.text_primary,
+                                    selectable=True,
+                                ),
+                            ]
+                            if a.before_example or a.after_example:
+                                parts_ex = []
+                                if a.before_example:
+                                    parts_ex.append(f"// Evitar:\n{a.before_example}")
+                                if a.after_example:
+                                    parts_ex.append(f"// Recomendado:\n{a.after_example}")
+                                fb_controls.append(
+                                    ft.Container(
+                                        bgcolor=p.bg_code,
+                                        border=ft.Border.all(1, p.border_subtle),
+                                        border_radius=6,
+                                        padding=8,
+                                        content=ft.Column(
+                                            spacing=3,
+                                            controls=[
+                                                ft.Text("Exemplo", size=10, weight=ft.FontWeight.BOLD, color=p.accent_success),
+                                                ft.Text(
+                                                    "\n\n".join(parts_ex),
+                                                    size=10,
+                                                    font_family="Consolas",
+                                                    color=p.text_primary,
+                                                    selectable=True,
+                                                ),
+                                            ],
+                                        ),
+                                    )
+                                )
+                            ref_items_controls.append(ft.Column(spacing=4, controls=fb_controls))
+
+                        ref_hover_state = {"dismissed": False}
+                        ref_popup_card = ft.Container(
+                            visible=False,
+                            bgcolor=p.bg_elevated,
+                            border=ft.Border.all(1.5, p.accent_primary),
+                            border_radius=8,
+                            padding=10,
+                            shadow=ft.BoxShadow(
+                                spread_radius=1,
+                                blur_radius=10,
+                                color="#00000044",
+                            ),
+                        )
+
+                        def _close_ref_popup(_ev, _card=ref_popup_card, _st=ref_hover_state) -> None:
+                            _st["dismissed"] = True
+                            _card.visible = False
+                            page.update()
+
+                        ref_popup_card.content = ft.Column(
+                            spacing=6,
+                            controls=[
+                                ft.Row(
+                                    spacing=6,
+                                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                    controls=[
+                                        ft.Icon(icon("MENU_BOOK"), size=15, color=p.accent_primary),
+                                        ft.Text(
+                                            f"Detalhes da Referência — {ref_label}",
+                                            size=11,
+                                            weight=ft.FontWeight.BOLD,
+                                            color=p.text_primary,
+                                            expand=True,
+                                        ),
+                                        ft.IconButton(
+                                            icon=icon("CLOSE"),
+                                            icon_size=16,
+                                            icon_color=p.text_muted,
+                                            tooltip="Fechar referência",
+                                            on_click=_close_ref_popup,
+                                            style=ft.ButtonStyle(padding=ft.Padding.all(2)),
+                                        ),
+                                    ],
+                                ),
+                                ft.Divider(height=1, color=p.border_subtle),
+                                *ref_items_controls,
+                            ],
+                        )
+
+                        ref_trigger = ft.Container(
+                            bgcolor=p.bg_elevated,
+                            border=ft.Border.all(1, p.border_subtle),
+                            border_radius=6,
+                            padding=ft.Padding.symmetric(horizontal=8, vertical=4),
+                            ink=True,
+                            tooltip="Passe o mouse ou clique para ver a referência e exemplo",
+                            content=ft.Row(
+                                spacing=6,
+                                tight=True,
+                                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                controls=[
+                                    ft.Icon(icon("MENU_BOOK"), size=13, color=p.accent_primary),
+                                    ft.Text(
+                                        f"Referência: {ref_label}",
+                                        size=10,
+                                        weight=ft.FontWeight.W_600,
+                                        color=p.accent_primary,
+                                    ),
+                                    ft.Icon(icon("INFO_OUTLINE"), size=12, color=p.text_muted),
+                                ],
+                            ),
+                        )
+
+                        def _on_ref_hover(
+                            e,
+                            _card=ref_popup_card,
+                            _trig=ref_trigger,
+                            _st=ref_hover_state,
+                        ) -> None:
+                            entering = e.data is True or str(e.data).lower() == "true"
+                            if entering:
+                                _trig.border = ft.Border.all(1, p.accent_primary)
+                                if not _st["dismissed"] and not _card.visible:
+                                    _card.visible = True
+                                page.update()
+                            else:
+                                _trig.border = ft.Border.all(1, p.border_subtle)
+                                _st["dismissed"] = False
+                                page.update()
+
+                        def _toggle_ref_popup(
+                            _ev,
+                            _card=ref_popup_card,
+                            _st=ref_hover_state,
+                        ) -> None:
+                            _card.visible = not _card.visible
+                            _st["dismissed"] = not _card.visible
+                            page.update()
+
+                        ref_trigger.on_hover = _on_ref_hover
+                        ref_trigger.on_click = _toggle_ref_popup
+
+                        detail_blocks.append(ft.Row(spacing=6, controls=[ref_trigger]))
+                        detail_blocks.append(ref_popup_card)
                     if a.before_example or a.after_example:
                         ex_controls: list[ft.Control] = []
                         if a.before_example:

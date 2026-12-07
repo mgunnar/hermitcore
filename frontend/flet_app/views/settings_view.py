@@ -1067,6 +1067,17 @@ def build_settings_view(
         page.show_dialog(dlg)
 
     def _on_check_single(source_id: str, display_name: str) -> None:
+        if not state.kb_auto_update_enabled:
+            kb_feedback.controls = [
+                info_banner(
+                    "Atualizações automáticas/online estão DESATIVADAS por padrão (modo offline). "
+                    "Ative a opção acima ou use 'Importar offline' para carregar um pacote local.",
+                    "warning",
+                )
+            ]
+            page.update()
+            return
+
         def _done(kind: str, payload: Any) -> None:
             if kind == "err":
                 kb_feedback.controls = [info_banner(f"Erro ao verificar {display_name}: {payload}", "error")]
@@ -1085,6 +1096,17 @@ def build_settings_view(
         )
 
     def _on_check_all(_e=None) -> None:
+        if not state.kb_auto_update_enabled:
+            kb_feedback.controls = [
+                info_banner(
+                    "Atualizações automáticas/online estão DESATIVADAS por padrão (modo offline). "
+                    "Ative o interruptor acima para autorizar consultas de rede às fontes oficiais.",
+                    "warning",
+                )
+            ]
+            page.update()
+            return
+
         def _done(kind: str, payload: Any) -> None:
             if kind == "err":
                 kb_feedback.controls = [info_banner(f"Erro ao verificar fontes: {payload}", "error")]
@@ -1221,8 +1243,14 @@ def build_settings_view(
                                     ft.FilledButton(
                                         content=str(c.get("action_label") or "Verificar atualizações"),
                                         icon=icon("SYNC"),
-                                        bgcolor=p.accent_primary if st_code == "update_available" else p.bg_surface,
-                                        color="#FFFFFF" if st_code == "update_available" else p.text_primary,
+                                        disabled=not state.kb_auto_update_enabled,
+                                        tooltip=(
+                                            "Consultar fonte remota oficial (pré-visualização obrigatória antes de instalar)"
+                                            if state.kb_auto_update_enabled
+                                            else "Desativado por padrão (modo offline) — ative 'Atualizações automáticas' acima ou use 'Importar offline'"
+                                        ),
+                                        bgcolor=p.accent_primary if (st_code == "update_available" and state.kb_auto_update_enabled) else p.bg_surface,
+                                        color="#FFFFFF" if (st_code == "update_available" and state.kb_auto_update_enabled) else p.text_primary,
                                         on_click=lambda _e, _sid=sid, _dn=dname: _on_check_single(_sid, _dn),
                                     ),
                                     ft.OutlinedButton(
@@ -1244,6 +1272,65 @@ def build_settings_view(
             )
         kb_cards_col.controls = rendered
 
+    kb_check_all_btn = ft.FilledButton(
+        content="Verificar todas as fontes",
+        icon=icon("REFRESH"),
+        disabled=not state.kb_auto_update_enabled,
+        tooltip=(
+            "Consultar versão/status de todas as fontes configuradas"
+            if state.kb_auto_update_enabled
+            else "Desativado por padrão (modo offline) — ative o interruptor acima para consultar a rede"
+        ),
+        bgcolor=p.accent_primary,
+        color="#FFFFFF",
+        on_click=_on_check_all,
+    )
+
+    def _on_toggle_kb_auto(e) -> None:
+        state.kb_auto_update_enabled = bool(e.control.value)
+        state.save_app_settings()
+        kb_check_all_btn.disabled = not state.kb_auto_update_enabled
+        kb_check_all_btn.tooltip = (
+            "Consultar versão/status de todas as fontes configuradas"
+            if state.kb_auto_update_enabled
+            else "Desativado por padrão (modo offline) — ative o interruptor acima para consultar a rede"
+        )
+        kb_feedback.controls = [
+            info_banner(
+                "Atualizações automáticas/online da Base de Conhecimento ATIVADAS. "
+                "Nenhuma alteração é aplicada sem pré-visualização, validação SHA-256 e snapshot de rollback."
+                if state.kb_auto_update_enabled
+                else "Atualizações automáticas/online DESATIVADAS (modo 100% offline). "
+                "Importação manual de pacotes offline e rollback de snapshots continuam disponíveis.",
+                "warning" if state.kb_auto_update_enabled else "info",
+            )
+        ]
+        _render_kb_cards()
+        page.update()
+
+    kb_auto_update_card = surface_card(
+        "Política de Atualização da Base de Conhecimento",
+        subtitle="Padrão de fábrica: DESATIVADO (100% offline até autorização explícita do usuário).",
+        content=ft.Column(
+            spacing=8,
+            controls=[
+                ft.Switch(
+                    label="Permitir atualizações automáticas / consultas online da Base de Conhecimento",
+                    value=bool(state.kb_auto_update_enabled),
+                    on_change=_on_toggle_kb_auto,
+                ),
+                info_banner(
+                    "ATENÇÃO (Privacidade, Modo Offline e Reprodutibilidade): esta opção vem DESATIVADA por padrão "
+                    "para impedir qualquer acesso externo inesperado e manter o catálogo congelado entre auditorias. "
+                    "Ao ativar, o gerenciador externo (tools/kb_manager, isolado do núcleo offline) poderá consultar "
+                    "APIs/RSS/GitHub oficiais. Toda atualização exige pré-visualização, validação de schema/SHA-256 "
+                    "e preserva a versão anterior em snapshot imutável para rollback.",
+                    "warning",
+                ),
+            ],
+        ),
+    )
+
     _render_kb_cards()
 
     tab_kb_sources = ft.Column(
@@ -1251,12 +1338,7 @@ def build_settings_view(
         expand=True,
         spacing=12,
         controls=[
-            info_banner(
-                "Knowledge Base Update Manager (externo ao Core): nenhuma consulta de rede ocorre automaticamente. "
-                "Toda atualização passa por pré-visualização, validação de schema/SHA-256 e gravação em snapshot imutável "
-                "sem apagar a versão anterior — toda auditoria congela o Reference Snapshot exato utilizado.",
-                "info",
-            ),
+            kb_auto_update_card,
             kb_feedback,
             kb_cards_col,
             ft.Container(
@@ -1269,13 +1351,7 @@ def build_settings_view(
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
                     controls=[
                         kb_footer_lbl,
-                        ft.FilledButton(
-                            content="Verificar todas as fontes",
-                            icon=icon("REFRESH"),
-                            bgcolor=p.accent_primary,
-                            color="#FFFFFF",
-                            on_click=_on_check_all,
-                        ),
+                        kb_check_all_btn,
                     ],
                 ),
             ),

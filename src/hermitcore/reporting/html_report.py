@@ -1501,8 +1501,17 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     if (entry && entry.tabId) {
       switchTab(entry.tabId);
       setTimeout(() => {
+        if (entry.anchorKey) {
+          const allRows = document.querySelectorAll("[data-qt-row-key]");
+          for (const row of allRows) {
+            if (row.dataset.qtRowKey === entry.anchorKey) {
+              try { row.scrollIntoView({ behavior: "smooth", block: "center" }); } catch (_e) {}
+              return;
+            }
+          }
+        }
         try { window.scrollTo({ top: Number(entry.scrollY || 0), behavior: "smooth" }); } catch (_e) {}
-      }, 25);
+      }, 30);
     }
   };
 
@@ -1552,6 +1561,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         tabId: origTab,
         label: (originMeta && originMeta.label) || TAB_LABELS[origTab] || origTab,
         contextLabel: (originMeta && originMeta.contextLabel) || "",
+        anchorKey: (originMeta && originMeta.anchorKey) || "",
         scrollY: window.scrollY || document.documentElement.scrollTop || 0
       });
       if (window._navBackStack.length > 30) window._navBackStack.shift();
@@ -2447,7 +2457,8 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
           window.openFileInExplorer(btn.dataset.qtJump, Number(btn.dataset.qtLine || 1), {
             tabId: "qt",
             label: "Qt Framework",
-            contextLabel: btn.dataset.qtCtx || ""
+            contextLabel: btn.dataset.qtCtx || "",
+            anchorKey: btn.dataset.qtRow || ""
           });
         });
       });
@@ -2501,7 +2512,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
       });
     }
 
-    function renderXrayHtml(u, uIdx) {
+    function renderXrayHtml(u, uIdx, uKey) {
       const fEntries = Array.isArray(u.file_entries) && u.file_entries.length
         ? u.file_entries
         : (u.path ? [{ path: u.path, rel_path: u.rel_path || u.path, name: u.short_name || u.unit_name, role: "impl", line: u.line || 1 }] : []);
@@ -2512,7 +2523,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
           ? `<a class="btn-link" style="margin:0 0 0 2px;padding:2px 6px;font-size:10.5px;" href="${esc("vscode://file/" + cleanN.replace(/^\\/+/, "") + ":" + Number(fe.line || 1))}">VS Code</a>`
           : "";
         return `<span style="display:inline-flex;align-items:center;gap:3px;">
-          <button class="btn-link" style="margin:0;padding:3px 8px;font-size:11px;border-color:${rCol};" data-qt-jump="${esc(fe.path)}" data-qt-line="${Number(fe.line || 1)}" data-qt-ctx="${esc(fe.name || u.short_name)}">${esc(fe.rel_path || fe.name)} (L${Number(fe.line || 1)})</button>${vsLink}
+          <button class="btn-link" style="margin:0;padding:3px 8px;font-size:11px;border-color:${rCol};" data-qt-jump="${esc(fe.path)}" data-qt-line="${Number(fe.line || 1)}" data-qt-ctx="${esc(fe.name || u.short_name)}" data-qt-row="${esc(uKey)}">${esc(fe.rel_path || fe.name)} (L${Number(fe.line || 1)})</button>${vsLink}
         </span>`;
       }).join("");
 
@@ -2525,7 +2536,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
 
       const hdrIncs = (u.header_qt_includes && u.header_qt_includes.length)
         ? `<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:5px;">` + u.header_qt_includes.map(hi =>
-            `<button class="btn-link" style="margin:0;padding:2px 7px;font-size:10.5px;border-color:#f59e0b;" data-qt-jump="${esc(hi.path)}" data-qt-line="${Number(hi.line || 1)}" data-qt-ctx="${esc(hi.include)}">#include &lt;${esc(hi.include)}&gt; (L${Number(hi.line || 1)})</button>`
+            `<button class="btn-link" style="margin:0;padding:2px 7px;font-size:10.5px;border-color:#f59e0b;" data-qt-jump="${esc(hi.path)}" data-qt-line="${Number(hi.line || 1)}" data-qt-ctx="${esc(hi.include)}" data-qt-row="${esc(uKey)}">#include &lt;${esc(hi.include)}&gt; (L${Number(hi.line || 1)})</button>`
           ).join("") + `</div>`
         : "";
 
@@ -2625,7 +2636,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         const vscodeHref = cleanNorm && !cleanNorm.startsWith("<")
           ? `vscode://file/${cleanNorm.replace(/^\\/+/, "")}:${Number(u.line || 1)}`
           : "";
-        const mainRow = `<tr>
+        const mainRow = `<tr data-qt-row-key="${esc(uKey)}">
           <td>
             <div style="display:flex;align-items:center;flex-wrap:wrap;gap:2px;">
               <strong style="word-break:break-all;">${esc(u.unit_name)}</strong>${qwPill}${surfPill}
@@ -2641,11 +2652,11 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
           <td>${acopPills}</td>
           <td style="white-space:nowrap;">
             <button class="btn-link" style="margin:0 4px 0 0;padding:3px 8px;font-size:11px;${isOpen ? "border-color:#41cd52;color:#86efac;" : ""}" data-qt-xray="${esc(uKey)}">${isOpen ? "Fechar Raio-X" : "Raio-X"}</button>
-            ${u.path ? `<button class="btn-link primary" style="margin:0;padding:3px 8px;font-size:11px;" data-qt-jump="${esc(u.path)}" data-qt-line="${Number(u.line || 1)}" data-qt-ctx="${esc(u.short_name || u.unit_name)}">Ver no C&oacute;digo</button>` : ""}
+            ${u.path ? `<button class="btn-link primary" style="margin:0;padding:3px 8px;font-size:11px;" data-qt-jump="${esc(u.path)}" data-qt-line="${Number(u.line || 1)}" data-qt-ctx="${esc(u.short_name || u.unit_name)}" data-qt-row="${esc(uKey)}">Ver no C&oacute;digo</button>` : ""}
             ${vscodeHref ? `<a class="btn-link" style="margin:0 0 0 4px;padding:3px 8px;font-size:11px;" href="${esc(vscodeHref)}">VS Code</a>` : ""}
           </td>
         </tr>`;
-        return isOpen ? (mainRow + renderXrayHtml(u, idx)) : mainRow;
+        return isOpen ? (mainRow + renderXrayHtml(u, idx, uKey)) : mainRow;
       }).join("");
       if (filtered.length > 300) {
         tbody.innerHTML += `<tr><td colspan="6" style="color:var(--muted);text-align:center;">Exibindo as 300 primeiras unidades de ${filtered.length}. Use os filtros acima para refinar.</td></tr>`;

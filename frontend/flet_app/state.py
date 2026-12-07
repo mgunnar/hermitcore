@@ -53,6 +53,7 @@ class AuditAppState:
     enabled_plugins: set[str] = field(default_factory=set)
     qt_strategy: str = "remove_framework"
     misra_profile: str = "all"
+    kb_auto_update_enabled: bool = False
     generate_pdf: bool = True
     pdf_mode: str = "all"
     pdf_view: str = "full"
@@ -101,6 +102,7 @@ class AuditAppState:
         self.source_context_lines = prefs.source_context_lines
         self.qt_strategy = prefs.default_qt_strategy or self.qt_strategy
         self.misra_profile = prefs.default_misra_profile or self.misra_profile
+        self.kb_auto_update_enabled = bool(prefs.kb_auto_update_enabled)
         self.pdf_mode = prefs.pdf_mode or self.pdf_mode
         self.pdf_view = prefs.pdf_view or self.pdf_view
         self.anonymize_paths = prefs.anonymize_paths
@@ -153,6 +155,7 @@ class AuditAppState:
             hash_binaries=self.hash_binaries,
             default_qt_strategy=self.qt_strategy,
             default_misra_profile=self.misra_profile,
+            kb_auto_update_enabled=bool(self.kb_auto_update_enabled),
             rule_overrides=dict(self.rule_overrides),
             custom_rules=list(self.custom_rules),
         )

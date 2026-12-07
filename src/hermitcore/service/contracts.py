@@ -401,6 +401,7 @@ class AuditDetailView:
     suggested_patch_files_count: int = 0
     suggested_patch_hunks_count: int = 0
     suggested_patch_content: str = ""
+    reference_snapshot: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

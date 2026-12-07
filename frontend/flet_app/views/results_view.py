@@ -415,6 +415,7 @@ def build_results_view(
         "core.abi_dependencies",
         "core.code_quality",
         "core.security_cwe",
+        "core.vuln_intel",
         "core.suppressions",
         "plugin.qt",
     )
@@ -602,7 +603,7 @@ def build_results_view(
         )
 
     for sec in detected_sections:
-        if sec.component_id in ("core.code_quality", "core.security_cwe", "plugin.qt"):
+        if sec.component_id in ("core.code_quality", "core.security_cwe", "core.vuln_intel", "plugin.qt"):
             continue
         body_controls: list[ft.Control] = [
             ft.Text(sec.summary, size=13, color=p.text_primary),
@@ -2680,6 +2681,66 @@ def build_results_view(
         cards: list[ft.Control] = [
             kpi_strip,
         ]
+        if sec_id == "core.code_quality":
+            _qual_pillars_guide = [
+                (
+                    "Manutenibilidade & Legibilidade",
+                    "#38BDF8",
+                    "LAYERS",
+                    "Aninhamento profundo (>= 5) e funções longas (>= 120 linhas) dificultam leitura, revisão, raciocínio sobre RAII/locks e evolução segura do código.",
+                ),
+                (
+                    "Testabilidade & Risco de Regressão",
+                    "#F59E0B",
+                    "ACCOUNT_TREE",
+                    "Complexidade Ciclomática McCabe (>= 15) mede caminhos independentes de decisão (if/for/case/&&). Quanto maior a CC, mais testes são necessários e maior o risco de regressão em upgrades.",
+                ),
+                (
+                    "Arquitetura & Acoplamento",
+                    "#A855F7",
+                    "VIEW_IN_AR",
+                    "God Classes (>= 25 métodos ou >= 20 campos) concentram responsabilidades demais e aumentam o raio de explosão de qualquer mudança em headers.",
+                ),
+                (
+                    "Performance & Tempo de Compilação",
+                    "#10B981",
+                    "SPEED",
+                    "Alertas aqui são primariamente de manutenção/arquitetura, mas têm reflexos de performance: funções gigantes prejudicam inlining/I-cache, God Classes aumentam sizeof/D-cache e recompilações em cascata, e ramos excessivos em hot paths penalizam branch prediction.",
+                ),
+            ]
+            guide_boxes: list[ft.Control] = []
+            for g_title, g_col, g_icon, g_desc in _qual_pillars_guide:
+                guide_boxes.append(
+                    ft.Container(
+                        width=300,
+                        bgcolor=p.bg_elevated,
+                        border=ft.Border.all(1, g_col),
+                        border_radius=8,
+                        padding=10,
+                        content=ft.Column(
+                            spacing=4,
+                            controls=[
+                                ft.Row(
+                                    spacing=6,
+                                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                    controls=[
+                                        ft.Icon(icon(g_icon), size=16, color=g_col),
+                                        ft.Text(g_title, size=11.5, weight=ft.FontWeight.BOLD, color=g_col),
+                                    ],
+                                ),
+                                ft.Text(g_desc, size=11, color=p.text_primary),
+                            ],
+                        ),
+                    )
+                )
+            cards.append(
+                surface_card(
+                    "Guia de Dimensões de Qualidade — Manutenção vs. Testabilidade vs. Arquitetura vs. Performance",
+                    subtitle="Como interpretar os indicadores estruturais extraídos via AST offline antes de priorizar refatorações.",
+                    content=ft.Row(wrap=True, spacing=10, run_spacing=10, controls=guide_boxes),
+                )
+            )
+
         if sec and sec.tables:
             for tbl in sec.tables:
                 cards.append(
@@ -2690,9 +2751,45 @@ def build_results_view(
                     )
                 )
 
+        def _quality_pillar_chips(rule_id: str) -> list[ft.Control]:
+            rid_u = (rule_id or "").upper()
+            specs: list[tuple[str, str]] = []
+            if "CYCLOMATIC" in rid_u:
+                specs = [
+                    ("Testabilidade & Regressão", "#F59E0B"),
+                    ("Manutenibilidade", "#38BDF8"),
+                    ("Performance: apenas em hot paths", "#10B981"),
+                ]
+            elif "NESTING" in rid_u:
+                specs = [
+                    ("Manutenibilidade & Legibilidade", "#38BDF8"),
+                    ("Segurança de Recursos (RAII)", "#A855F7"),
+                ]
+            elif "OVERSIZED" in rid_u:
+                specs = [
+                    ("Manutenibilidade", "#38BDF8"),
+                    ("Performance indireta (I-Cache / Inlining)", "#10B981"),
+                ]
+            elif "GOD-CLASS" in rid_u:
+                specs = [
+                    ("Arquitetura & Acoplamento", "#A855F7"),
+                    ("Compilação & D-Cache (sizeof)", "#10B981"),
+                ]
+            return [
+                ft.Container(
+                    bgcolor=p.bg_elevated,
+                    border=ft.Border.all(1, col),
+                    border_radius=999,
+                    padding=ft.Padding.symmetric(horizontal=8, vertical=2),
+                    content=ft.Text(lbl, size=10, weight=ft.FontWeight.BOLD, color=col),
+                )
+                for lbl, col in specs
+            ]
+
         if domain_findings:
             for f_item in domain_findings:
                 ic_name, ic_col = _domain_rule_icon(f_item.rule_id)
+                pillar_chips = _quality_pillar_chips(f_item.rule_id) if sec_id == "core.code_quality" else []
                 ev_buttons: list[ft.Control] = []
                 for ev in f_item.evidence[:5]:
                     if not ev.path:
@@ -2741,6 +2838,7 @@ def build_results_view(
                         content=ft.Column(
                             spacing=6,
                             controls=[
+                                *([ft.Row(wrap=True, spacing=6, controls=pillar_chips)] if pillar_chips else []),
                                 ft.Text(f_item.description, size=12, color=p.text_muted),
                                 ft.Text(f"Recomendação: {f_item.recommendation}", size=12, color=p.accent_success),
                                 *([ft.Row(wrap=True, spacing=6, controls=ref_chips)] if ref_chips else []),
@@ -2815,6 +2913,9 @@ def build_results_view(
                             color=p.text_muted,
                         )
                     )
+                if vsec.recommendations:
+                    for vrec in vsec.recommendations[:3]:
+                        v_body.append(ft.Text(f"→ {vrec}", size=11, color=p.accent_success))
                 cards.append(
                     surface_card(
                         "Vulnerabilidades Publicadas em Componentes (OSV / CISA KEV / CVSS)",

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +27,86 @@ CPP_ANALYTICAL_LIMITATION = (
 CPP_LANGUAGE_CATEGORIES = frozenset({"cpp_compatibility", "modernization_candidate"})
 
 CPP_EVOLUTION_RULES: tuple[RuleDefinition, ...] = get_rules_for_owner("language.cpp")
+
+# Unambiguous ISO C++ feature floor signals (ordered newest -> oldest; strictly linear regexes, no `^\s*`)
+_CPP_STD_FLOOR_SIGNALS: tuple[tuple[str, str, tuple[tuple[str, re.Pattern[str]], ...]], ...] = (
+    (
+        "c++23",
+        "ISO C++23",
+        (
+            ("<expected>/<print>/<mdspan>/<flat_map>/<stacktrace>", re.compile(r"#[ \t]*include[ \t]*<(?:expected|print|mdspan|flat_map|flat_set|stacktrace|stdfloat)>")),
+            ("std::expected / std::print / std::unreachable", re.compile(r"\bstd::(?:expected\s*<|print\s*\(|println\s*\(|unreachable\s*\(|to_underlying\s*\()")),
+        ),
+    ),
+    (
+        "c++20",
+        "ISO C++20",
+        (
+            ("<concepts>/<ranges>/<span>/<format>/<coroutine>", re.compile(r"#[ \t]*include[ \t]*<(?:concepts|ranges|span|format|coroutine|bit|barrier|latch|semaphore|stop_token|source_location|numbers|syncstream)>")),
+            ("std::span / std::format / std::jthread / std::ranges", re.compile(r"\bstd::(?:span\s*<|format\s*\(|jthread\b|ranges::|source_location\b|bit_cast\s*<|views::)")),
+            ("consteval / constinit / co_await / co_yield", re.compile(r"\b(?:consteval|constinit|co_await|co_yield|co_return)\b")),
+            ("concept / requires / <=>", re.compile(r"(?:^[ \t]*concept\s+[A-Za-z_]\w*\s*=|<=>)", re.MULTILINE)),
+        ),
+    ),
+    (
+        "c++17",
+        "ISO C++17",
+        (
+            ("<string_view>/<optional>/<variant>/<filesystem>/<charconv>", re.compile(r"#[ \t]*include[ \t]*<(?:string_view|optional|variant|any|filesystem|charconv|execution)>")),
+            ("std::string_view / std::optional / std::variant / std::filesystem", re.compile(r"\bstd::(?:string_view\b|optional\s*<|variant\s*<|any\b|filesystem::|from_chars\s*\(|to_chars\s*\()")),
+            ("if constexpr", re.compile(r"\bif\s+constexpr\s*\(")),
+            ("[[nodiscard]] / [[maybe_unused]] / [[fallthrough]]", re.compile(r"\[\[\s*(?:nodiscard|maybe_unused|fallthrough)\b")),
+        ),
+    ),
+    (
+        "c++14",
+        "ISO C++14",
+        (
+            ("std::make_unique / std::exchange", re.compile(r"\bstd::(?:make_unique\s*<|exchange\s*\(|shared_timed_mutex\b)")),
+            ("<shared_mutex>", re.compile(r"#[ \t]*include[ \t]*<shared_mutex>")),
+        ),
+    ),
+    (
+        "c++11",
+        "ISO C++11",
+        (
+            ("nullptr / constexpr / noexcept / override / static_assert", re.compile(r"\b(?:nullptr|constexpr|noexcept|override|static_assert)\b")),
+            ("std::unique_ptr / std::shared_ptr / std::move", re.compile(r"\bstd::(?:unique_ptr\s*<|shared_ptr\s*<|move\s*\(|unordered_map\s*<|array\s*<|tuple\s*<|thread\b|mutex\b|atomic\s*<)")),
+            ("<thread>/<mutex>/<atomic>/<chrono>/<unordered_map>", re.compile(r"#[ \t]*include[ \t]*<(?:thread|mutex|atomic|chrono|regex|tuple|unordered_map|unordered_set|array|type_traits|random|future|condition_variable|initializer_list)>")),
+        ),
+    ),
+)
+
+
+def _infer_min_cpp_standard_from_code(
+    cpp_files: list[Any],
+    artifacts: Any,
+) -> tuple[str, str, list[str]]:
+    """Infer the minimum ISO C++ standard floor required by unambiguous syntax/headers in source files."""
+    if not cpp_files:
+        return ("", "", [])
+    evidence_by_std: dict[str, list[str]] = {}
+    for df in cpp_files:
+        code = artifacts.sanitized_code_by_file.get(df.path, "")
+        raw = artifacts.raw_no_comments_by_file.get(df.path, "")
+        if not code and not raw:
+            continue
+        for std_key, _disp, checks in _CPP_STD_FLOOR_SIGNALS:
+            bucket = evidence_by_std.setdefault(std_key, [])
+            if len(bucket) >= 3:
+                continue
+            for label, rx in checks:
+                if label in bucket:
+                    continue
+                target_txt = raw if label.startswith("<") else code
+                if rx.search(target_txt):
+                    bucket.append(label)
+                    if len(bucket) >= 3:
+                        break
+    for std_key, disp, _checks in _CPP_STD_FLOOR_SIGNALS:
+        if evidence_by_std.get(std_key):
+            return (std_key, disp, evidence_by_std[std_key])
+    return ("c++98", "ISO C++98/03", ["nenhum recurso exclusivo de C++11+ observado"])
 
 
 def load_cpp_knowledge() -> dict[str, Any]:
@@ -211,7 +292,10 @@ class CppLanguageModule:
                 }
             )
 
-        # Collect language standards declared across projects
+        # Collect language standards declared across projects + infer source-code minimum floor
+        inferred_std_canon, inferred_std_disp, inferred_std_signals = _infer_min_cpp_standard_from_code(
+            cpp_files, artifacts
+        )
         declared_stds = sorted(
             {
                 cd.language_standard
@@ -267,6 +351,9 @@ class CppLanguageModule:
                     "findings_emitted": findings_count,
                     "source_standard": src_canon,
                     "target_standard": tgt_canon,
+                    "inferred_min_standard": inferred_std_canon,
+                    "inferred_min_standard_display": inferred_std_disp,
+                    "inferred_standard_signals": inferred_std_signals,
                     "rules_evaluated": len(cpp_rules),
                 },
                 tables=tables,
@@ -276,13 +363,23 @@ class CppLanguageModule:
                     f"Diretivas `#include` resolvidas: {context.result.coverage.includes_resolved} | não resolvidas: {context.result.coverage.includes_unresolved}.",
                     f"Ciclos de `#include` detectados: {len(context.result.include_cycles)}.",
                 ],
-                inferences=(
-                    [
-                        f"{len(ambiguous_headers)} header(s) `.h` sem contexto conclusivo foram avaliados conservadoramente como candidatos C++ com incerteza registrada."
-                    ]
-                    if ambiguous_headers
-                    else []
-                ),
+                inferences=[
+                    *(
+                        [
+                            f"Piso mínimo de padrão C++ inferido do código-fonte: {inferred_std_disp} "
+                            f"(evidências: {', '.join(inferred_std_signals)}; inferência estática — o compilador pode usar um padrão superior)."
+                        ]
+                        if inferred_std_disp
+                        else []
+                    ),
+                    *(
+                        [
+                            f"{len(ambiguous_headers)} header(s) `.h` sem contexto conclusivo foram avaliados conservadoramente como candidatos C++ com incerteza registrada."
+                        ]
+                        if ambiguous_headers
+                        else []
+                    ),
+                ],
                 recommendations=concrete_recs,
                 limitations=[
                     CPP_ANALYTICAL_LIMITATION,

@@ -2589,6 +2589,11 @@ def build_results_view(
         subs = deep.get("subsystems_resources") or {}
         brk = deep.get("breaking_apis") or {}
         rem_surf = deep.get("removal_surface") or {}
+        sem_traps = deep.get("semantic_traps") or {}
+        qrc_trap = sem_traps.get("qrc_resources") or {}
+        ui_forms = sem_traps.get("ui_forms") or {}
+        own_trap = sem_traps.get("qobject_ownership") or {}
+        build_sys = deep.get("build_system") or {}
         art_counts = m.get("artifact_counts") or {}
 
         vers_list = m.get("detected_versions") or []
@@ -2768,6 +2773,65 @@ def build_results_view(
             ),
         ]
 
+        has_wave2_traps = bool(
+            int(qrc_trap.get("cpp_uri_count", 0) or 0)
+            or int(qrc_trap.get("qrc_entries_count", 0) or 0)
+            or int(ui_forms.get("custom_widgets_count", 0) or 0)
+            or int(ui_forms.get("hidden_connections_count", 0) or 0)
+            or int(own_trap.get("count", 0) or 0)
+            or int(build_sys.get("cmake_qt_files_count", 0) or 0)
+        )
+        if has_wave2_traps:
+            cmake_dirs_txt = ", ".join(
+                f"{k}={v}" for k, v in list((build_sys.get("cmake_directives") or {}).items())[:8]
+            ) or "nenhuma"
+            cw_names = ", ".join(str(cw.get("class", "")) for cw in (ui_forms.get("custom_widgets") or [])[:6]) or "nenhum"
+            diag_cards.append(
+                ft.Container(
+                    key=ft.ScrollKey("qt-diag-traps") if hasattr(ft, "ScrollKey") else "qt-diag-traps",
+                    content=surface_card(
+                        "Armadilhas Silenciosas de Remoção (.qrc / .ui XML / Posse QObject) & Build Qt",
+                        subtitle="Pontos onde uma substituição mecânica de Qt para std:: pode falhar em runtime ou vazar memória.",
+                        content=ft.Column(
+                            spacing=8,
+                            controls=[
+                                ft.Text(
+                                    f"• Armadilha .qrc (:/...): {qrc_trap.get('cpp_uri_count', 0)} ref(s) C++ · "
+                                    f"{qrc_trap.get('qrc_entries_count', 0)} asset(s) em {qrc_trap.get('qrc_files_parsed', 0)} .qrc "
+                                    "(NÃO trocar QFile por std::ifstream sem extrair assets).",
+                                    size=11.5,
+                                    color=p.accent_danger if int(qrc_trap.get("cpp_uri_count", 0) or 0) else p.text_primary,
+                                    weight=ft.FontWeight.W_600 if int(qrc_trap.get("cpp_uri_count", 0) or 0) else None,
+                                ),
+                                _sample_btn_row(list(qrc_trap.get("samples") or []), "Armadilha .qrc", "qt-diag-traps"),
+                                ft.Text(
+                                    f"• Posse QObject / Memória: {own_trap.get('count', 0)} ocorr. ({own_trap.get('files_count', 0)} arq.) — "
+                                    f"deleteLater={own_trap.get('delete_later_count', 0)} · QPointer={own_trap.get('qpointer_count', 0)} · "
+                                    f"new(..., this)={own_trap.get('parented_new_count', 0)} · setParent={own_trap.get('set_parent_count', 0)}.",
+                                    size=11.5,
+                                    color=p.accent_warning if int(own_trap.get("count", 0) or 0) else p.text_primary,
+                                    weight=ft.FontWeight.W_600 if int(own_trap.get("count", 0) or 0) else None,
+                                ),
+                                _sample_btn_row(list(own_trap.get("samples") or []), "Posse QObject", "qt-diag-traps"),
+                                ft.Text(
+                                    f"• Formulários .ui XML ({ui_forms.get('ui_files_parsed', 0)} arq.): "
+                                    f"customwidgets={ui_forms.get('custom_widgets_count', 0)} ({cw_names}) · "
+                                    f"<connections> ocultas={ui_forms.get('hidden_connections_count', 0)}.",
+                                    size=11.5,
+                                    color=p.text_primary,
+                                ),
+                                ft.Text(
+                                    f"• Build System Qt: {build_sys.get('cmake_qt_files_count', 0)} CMake · "
+                                    f"{build_sys.get('pro_pri_count', 0)} .pro/.pri · Diretivas: {cmake_dirs_txt}.",
+                                    size=11.5,
+                                    color=p.text_muted,
+                                ),
+                            ],
+                        ),
+                    ),
+                )
+            )
+
         if brk.get("apis"):
             guarded_n = int(brk.get("guarded_count", m.get("guarded_breaking_count", 0)) or 0)
             brk_sub = (
@@ -2852,6 +2916,7 @@ def build_results_view(
                 ft.DropdownOption("consumers", "Com Consumidores (Fan-In > 0)"),
                 ft.DropdownOption("loop", "Com Event Loop / Threading"),
                 ft.DropdownOption("leak", "Com Vazamento Domínio → UI"),
+                ft.DropdownOption("traps", "Com Armadilhas (.qrc / Posse QObject)"),
             ],
         )
         search_tf = ft.TextField(
@@ -2873,7 +2938,15 @@ def build_results_view(
             qt_filter_state["diag"] = (
                 "quick_win"
                 if preset_id == "quick_wins"
-                else ("leak" if preset_id == "leak" else ("loop" if preset_id == "loop" else "ALL"))
+                else (
+                    "leak"
+                    if preset_id == "leak"
+                    else (
+                        "traps"
+                        if preset_id == "traps"
+                        else ("loop" if preset_id == "loop" else "ALL")
+                    )
+                )
             )
             tier_dd.value = qt_filter_state["tier"]
             surf_dd.value = qt_filter_state["surf"]
@@ -2889,11 +2962,19 @@ def build_results_view(
             cnt_leak = sum(1 for u in base if int(u.get("domain_ui_leak_count", 0) or 0) > 0)
             cnt_loop = sum(1 for u in base if int(u.get("event_loop_count", 0) or 0) > 0)
             cnt_moc = sum(1 for u in base if int(u.get("tier", 3) or 3) == 2)
+            cnt_traps = sum(
+                1
+                for u in base
+                if int(u.get("qrc_refs_count", 0) or 0) > 0
+                or int(u.get("qobject_ownership_count", 0) or 0) > 0
+                or int(u.get("ui_xml_connections_count", 0) or 0) > 0
+            )
             specs = [
                 ("all", f"Todas ({len(base)})", p.accent_primary),
                 ("quick_wins", f"Quick Wins — Trocar Hoje ({cnt_qw})", p.accent_success),
                 ("header_public", f"Limpar API .h c/ Consumidores ({cnt_hdr})", p.accent_warning),
                 ("leak", f"Vazamento Domínio→UI ({cnt_leak})", p.accent_danger),
+                ("traps", f"Armadilhas .qrc / QObject ({cnt_traps})", "#F97316"),
                 ("loop", f"Event Loop / QThread ({cnt_loop})", "#C084FC"),
                 ("moc", f"Desacoplar MOC / Tier 2 ({cnt_moc})", "#38BDF8"),
             ]
@@ -3095,6 +3176,12 @@ def build_results_view(
                     continue
                 if df == "leak" and int(u.get("domain_ui_leak_count", 0) or 0) <= 0:
                     continue
+                if df == "traps" and not (
+                    int(u.get("qrc_refs_count", 0) or 0) > 0
+                    or int(u.get("qobject_ownership_count", 0) or 0) > 0
+                    or int(u.get("ui_xml_connections_count", 0) or 0) > 0
+                ):
+                    continue
                 if q:
                     hay = (
                         f"{u.get('unit_name', '')} {u.get('rel_path', '')} "
@@ -3132,6 +3219,8 @@ def build_results_view(
                     f"MOC={u.get('moc_count', 0)} · UI={u.get('ui_count', 0)}"
                     + (f" · Loop={u.get('event_loop_count', 0)}" if int(u.get("event_loop_count", 0) or 0) else "")
                     + (f" · LeakUI={u.get('domain_ui_leak_count', 0)}" if int(u.get("domain_ui_leak_count", 0) or 0) else "")
+                    + (f" · QRC={u.get('qrc_refs_count', 0)}" if int(u.get("qrc_refs_count", 0) or 0) else "")
+                    + (f" · Own={u.get('qobject_ownership_count', 0)}" if int(u.get("qobject_ownership_count", 0) or 0) else "")
                 )
 
                 def _toggle_xray(_e, _k=u_key) -> None:

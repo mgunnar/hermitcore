@@ -2226,6 +2226,11 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     const subs = deep.subsystems_resources || {};
     const brk = deep.breaking_apis || {};
     const remSurf = deep.removal_surface || {};
+    const semTraps = deep.semantic_traps || {};
+    const qrcTrap = semTraps.qrc_resources || {};
+    const uiForms = semTraps.ui_forms || {};
+    const ownTrap = semTraps.qobject_ownership || {};
+    const buildSys = deep.build_system || {};
     const artCounts = m.artifact_counts || {};
 
     const versTxt = (m.detected_versions && m.detected_versions.length)
@@ -2320,6 +2325,51 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
       ? `<div class="card"><h3>Roteiro Recomendado de Remo&ccedil;&atilde;o / Estrat&eacute;gia Qt</h3><ul style="margin:0;padding-left:18px;line-height:1.65;">${sec.recommendations.map(r => `<li>${esc(r)}</li>`).join("")}</ul></div>`
       : "";
 
+    const cmakeDirPills = Object.entries(buildSys.cmake_directives || {})
+      .slice(0, 8)
+      .map(([k, v]) => `<span class="pill"><code>${esc(k)}</code>: ${v}</span>`)
+      .join("");
+    const customWdgPills = (uiForms.custom_widgets || [])
+      .slice(0, 8)
+      .map(cw => `<span class="pill" style="border-color:#c084fc;color:#d8b4fe;">${esc(cw.class)}${cw.header ? ` (${esc(cw.header)})` : ""}</span>`)
+      .join("");
+    const hasWave2Traps = Boolean(
+      Number(qrcTrap.cpp_uri_count || 0) ||
+      Number(qrcTrap.qrc_entries_count || 0) ||
+      Number(uiForms.custom_widgets_count || 0) ||
+      Number(uiForms.hidden_connections_count || 0) ||
+      Number(ownTrap.count || 0) ||
+      Number(buildSys.cmake_qt_files_count || 0)
+    );
+    const wave2TrapsHtml = hasWave2Traps ? `
+      <div class="card" style="border-left:4px solid #f59e0b;margin-bottom:14px;">
+        <h3 style="margin:0 0 8px 0;">Armadilhas Silenciosas de Remo&ccedil;&atilde;o (.qrc / .ui XML / Posse QObject) &amp; Build Qt</h3>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px;">
+          <div style="padding:10px;border:1px solid ${Number(qrcTrap.cpp_uri_count || 0) ? "#ef444488" : "var(--border)"};border-radius:8px;background:var(--bg);">
+            <strong style="color:#fca5a5;">Armadilha .qrc (<code>:/...</code>) &mdash; ${Number(qrcTrap.cpp_uri_count || 0)} ref(s) C++ &middot; ${Number(qrcTrap.qrc_entries_count || 0)} asset(s) em ${Number(qrcTrap.qrc_files_parsed || 0)} .qrc</strong>
+            <div style="font-size:11px;color:var(--muted);margin-top:3px;">N&atilde;o troque <code>QFile(&quot;:/...&quot;)</code> por <code>std::ifstream</code> sem extrair assets do <code>.qrc</code> (compila e falha em runtime).</div>
+            ${sampleLinksHtml(qrcTrap.samples, "Armadilha .qrc")}
+          </div>
+          <div style="padding:10px;border:1px solid ${Number(ownTrap.count || 0) ? "#f59e0b88" : "var(--border)"};border-radius:8px;background:var(--bg);">
+            <strong style="color:#fcd34d;">Posse QObject / Mem&oacute;ria &mdash; ${Number(ownTrap.count || 0)} ocorr. (${Number(ownTrap.files_count || 0)} arq.)</strong>
+            <div style="font-size:11px;color:var(--muted);margin-top:3px;"><code>deleteLater</code>=${Number(ownTrap.delete_later_count || 0)} &middot; <code>QPointer</code>=${Number(ownTrap.qpointer_count || 0)} &middot; <code>new(..., this)</code>=${Number(ownTrap.parented_new_count || 0)} &middot; <code>setParent</code>=${Number(ownTrap.set_parent_count || 0)}. Introduza <code>std::unique_ptr</code> ao remover <code>QObject</code>.</div>
+            ${sampleLinksHtml(ownTrap.samples, "Posse QObject")}
+          </div>
+          <div style="padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--bg);">
+            <strong style="color:#d8b4fe;">Formul&aacute;rios .ui XML &mdash; ${Number(uiForms.ui_files_parsed || 0)} arquivo(s)</strong>
+            <div style="font-size:11px;color:var(--muted);margin-top:3px;">Widgets customizados (<code>&lt;customwidgets&gt;</code>): <strong>${Number(uiForms.custom_widgets_count || 0)}</strong> &middot; Conex&otilde;es ocultas (<code>&lt;connections&gt;</code>): <strong>${Number(uiForms.hidden_connections_count || 0)}</strong></div>
+            ${customWdgPills ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px;">${customWdgPills}</div>` : ""}
+            ${sampleLinksHtml(uiForms.samples, "Formul\u00e1rio .ui")}
+          </div>
+          <div style="padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--bg);">
+            <strong style="color:#93c5fd;">Build System Qt (CMake / qmake) &mdash; ${Number(buildSys.cmake_qt_files_count || 0)} CMake &middot; ${Number(buildSys.pro_pri_count || 0)} .pro/.pri</strong>
+            <div style="font-size:11px;color:var(--muted);margin-top:3px;">Diretivas <code>AUTOMOC/AUTOUIC/AUTORCC</code> e macros Qt a remover por etapa.</div>
+            ${cmakeDirPills ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px;">${cmakeDirPills}</div>` : ""}
+            ${sampleLinksHtml(buildSys.samples, "Build CMake Qt")}
+          </div>
+        </div>
+      </div>` : "";
+
     el.innerHTML = `
       <div class="card" style="border-left:4px solid #41cd52;">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
@@ -2385,6 +2435,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         </div>
       </div>
 
+      ${wave2TrapsHtml}
       ${brkHtml}
 
       <div class="card">
@@ -2422,6 +2473,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
               <option value="consumers">Com Consumidores (Fan-In &gt; 0)</option>
               <option value="loop">Com Event Loop / Threading</option>
               <option value="leak">Com Vazamento Dom&iacute;nio &rarr; UI</option>
+              <option value="traps">Com Armadilhas (.qrc / Posse QObject)</option>
             </select>
             <input type="search" id="qt-f-search" placeholder="Filtrar unidade, arquivo ou consumidor..." style="min-width:220px;" />
           </div>
@@ -2478,11 +2530,13 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
       const cntLeak = base.filter(u => Number(u.domain_ui_leak_count || 0) > 0).length;
       const cntLoop = base.filter(u => Number(u.event_loop_count || 0) > 0).length;
       const cntMoc = base.filter(u => Number(u.tier) === 2).length;
+      const cntTraps = base.filter(u => Number(u.qrc_refs_count || 0) > 0 || Number(u.qobject_ownership_count || 0) > 0 || Number(u.ui_xml_connections_count || 0) > 0).length;
       const presets = [
         ["all", `Todas (${base.length})`, "#60a5fa"],
         ["quick_wins", `Quick Wins \u2014 Trocar Hoje (${cntQw})`, "#10b981"],
         ["header_public", `Limpar API .h c/ Consumidores (${cntHdr})`, "#f59e0b"],
         ["leak", `Vazamento Dom\u00ednio\u2192UI (${cntLeak})`, "#ef4444"],
+        ["traps", `Armadilhas .qrc / QObject (${cntTraps})`, "#f97316"],
         ["loop", `Event Loop / QThread (${cntLoop})`, "#c084fc"],
         ["moc", `Desacoplar MOC / Tier 2 (${cntMoc})`, "#38bdf8"]
       ];
@@ -2504,7 +2558,8 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
           if (dfEl) {
             dfEl.value = qtPreset === "quick_wins" ? "quick_win"
               : (qtPreset === "leak" ? "leak"
-              : (qtPreset === "loop" ? "loop" : "ALL"));
+              : (qtPreset === "traps" ? "traps"
+              : (qtPreset === "loop" ? "loop" : "ALL")));
           }
           renderPresetBar();
           renderQtUnitsTable();
@@ -2595,6 +2650,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         if (df === "consumers" && Number(u.consumers || 0) <= 0) return false;
         if (df === "loop" && Number(u.event_loop_count || 0) <= 0) return false;
         if (df === "leak" && Number(u.domain_ui_leak_count || 0) <= 0) return false;
+        if (df === "traps" && !(Number(u.qrc_refs_count || 0) > 0 || Number(u.qobject_ownership_count || 0) > 0 || Number(u.ui_xml_connections_count || 0) > 0)) return false;
         if (q) {
           const hay = `${u.unit_name} ${u.rel_path} ${(u.files || []).join(" ")} ${(u.modules || []).join(" ")} ${(u.consumer_units || []).join(" ")}`.toLowerCase();
           if (!hay.includes(q)) return false;
@@ -2630,7 +2686,9 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
           `<span class="pill" style="font-size:10.5px;">MOC=${u.moc_count || 0}</span>`,
           `<span class="pill" style="font-size:10.5px;">UI=${u.ui_count || 0}</span>`,
           u.event_loop_count ? `<span class="pill" style="font-size:10.5px;border-color:#c084fc;color:#d8b4fe;">Loop=${u.event_loop_count}</span>` : "",
-          u.domain_ui_leak_count ? `<span class="pill" style="font-size:10.5px;border-color:#ef4444;color:#fca5a5;font-weight:700;">LeakUI=${u.domain_ui_leak_count}</span>` : ""
+          u.domain_ui_leak_count ? `<span class="pill" style="font-size:10.5px;border-color:#ef4444;color:#fca5a5;font-weight:700;">LeakUI=${u.domain_ui_leak_count}</span>` : "",
+          u.qrc_refs_count ? `<span class="pill" style="font-size:10.5px;border-color:#f97316;color:#fdba74;font-weight:700;">QRC=${u.qrc_refs_count}</span>` : "",
+          u.qobject_ownership_count ? `<span class="pill" style="font-size:10.5px;border-color:#f59e0b;color:#fcd34d;">Own=${u.qobject_ownership_count}</span>` : ""
         ].filter(Boolean).join(" ");
         const cleanNorm = String(u.path || "").replace(/\\\\/g, "/");
         const vscodeHref = cleanNorm && !cleanNorm.startsWith("<")

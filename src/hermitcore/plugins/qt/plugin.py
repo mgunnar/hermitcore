@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
@@ -65,6 +66,19 @@ _QT_NETWORK_RE = re.compile(
     r"\b(?:QNetworkAccessManager|QNetworkReply|QNetworkRequest|QTcpSocket|QTcpServer|QUdpSocket|QSslSocket|QWebSocket)\b"
 )
 _QT_SQL_RE = re.compile(r"\b(?:QSqlDatabase|QSqlQuery|QSqlTableModel)\b")
+_QT_QRC_URI_RE = re.compile(r'"(?:qrc)?:/[^"\r\n]{1,200}"')
+_QT_DELETE_LATER_RE = re.compile(r"\bdeleteLater\s*\(")
+_QT_QPOINTER_RE = re.compile(r"\bQPointer\s*<")
+_QT_SETPARENT_RE = re.compile(r"\bsetParent\s*\(")
+_QT_PARENTED_NEW_RE = re.compile(
+    r"\bnew[ \t]+(?:Q[A-Z][A-Za-z0-9_:]*|[A-Za-z_][A-Za-z0-9_:]*)[ \t]*\([^;\n]{0,160}\b(?:this|parent)\b[ \t]*\)"
+)
+_QT_FOREACH_RE = re.compile(r"\b(?:Q_FOREACH|foreach)[ \t]*\(")
+_QT_CMAKE_AUTO_RE = re.compile(
+    r"\b(CMAKE_AUTOMOC|CMAKE_AUTOUIC|CMAKE_AUTORCC|qt[456]?_wrap_cpp|qt[456]?_wrap_ui|"
+    r"qt[456]?_add_resources|qt_add_executable|qt_add_library|qt_standard_project_setup)\b",
+    re.IGNORECASE,
+)
 _QT_INCLUDE_RE = re.compile(
     r"^(?:qt[a-z0-9_]*/q[a-z0-9_.]*|q[a-z][a-z0-9_]*(?:\.h)?)$",
     re.IGNORECASE,
@@ -106,6 +120,50 @@ def _is_ui_layer_path(rel_path: str) -> bool:
 def _is_qt_version_guarded(guard: str) -> bool:
     """Return True when a preprocessor guard already isolates Qt version compatibility."""
     return bool(guard and _QT_VERSION_GUARD_RE.search(guard))
+
+
+def _parse_qrc_xml(text: str) -> list[str]:
+    """Parse Qt `.qrc` XML safely (stdlib) and return embedded `:/...` resource paths."""
+    resources: list[str] = []
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError:
+        return resources
+    for qres in root.iter("qresource"):
+        prefix = str(qres.attrib.get("prefix") or "/").strip()
+        if not prefix.startswith("/"):
+            prefix = "/" + prefix
+        prefix = prefix.rstrip("/")
+        for fnode in qres.findall("file"):
+            alias = str(fnode.attrib.get("alias") or "").strip()
+            body = (fnode.text or "").strip()
+            rel = alias or body
+            if not rel:
+                continue
+            rel_clean = rel.lstrip("/")
+            uri = f":{prefix}/{rel_clean}" if prefix else f":/{rel_clean}"
+            resources.append(uri)
+    return resources
+
+
+def _parse_ui_xml(text: str) -> tuple[list[dict[str, str]], int]:
+    """Parse Qt Designer `.ui` XML safely (stdlib) returning `(custom_widgets, connections_count)`."""
+    custom_widgets: list[dict[str, str]] = []
+    connections_count = 0
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError:
+        return custom_widgets, 0
+    for cw in root.iter("customwidget"):
+        cls_el = cw.find("class")
+        hdr_el = cw.find("header")
+        cls_name = (cls_el.text or "").strip() if cls_el is not None else ""
+        hdr_name = (hdr_el.text or "").strip() if hdr_el is not None else ""
+        if cls_name:
+            custom_widgets.append({"class": cls_name, "header": hdr_name})
+    for conns in root.iter("connections"):
+        connections_count += len(conns.findall("connection"))
+    return custom_widgets, connections_count
 
 
 def _logical_unit_key_for_unowned(fpath: str) -> str:
@@ -237,7 +295,36 @@ class QtPlugin:
         proj_event_loop_count: dict[str, int] = {}
         proj_modern_connect_count: dict[str, int] = {}
         proj_domain_leak_count: dict[str, int] = {}
+        proj_qrc_evs: dict[str, list[EvidenceItem]] = {}
+        proj_ownership_evs: dict[str, list[EvidenceItem]] = {}
+        proj_ui_custom_widgets: dict[str, list[str]] = {}
+        proj_ui_connections: dict[str, int] = {}
         guarded_breaking_count = 0
+
+        # Wave 2: Semantic Removal Traps & Build System trackers
+        qrc_files_parsed = 0
+        qrc_entries_total = 0
+        qrc_entries_sample: list[str] = []
+        cpp_qrc_uri_total = 0
+        cpp_qrc_uri_files: set[str] = set()
+        cpp_qrc_uri_samples: list[dict[str, Any]] = []
+
+        ui_files_parsed = 0
+        ui_custom_widgets_all: list[dict[str, Any]] = []
+        ui_hidden_connections_total = 0
+        ui_form_samples: list[dict[str, Any]] = []
+
+        ownership_total = 0
+        ownership_delete_later = 0
+        ownership_qpointer = 0
+        ownership_parented_new = 0
+        ownership_set_parent = 0
+        ownership_files: set[str] = set()
+        ownership_samples: list[dict[str, Any]] = []
+
+        cmake_qt_files: set[str] = set()
+        cmake_auto_counts: dict[str, int] = {}
+        cmake_samples: list[dict[str, Any]] = []
 
         event_loop_total = 0
         event_loop_files: set[str] = set()
@@ -353,6 +440,52 @@ class QtPlugin:
                                     snippet=f"Qt artifact ({ext_l}): {Path(df.path).name}",
                                 )
                             )
+                    if ext_l == ".qrc" and df.status != "skipped_too_large":
+                        try:
+                            dec = read_text_safely(Path(df.path), max_bytes=max_bytes, fallback_encoding=config.fallback_encoding)
+                            uris = _parse_qrc_xml(dec.text)
+                            qrc_files_parsed += 1
+                            qrc_entries_total += len(uris)
+                            for u_item in uris:
+                                if len(qrc_entries_sample) < 25:
+                                    qrc_entries_sample.append(u_item)
+                        except Exception:
+                            pass
+                    elif ext_l == ".ui" and df.status != "skipped_too_large":
+                        try:
+                            dec = read_text_safely(Path(df.path), max_bytes=max_bytes, fallback_encoding=config.fallback_encoding)
+                            cwidgets, hconns = _parse_ui_xml(dec.text)
+                            ui_files_parsed += 1
+                            ui_hidden_connections_total += hconns
+                            rel_ui = _rel_display(df.path)
+                            safe_ui = _safe_path(df.path)
+                            for cw in cwidgets:
+                                if len(ui_custom_widgets_all) < 30:
+                                    ui_custom_widgets_all.append(
+                                        {
+                                            "class": cw["class"],
+                                            "header": cw["header"],
+                                            "path": safe_ui,
+                                            "rel_path": rel_ui,
+                                        }
+                                    )
+                            if (cwidgets or hconns > 0) and len(ui_form_samples) < 25:
+                                ui_form_samples.append(
+                                    {
+                                        "path": safe_ui,
+                                        "rel_path": rel_ui,
+                                        "line": 1,
+                                        "symbol": f"custom={len(cwidgets)}, conn={hconns}",
+                                        "snippet": f"{Path(df.path).name} (custom widgets: {len(cwidgets)}, XML connections: {hconns})",
+                                    }
+                                )
+                            for sk in scopes:
+                                if cwidgets:
+                                    proj_ui_custom_widgets.setdefault(sk, []).extend(cw["class"] for cw in cwidgets)
+                                if hconns > 0:
+                                    proj_ui_connections[sk] = proj_ui_connections.get(sk, 0) + hconns
+                        except Exception:
+                            pass
                 elif ext_l in (".pro", ".pri") and df.status != "skipped_too_large":
                     try:
                         dec = read_text_safely(Path(df.path), max_bytes=max_bytes, fallback_encoding=config.fallback_encoding)
@@ -392,6 +525,21 @@ class QtPlugin:
                                         proj_modules.setdefault(sk, set()).add(mod_name)
                                         mod_proj_ids.setdefault(mod_name, set()).add(sk)
                                         mod_files.setdefault(mod_name, set()).add(df.path)
+                    for m_auto in _QT_CMAKE_AUTO_RE.finditer(dec.text):
+                        tok_auto = m_auto.group(1)
+                        cmake_qt_files.add(df.path)
+                        cmake_auto_counts[tok_auto] = cmake_auto_counts.get(tok_auto, 0) + 1
+                        if len(cmake_samples) < 25:
+                            ln_a = dec.text.count("\n", 0, m_auto.start()) + 1
+                            cmake_samples.append(
+                                {
+                                    "path": _safe_path(df.path),
+                                    "rel_path": _rel_display(df.path),
+                                    "line": ln_a,
+                                    "symbol": tok_auto,
+                                    "snippet": tok_auto,
+                                }
+                            )
                 except Exception:
                     pass
 
@@ -630,6 +778,104 @@ class QtPlugin:
                 i18n_hits = list(_QT_I18N_RE.finditer(code_only))
                 if i18n_hits:
                     i18n_total += len(i18n_hits)
+
+                # Wave 2a: Q_FOREACH / foreach macro (record under QT-STD-REPLACEABLE for automated .diff patches)
+                for m_fe in _QT_FOREACH_RE.finditer(code_only):
+                    ln_fe = code_only.count("\n", 0, m_fe.start()) + 1
+                    snip_fe = raw_lines[ln_fe - 1].strip() if ln_fe <= len(raw_lines) else m_fe.group(0)
+                    for sk in scopes:
+                        _record_scope_file(sk, fpath, ln_fe)
+                        evs = proj_std_evs.setdefault(sk, [])
+                        if len(evs) < 60:
+                            evs.append(
+                                EvidenceItem(
+                                    path=fpath,
+                                    line_start=ln_fe,
+                                    line_end=ln_fe,
+                                    snippet=snip_fe,
+                                    context=line_guards.get(ln_fe, ""),
+                                )
+                            )
+
+                # Wave 2b: .qrc embedded resource URIs (":/..." or "qrc:/...") in raw source lines
+                for ln_idx, raw_ln in enumerate(raw_lines, start=1):
+                    stripped_ln = raw_ln.lstrip()
+                    if stripped_ln.startswith(("//", "/*", "*")):
+                        continue
+                    for m_qrc in _QT_QRC_URI_RE.finditer(raw_ln):
+                        uri_lit = m_qrc.group(0)
+                        # Skip common URL schemes accidentally containing ':/' if preceded by word chars like http://
+                        if m_qrc.start() > 0 and raw_ln[m_qrc.start() - 1].isalnum():
+                            continue
+                        cpp_qrc_uri_total += 1
+                        cpp_qrc_uri_files.add(fpath)
+                        if len(cpp_qrc_uri_samples) < 30:
+                            cpp_qrc_uri_samples.append(
+                                {
+                                    "path": safe_f,
+                                    "rel_path": rel_f,
+                                    "line": ln_idx,
+                                    "symbol": uri_lit[:48],
+                                    "snippet": raw_ln.strip()[:160],
+                                }
+                            )
+                        for sk in scopes:
+                            _record_scope_file(sk, fpath, ln_idx)
+                            evs_q = proj_qrc_evs.setdefault(sk, [])
+                            if len(evs_q) < 30:
+                                evs_q.append(
+                                    EvidenceItem(
+                                        path=fpath,
+                                        line_start=ln_idx,
+                                        line_end=ln_idx,
+                                        snippet=raw_ln.strip()[:180],
+                                        context=line_guards.get(ln_idx, ""),
+                                    )
+                                )
+
+                # Wave 2c: QObject parent-child lifetime ownership / deleteLater() / QPointer<T> / setParent()
+                for kind_lbl, pat_own in (
+                    ("deleteLater()", _QT_DELETE_LATER_RE),
+                    ("QPointer<T>", _QT_QPOINTER_RE),
+                    ("setParent()", _QT_SETPARENT_RE),
+                    ("new T(..., this)", _QT_PARENTED_NEW_RE),
+                ):
+                    for m_own in pat_own.finditer(code_only):
+                        ln_o = code_only.count("\n", 0, m_own.start()) + 1
+                        snip_o = raw_lines[ln_o - 1].strip() if ln_o <= len(raw_lines) else m_own.group(0)
+                        ownership_total += 1
+                        ownership_files.add(fpath)
+                        if kind_lbl == "deleteLater()":
+                            ownership_delete_later += 1
+                        elif kind_lbl == "QPointer<T>":
+                            ownership_qpointer += 1
+                        elif kind_lbl == "setParent()":
+                            ownership_set_parent += 1
+                        else:
+                            ownership_parented_new += 1
+                        if len(ownership_samples) < 35:
+                            ownership_samples.append(
+                                {
+                                    "path": safe_f,
+                                    "rel_path": rel_f,
+                                    "line": ln_o,
+                                    "symbol": kind_lbl,
+                                    "snippet": snip_o[:160],
+                                }
+                            )
+                        for sk in scopes:
+                            _record_scope_file(sk, fpath, ln_o)
+                            evs_o = proj_ownership_evs.setdefault(sk, [])
+                            if len(evs_o) < 30:
+                                evs_o.append(
+                                    EvidenceItem(
+                                        path=fpath,
+                                        line_start=ln_o,
+                                        line_end=ln_o,
+                                        snippet=snip_o[:180],
+                                        context=line_guards.get(ln_o, ""),
+                                    )
+                                )
 
             # 3g. Qt 4/5 -> Qt 6 breaking/removed APIs (skip lines already isolated by #if QT_VERSION guards)
             if breaking_regex is not None:
@@ -1012,6 +1258,22 @@ class QtPlugin:
                 removal_steps.append(
                     f"Remover dependência de Event Loop/Threading ({ev_loop_cnt} ocorr.): substituir QThread/QTimer/QueuedConnection por std::thread/std::jthread + fila concorrente."
                 )
+            qrc_refs_cnt = len(proj_qrc_evs.get(sk, []))
+            own_refs_cnt = len(proj_ownership_evs.get(sk, []))
+            ui_cwidgets_here = sorted(set(proj_ui_custom_widgets.get(sk, [])))
+            ui_conns_here = proj_ui_connections.get(sk, 0)
+            if qrc_refs_cnt > 0:
+                removal_steps.append(
+                    f"ARMADILHA .qrc (:/...): {qrc_refs_cnt} referência(s) a recursos embutidos — NÃO trocar QFile por std::ifstream antes de extrair assets do .qrc para disco ou array embutido."
+                )
+            if own_refs_cnt > 0:
+                removal_steps.append(
+                    f"ARMADILHA DE MEMÓRIA (QObject ownership / deleteLater / QPointer: {own_refs_cnt} ocorr.): ao remover herança de QObject, introduzir std::unique_ptr/std::weak_ptr para evitar vazamento de memória."
+                )
+            if ui_cwidgets_here or ui_conns_here > 0:
+                removal_steps.append(
+                    f"Formulário .ui XML: {len(ui_cwidgets_here)} widget(s) customizado(s) ({', '.join(ui_cwidgets_here[:4]) or 'nenhum'}) e {ui_conns_here} conexão(ões) <connections> oculta(s) no XML."
+                )
             if tier == 3 and ui_cnt > 0:
                 t3_only = [m for m in mods if int(qt_modules.get(m, {}).get("removal_tier", 3)) == 3]
                 removal_steps.append(
@@ -1027,6 +1289,10 @@ class QtPlugin:
                 acop_parts.append(f"Loop={ev_loop_cnt}")
             if dom_leak_cnt > 0:
                 acop_parts.append(f"LeakUI={dom_leak_cnt}")
+            if qrc_refs_cnt > 0:
+                acop_parts.append(f"QRC={qrc_refs_cnt}")
+            if own_refs_cnt > 0:
+                acop_parts.append(f"Own={own_refs_cnt}")
 
             tier_rows.append(
                 (
@@ -1066,6 +1332,10 @@ class QtPlugin:
                     "ui_count": ui_cnt,
                     "event_loop_count": ev_loop_cnt,
                     "domain_ui_leak_count": dom_leak_cnt,
+                    "qrc_refs_count": qrc_refs_cnt,
+                    "qobject_ownership_count": own_refs_cnt,
+                    "ui_custom_widgets": ui_cwidgets_here[:8],
+                    "ui_xml_connections_count": ui_conns_here,
                     "legacy_connect_count": legacy_sig_cnt,
                     "modern_connect_count": modern_sig_cnt,
                     "std_groups": sorted(proj_std_groups.get(sk, set())),
@@ -1205,6 +1475,62 @@ class QtPlugin:
                         )
                     )
 
+                if proj_qrc_evs.get(sk):
+                    consolidator.add_finding(
+                        Finding(
+                            finding_id="F-QT-TMP",
+                            rule_id="QT-QRC-EMBEDDED-RESOURCE-TRAP",
+                            title=f"Qt Embedded .qrc Resource URI (:/...) Trap in {p_name}",
+                            description=(
+                                f"Detected {len(proj_qrc_evs[sk])} reference(s) to Qt embedded .qrc resources (':/' or 'qrc:/'). "
+                                "Replacing QFile with std::ifstream without extracting .qrc assets compiles cleanly but fails at runtime."
+                            ),
+                            category="third_party_qt",
+                            severity="High",
+                            confidence="High",
+                            status="Confirmed",
+                            evidence=proj_qrc_evs[sk][:25],
+                            affected_projects=p_names,
+                            affected_project_ids=p_ids,
+                            affected_solutions=sols,
+                            impact="Silent runtime file-not-found failure if QFile(':/...') is replaced directly with std::ifstream.",
+                            recommendation="Extract assets bundled in .qrc to explicit filesystem paths or embedded C++ byte arrays before removing Qt IO.",
+                            false_positive_notes="Non-Qt string literals containing ':/'.",
+                            effort_estimate=estimate_rule_effort(len(proj_qrc_evs[sk]), consumers, "High", "High"),
+                            origin_component="plugin.qt",
+                            origin_dimension="technology_plugin",
+                            evidence_nature="observed_fact",
+                        )
+                    )
+
+                if proj_ownership_evs.get(sk):
+                    consolidator.add_finding(
+                        Finding(
+                            finding_id="F-QT-TMP",
+                            rule_id="QT-QOBJECT-OWNERSHIP-TRAP",
+                            title=f"QObject Parent-Child Ownership / deleteLater() / QPointer Trap in {p_name}",
+                            description=(
+                                f"Detected {len(proj_ownership_evs[sk])} QObject lifetime ownership pattern(s) "
+                                "(parented new T(..., this), deleteLater(), QPointer<T>, or setParent())."
+                            ),
+                            category="third_party_qt",
+                            severity="High" if unit_layer != "ui" else "Medium",
+                            confidence="Medium",
+                            status="Confirmed",
+                            evidence=proj_ownership_evs[sk][:25],
+                            affected_projects=p_names,
+                            affected_project_ids=p_ids,
+                            affected_solutions=sols,
+                            impact="Removing QObject inheritance without replacing parent-child ownership with RAII (std::unique_ptr/std::weak_ptr) introduces memory leaks or dangling pointers.",
+                            recommendation="Introduce std::unique_ptr for owned children, std::weak_ptr for QPointer<T>, and explicit deferred teardown for deleteLater() before dropping QObject.",
+                            false_positive_notes="Qt widget trees kept in Wave 4 UI layers.",
+                            effort_estimate=estimate_rule_effort(len(proj_ownership_evs[sk]), consumers, "High", "Medium"),
+                            origin_component="plugin.qt",
+                            origin_dimension="technology_plugin",
+                            evidence_nature="observed_fact",
+                        )
+                    )
+
             if strategy in ("remove_framework", "decouple_core", "upgrade") and proj_sigslot_evs.get(sk):
                 consolidator.add_finding(
                     Finding(
@@ -1324,6 +1650,38 @@ class QtPlugin:
                 "header_public_count": header_public_count,
                 "core_units_count": core_units_count,
             },
+            "semantic_traps": {
+                "qrc_resources": {
+                    "qrc_files_parsed": qrc_files_parsed,
+                    "qrc_entries_count": qrc_entries_total,
+                    "qrc_entries_sample": qrc_entries_sample[:20],
+                    "cpp_uri_count": cpp_qrc_uri_total,
+                    "cpp_uri_files_count": len(cpp_qrc_uri_files),
+                    "samples": cpp_qrc_uri_samples[:25],
+                },
+                "ui_forms": {
+                    "ui_files_parsed": ui_files_parsed,
+                    "custom_widgets_count": len(ui_custom_widgets_all),
+                    "custom_widgets": ui_custom_widgets_all[:25],
+                    "hidden_connections_count": ui_hidden_connections_total,
+                    "samples": ui_form_samples[:25],
+                },
+                "qobject_ownership": {
+                    "count": ownership_total,
+                    "delete_later_count": ownership_delete_later,
+                    "qpointer_count": ownership_qpointer,
+                    "parented_new_count": ownership_parented_new,
+                    "set_parent_count": ownership_set_parent,
+                    "files_count": len(ownership_files),
+                    "samples": ownership_samples[:25],
+                },
+            },
+            "build_system": {
+                "cmake_qt_files_count": len(cmake_qt_files),
+                "cmake_directives": dict(sorted(cmake_auto_counts.items(), key=lambda kv: (-kv[1], kv[0]))),
+                "pro_pri_count": len(qt_artifact_files.get(".pro", [])) + len(qt_artifact_files.get(".pri", [])),
+                "samples": cmake_samples[:20],
+            },
         }
 
         std_table_rows: list[list[str]] = []
@@ -1435,6 +1793,10 @@ class QtPlugin:
                     "header_public_count": header_public_count,
                     "core_units_count": core_units_count,
                     "guarded_breaking_count": guarded_breaking_count,
+                    "qrc_trap_count": cpp_qrc_uri_total,
+                    "ownership_trap_count": ownership_total,
+                    "ui_custom_widgets_count": len(ui_custom_widgets_all),
+                    "ui_xml_connections_count": ui_hidden_connections_total,
                     "projects_tier1_std": tier_counts[1],
                     "projects_tier2_moc": tier_counts[2],
                     "projects_tier3_ui": tier_counts[3],

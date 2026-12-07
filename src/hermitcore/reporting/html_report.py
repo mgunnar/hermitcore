@@ -28,7 +28,7 @@ from hermitcore.knowledge.references import get_reference_catalog_status
 from hermitcore.models.finding import VALID_SEVERITIES
 from hermitcore.reporting.report_model import build_canonical_report_model_from_inventory
 from hermitcore.reporting.stack_summary import summarize_detected_stack
-from hermitcore.rules import get_rule_references
+from hermitcore.rules import get_builtin_rule, get_rule_references
 from hermitcore.rules.explanations import get_rule_explanation
 from hermitcore.util.encoding import read_text_safely
 from hermitcore.util.safe_paths import atomic_write_text
@@ -167,6 +167,20 @@ def _collect_html_payload(audit_dir: Path) -> dict[str, Any]:
                 f_rec["projects"].update(projs)
                 f_rec["severities"][sev] = f_rec["severities"].get(sev, 0) + 1
                 rid_str = str(rf.get("rule_id", ""))
+                rdef_h = get_builtin_rule(rid_str)
+                if rid_str.upper().startswith("CUSTOM-"):
+                    det_m_h = "custom_regex"
+                elif rdef_h is not None and rdef_h.detection_method:
+                    det_m_h = rdef_h.detection_method
+                elif comp in ("core.ast_declarations", "core.code_quality"):
+                    det_m_h = "ast"
+                elif comp in ("core.build_config", "build.msvc", "build.cmake"):
+                    det_m_h = "build_config"
+                elif comp == "platform.windows":
+                    det_m_h = "binary_pe"
+                else:
+                    det_m_h = "structural"
+                fp_h = str(rf.get("false_positive_notes") or (rdef_h.false_positives if rdef_h else "") or "").strip()
                 expl = get_rule_explanation(
                     rid_str,
                     fallback_impact=str(rf.get("impact", "")),
@@ -187,13 +201,33 @@ def _collect_html_payload(audit_dir: Path) -> dict[str, Any]:
                         "standard_ref": expl.standard_ref,
                         "before_example": expl.before_example,
                         "after_example": expl.after_example,
+                        "detection_method": det_m_h,
+                        "evidence_nature": str(rf.get("evidence_nature", "observed_fact")),
+                        "confidence": str(rf.get("confidence", "Low")),
+                        "false_positive_notes": fp_h,
                     }
                 )
+
+        rid_iss = str(rf.get("rule_id", ""))
+        rdef_iss = get_builtin_rule(rid_iss)
+        if rid_iss.upper().startswith("CUSTOM-"):
+            det_m_iss = "custom_regex"
+        elif rdef_iss is not None and rdef_iss.detection_method:
+            det_m_iss = rdef_iss.detection_method
+        elif comp in ("core.ast_declarations", "core.code_quality"):
+            det_m_iss = "ast"
+        elif comp in ("core.build_config", "build.msvc", "build.cmake"):
+            det_m_iss = "build_config"
+        elif comp == "platform.windows":
+            det_m_iss = "binary_pe"
+        else:
+            det_m_iss = "structural"
+        fp_iss = str(rf.get("false_positive_notes") or (rdef_iss.false_positives if rdef_iss else "") or "").strip()
 
         issues_out.append(
             {
                 "finding_id": str(rf.get("finding_id", "")),
-                "rule_id": str(rf.get("rule_id", "")),
+                "rule_id": rid_iss,
                 "title": str(rf.get("title", "")),
                 "severity": sev,
                 "confidence": str(rf.get("confidence", "Low")),
@@ -201,6 +235,9 @@ def _collect_html_payload(audit_dir: Path) -> dict[str, Any]:
                 "category": str(rf.get("category", "")),
                 "origin_component": comp,
                 "origin_dimension": str(rf.get("origin_dimension", "core")),
+                "evidence_nature": str(rf.get("evidence_nature", "observed_fact")),
+                "detection_method": det_m_iss,
+                "false_positive_notes": fp_iss,
                 "description": str(rf.get("description", "")),
                 "impact": str(rf.get("impact", "")),
                 "recommendation": str(rf.get("recommendation", "")),
@@ -483,6 +520,7 @@ def _collect_html_payload(audit_dir: Path) -> dict[str, Any]:
             "detected_stack": canonical.detected_stack,
             "reference_catalog": get_reference_catalog_status(),
             "reference_snapshot": dict(meta.get("reference_snapshot", {}) or {}),
+            "engine_transparency": dict(meta.get("engine_transparency", {}) or {}),
             "solutions_count": len(inv.get("solutions", []) or []),
             "projects_count": len(inv.get("projects", []) or []),
             "files_analyzed": int(cov.get("files_analyzed", 0) or 0),
@@ -1308,6 +1346,28 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
              </div>
            </div>`
         : "";
+      const SB = V.score_breakdown || {};
+      let sbHtml = "";
+      if (SB && Object.keys(SB).length) {
+        const cList = (SB.blocker_contributions || []).slice(0, 5).map(c =>
+          `${esc(c.rule_id)} [${esc(c.severity)}]: -${esc(c.penalty)} pts (${Number(c.occurrences || 1)} ocorr.)`
+        ).join(" &middot; ");
+        const rfList = (SB.top_risk_files || []).slice(0, 5).map(rf =>
+          `${esc(rf.file)} (${Number(rf.score || 0)}/100, ${Number(rf.blocking_issues || 0)} bloq., fan-in ${Number(rf.fan_in || 0)})`
+        ).join(" &middot; ");
+        sbHtml = `
+          <details style="margin-top:10px;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:8px 12px;">
+            <summary style="cursor:pointer;font-weight:700;font-size:12px;color:#93c5fd;">Ver c&aacute;lculo dos scores (Prontid&atilde;o, Risco de Compila&ccedil;&atilde;o &amp; Horas)</summary>
+            <div style="margin-top:8px;font-size:11.5px;line-height:1.65;color:var(--text);">
+              <div><strong>Prontid&atilde;o (${esc(SB.primary_target || "")}):</strong> ${esc(SB.readiness_formula || "")}</div>
+              <div style="color:var(--muted);">Penalidade total: <strong>${esc(SB.penalty_total)}</strong> (bloqueadores: ${esc(SB.blockers_penalty)} &middot; avisos: ${esc(SB.warnings_penalty)}) &nbsp;|&nbsp; ${esc(SB.thresholds || "")}</div>
+              ${cList ? `<div style="color:#fca5a5;"><strong>Principais bloqueadores:</strong> ${cList}</div>` : ""}
+              <div style="margin-top:4px;"><strong>Risco de Compila&ccedil;&atilde;o:</strong> ${esc(SB.compile_risk_formula || "")}</div>
+              ${rfList ? `<div style="color:var(--muted);">Top arquivos: ${rfList}</div>` : ""}
+              ${SB.effort_methodology ? `<div style="margin-top:4px;color:var(--muted);"><strong>Esfor&ccedil;o:</strong> ${esc(SB.effort_methodology)}</div>` : ""}
+            </div>
+          </details>`;
+      }
       verdictCardHtml = `
         <div id="upgrade-verdict-card" class="card" style="border:1.5px solid ${vBorder};background:${vBg};">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
@@ -1341,6 +1401,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
           </div>
           ${targetsHtml ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">${targetsHtml}</div>` : ""}
           ${blockersHtml}
+          ${sbHtml}
         </div>`;
     }
 
@@ -1407,6 +1468,34 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         </div>`;
     }
 
+    const ET = M.engine_transparency || {};
+    let engTransHtml = "";
+    if (ET && Object.keys(ET).length) {
+      const rs = ET.rules_summary || {};
+      const cb = ET.coverage_breakdown || {};
+      const byM = Object.entries(rs.findings_by_method || {}).map(([k, v]) => `${esc(k)}: ${v}`).join(" &middot; ") || "-";
+      const byN = Object.entries(rs.findings_by_nature || {}).map(([k, v]) => `${esc(k)}: ${v}`).join(" &middot; ") || "-";
+      const skL = Object.entries(ET.languages_skipped || {}).map(([k, v]) => `${esc(k)} (${esc(v)})`).join(" | ") || "nenhuma";
+      const tm = Object.entries(ET.stage_timings_ms || {}).map(([k, v]) => `${esc(k)}: ${v}ms`).join(" &middot; ") || "-";
+      engTransHtml = `
+        <div class="card" style="padding:10px 16px;">
+          <details>
+            <summary style="cursor:pointer;font-weight:700;font-size:13px;color:#93c5fd;">Transpar&ecirc;ncia do Motor &amp; Metodologia da An&aacute;lise (AST: ${esc(ET.ast_engine || "stdlib_fallback")} &middot; ${Number(cb.files_analyzed || M.files_analyzed || 0)}/${Number(cb.total_discovered || M.files_analyzed || 0)} arq.)</summary>
+            <table style="margin-top:8px;">
+              <tbody>
+                <tr><td style="width:28%"><strong>Motor AST</strong></td><td><code>${esc(ET.ast_engine || "stdlib_fallback")}</code></td></tr>
+                <tr><td><strong>Cat&aacute;logo de Regras</strong></td><td>${Number(rs.builtin_total || 0)} embutidas &middot; ${Number(rs.custom_active || 0)} customizadas &middot; ${Number(rs.disabled_count || 0)} desabilitadas</td></tr>
+                <tr><td><strong>Findings por M&eacute;todo</strong></td><td>${byM}</td></tr>
+                <tr><td><strong>Findings por Natureza</strong></td><td>${byN}</td></tr>
+                <tr><td><strong>Linguagens Puladas</strong></td><td>${skL}</td></tr>
+                <tr><td><strong>Cobertura de Arquivos</strong></td><td>Descobertos: ${Number(cb.total_discovered || 0)} &middot; Analisados: ${Number(cb.files_analyzed || 0)} &middot; Pulados (&gt;MB): ${Number(cb.skipped_too_large || 0)} &middot; N&atilde;o suportados: ${Number(cb.unsupported || 0)} &middot; Symlinks: ${Number(cb.skipped_symlinks || 0)}</td></tr>
+                <tr><td><strong>Tempos por Est&aacute;gio</strong></td><td>${tm}</td></tr>
+              </tbody>
+            </table>
+          </details>
+        </div>`;
+    }
+
     ovEl.innerHTML = `
       <div class="card" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
         <div>
@@ -1424,6 +1513,8 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
       ${verdictCardHtml}
 
       ${domStripHtml}
+
+      ${engTransHtml}
 
       ${refSnapHtml}
 
@@ -1672,14 +1763,19 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         </div>`;
     }).join("");
 
+    const fpNote = String(it.false_positive_notes || "").trim();
+    const fpHtml = (fpNote && !["none", "none.", "nenhum", "nenhum."].includes(fpNote.toLowerCase()))
+      ? `<div class="card" style="border-color:#f59e0b;"><h3 style="color:#fbbf24;">Poss&iacute;veis Falsos Positivos</h3><p style="margin:0;color:#fcd34d;font-size:12.5px;">${esc(fpNote)}</p></div>`
+      : "";
     det.innerHTML = `
       <div><span class="sev sev-${esc(it.severity)}">${esc(it.severity)}</span> ${domainTagHtml(it.rule_id, it.origin_component)}<strong>${esc(it.rule_id)}</strong> <span style="color:var(--muted)">(${esc(it.finding_id)})</span></div>
       <h2 style="margin:8px 0 4px 0;font-size:17px;">${esc(it.title)}</h2>
       <div style="color:var(--muted);font-size:12px;margin-bottom:12px;">
-        Origem: <strong>${esc(it.origin_component)}</strong> | Confiança: ${esc(it.confidence)} | Status: ${esc(it.status)} | Estimativa: <strong style="color:#60a5fa">${esc(it.hours_label)}</strong>
+        Origem: <strong>${esc(it.origin_component)}</strong> | M&eacute;todo: <strong>${esc(it.detection_method || "structural")}</strong> | Natureza: <strong>${esc(it.evidence_nature || "observed_fact")}</strong> | Confian&ccedil;a: ${esc(it.confidence)} | Status: ${esc(it.status)} | Estimativa: <strong style="color:#60a5fa">${esc(it.hours_label)}</strong>
       </div>
       <div class="card"><h3>Descrição &amp; Impacto</h3><p style="margin:0 0 8px 0">${esc(it.description)}</p><p style="margin:0;color:var(--muted)">${esc(it.impact)}</p>${refPillsHtml(it.references)}</div>
       <div class="card"><h3>Como Corrigir (Recomendação)</h3><p style="margin:0;color:#6ee7b7">${esc(it.recommendation || "Revisão humana recomendada.")}</p></div>
+      ${fpHtml}
       <h3 style="margin:12px 0 4px 0;font-size:14px;">Arquivos &amp; Evidências (${it.evidence.length})</h3>
       ${evHtml || '<p style="color:var(--muted)">Sem evidência de arquivo associada.</p>'}
     `;

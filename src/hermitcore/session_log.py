@@ -425,6 +425,78 @@ def reset_active_session() -> None:
     end_active_session()
 
 
+def list_session_log_files(*, limit: int = 12, logs_dir: Path | None = None) -> list[dict[str, Any]]:
+    """Return metadata for the newest session log files under `<HERMITCORE_HOME>/logs/`."""
+    target = (logs_dir or session_logs_dir()).resolve(strict=False)
+    if not target.is_dir():
+        return []
+    try:
+        files = sorted(
+            target.glob("session_*.jsonl"),
+            key=lambda p: (p.stat().st_mtime_ns, p.name),
+            reverse=True,
+        )
+    except OSError:
+        return []
+    out: list[dict[str, Any]] = []
+    for fp in files[: max(1, int(limit))]:
+        try:
+            st = fp.stat()
+            out.append(
+                {
+                    "name": fp.name,
+                    "path": str(fp),
+                    "size_bytes": int(st.st_size),
+                    "modified_local": datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
+                }
+            )
+        except OSError:
+            continue
+    return out
+
+
+def read_recent_session_events(
+    *,
+    limit: int = 25,
+    errors_only: bool = False,
+    log_path: Path | None = None,
+) -> list[dict[str, Any]]:
+    """Read the most recent compact JSONL events from the active or newest session log (read-only)."""
+    target = log_path
+    if target is None:
+        with _GLOBAL_LOCK:
+            if _ACTIVE_SESSION is not None and _ACTIVE_SESSION.log_path.is_file():
+                target = _ACTIVE_SESSION.log_path
+    if target is None:
+        files = list_session_log_files(limit=1)
+        if not files:
+            return []
+        target = Path(files[0]["path"])
+    if not target.is_file():
+        return []
+    try:
+        lines = target.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
+    records: list[dict[str, Any]] = []
+    for raw in reversed(lines):
+        if not raw.strip():
+            continue
+        try:
+            rec = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(rec, dict):
+            continue
+        if errors_only and str(rec.get("level", "")).upper() != "ERROR":
+            continue
+        records.append(rec)
+        if len(records) >= max(1, int(limit)):
+            break
+    records.reverse()
+    return records
+
+
 def install_unhandled_exception_hooks() -> None:
     """Idempotently attach `sys.excepthook` and `threading.excepthook` to log unhandled crashes without swallowing them."""
     global _EXCEPTHOOKS_INSTALLED

@@ -66,6 +66,57 @@ def _classify_issue_domain(rule_id: str, origin_component: str = "") -> str:
     return "migration"
 
 
+_DETECTION_METHOD_LABELS: dict[str, tuple[str, str]] = {
+    "regex_code": ("Léxico (código sanitizado)", "#38BDF8"),
+    "regex_raw": ("Léxico (texto raw)", "#60A5FA"),
+    "custom_regex": ("Regex Customizada", "#C084FC"),
+    "ast": ("AST Estrutural", "#A855F7"),
+    "build_config": ("Build / Config", "#2DD4BF"),
+    "binary_pe": ("Binário PE/COFF", "#F59E0B"),
+    "structural": ("Estrutural / Grafo", "#94A3B8"),
+}
+
+_EVIDENCE_NATURE_LABELS: dict[str, tuple[str, str]] = {
+    "observed_fact": ("Fato Observado", "#10B981"),
+    "inference": ("Inferência", "#F59E0B"),
+    "recommendation": ("Recomendação", "#38BDF8"),
+    "undetermined": ("Indeterminado", "#94A3B8"),
+}
+
+
+def _meta_pill(label: str, color: str) -> ft.Control:
+    p = palette()
+    return ft.Container(
+        bgcolor=p.bg_elevated,
+        border=ft.Border.all(1, color),
+        border_radius=999,
+        padding=ft.Padding.symmetric(horizontal=7, vertical=1.5),
+        content=ft.Text(label, size=9.5, weight=ft.FontWeight.W_600, color=color),
+    )
+
+
+def _evidence_meta_row(
+    detection_method: str,
+    evidence_nature: str,
+    confidence: str = "",
+) -> ft.Control:
+    pills: list[ft.Control] = []
+    dm_lbl, dm_col = _DETECTION_METHOD_LABELS.get(
+        (detection_method or "").strip().lower(),
+        (detection_method or "Estrutural", "#94A3B8"),
+    )
+    pills.append(_meta_pill(f"Método: {dm_lbl}", dm_col))
+    nat_lbl, nat_col = _EVIDENCE_NATURE_LABELS.get(
+        (evidence_nature or "observed_fact").strip().lower(),
+        ("Fato Observado", "#10B981"),
+    )
+    pills.append(_meta_pill(f"Natureza: {nat_lbl}", nat_col))
+    if confidence:
+        c_col = "#10B981" if confidence == "High" else ("#F59E0B" if confidence == "Medium" else "#94A3B8")
+        pills.append(_meta_pill(f"Confiança: {confidence}", c_col))
+    return ft.Row(wrap=True, spacing=6, run_spacing=4, controls=pills)
+
+
 def _domain_badge(rule_id: str, origin_component: str = "") -> ft.Control:
     p = palette()
     kind = _classify_issue_domain(rule_id, origin_component)
@@ -364,6 +415,82 @@ def build_results_view(
             )
             for b in v_blockers
         ]
+        sb = verdict.get("score_breakdown") or {}
+        score_breakdown_controls: list[ft.Control] = []
+        if isinstance(sb, dict) and sb:
+            sb_lines: list[ft.Control] = [
+                ft.Text(
+                    f"Prontidão ({sb.get('primary_target', verdict.get('primary_target_name', ''))}): "
+                    f"{sb.get('readiness_formula', '')}",
+                    size=11,
+                    color=p.text_primary,
+                ),
+                ft.Text(
+                    f"Penalidade total: {sb.get('penalty_total', 0)} "
+                    f"(bloqueadores: {sb.get('blockers_penalty', 0)} · avisos: {sb.get('warnings_penalty', 0)})  |  "
+                    f"Limiares: {sb.get('thresholds', '')}",
+                    size=11,
+                    color=p.text_muted,
+                ),
+            ]
+            contribs = sb.get("blocker_contributions") or []
+            if contribs:
+                sb_lines.append(
+                    ft.Text(
+                        "Contribuição dos principais bloqueadores: "
+                        + " · ".join(
+                            f"{c.get('rule_id')} [{c.get('severity')}]: -{c.get('penalty')} pts ({c.get('occurrences')} ocorr.)"
+                            for c in contribs[:5]
+                        ),
+                        size=11,
+                        color=p.accent_danger,
+                    )
+                )
+            sb_lines.append(
+                ft.Text(
+                    f"Risco de Compilação ({verdict.get('compile_risk_score', 0)}/100): {sb.get('compile_risk_formula', '')}",
+                    size=11,
+                    color=p.text_primary,
+                )
+            )
+            trf = sb.get("top_risk_files") or []
+            if trf:
+                sb_lines.append(
+                    ft.Text(
+                        "Top arquivos que compõem o risco: "
+                        + " · ".join(
+                            f"{rf.get('file')} ({rf.get('score')}/100, {rf.get('blocking_issues')} bloq., fan-in {rf.get('fan_in')})"
+                            for rf in trf[:5]
+                        ),
+                        size=11,
+                        color=p.text_muted,
+                    )
+                )
+            if sb.get("effort_methodology"):
+                sb_lines.append(
+                    ft.Text(f"Estimativa de Horas: {sb.get('effort_methodology')}", size=11, color=p.text_muted)
+                )
+            score_breakdown_controls.append(
+                ft.Container(
+                    bgcolor=p.bg_elevated,
+                    border=ft.Border.all(1, p.border_subtle),
+                    border_radius=8,
+                    content=ft.ExpansionTile(
+                        leading=ft.Icon(icon("CALCULATE"), size=16, color=p.accent_primary),
+                        title=ft.Text(
+                            "Ver cálculo dos scores (Prontidão, Risco de Compilação & Horas)",
+                            size=11.5,
+                            weight=ft.FontWeight.W_600,
+                            color=p.accent_primary,
+                        ),
+                        expanded=False,
+                        tile_padding=ft.Padding.symmetric(horizontal=10, vertical=2),
+                        controls_padding=ft.Padding.only(left=12, right=12, bottom=10),
+                        controls=[ft.Column(spacing=4, controls=sb_lines)],
+                    ),
+                )
+            )
+
         overview_cards.append(
             surface_card(
                 f"Veredito de Prontidão para Upgrade — {verdict.get('status')} ({verdict.get('readiness_score', 0)}%)",
@@ -392,6 +519,7 @@ def build_results_view(
                                 )
                             ]
                         ),
+                        *score_breakdown_controls,
                     ],
                 ),
             )
@@ -404,6 +532,95 @@ def build_results_view(
                 content=styled_data_table(
                     ["Dimensão", "Versões / Tecnologias Encontradas", "Detalhes"],
                     [[r["category"], r["detected"], r["details"]] for r in audit.detected_stack],
+                ),
+            )
+        )
+
+    et = audit.engine_transparency or {}
+    if isinstance(et, dict) and et:
+        rs = et.get("rules_summary") or {}
+        cb = et.get("coverage_breakdown") or {}
+        timings = et.get("stage_timings_ms") or {}
+        langs_exec = et.get("languages_executed") or []
+        langs_skip = et.get("languages_skipped") or {}
+        plugs_exec = et.get("plugins_executed") or []
+        plugs_dis = et.get("plugins_disabled") or []
+
+        by_method = rs.get("findings_by_method") or {}
+        by_nature = rs.get("findings_by_nature") or {}
+        method_str = " · ".join(
+            f"{_DETECTION_METHOD_LABELS.get(k, (k, ''))[0]}: {v}"
+            for k, v in sorted(by_method.items(), key=lambda kv: -kv[1])
+        ) or "nenhum finding"
+        nature_str = " · ".join(
+            f"{_EVIDENCE_NATURE_LABELS.get(k, (k, ''))[0]}: {v}"
+            for k, v in sorted(by_nature.items(), key=lambda kv: -kv[1])
+        ) or "nenhum finding"
+        skipped_str = (
+            " | ".join(f"{k} ({reason})" for k, reason in langs_skip.items())
+            if isinstance(langs_skip, dict) and langs_skip
+            else "nenhuma linguagem pulada"
+        )
+        timings_str = (
+            " · ".join(f"{k}: {v}ms" for k, v in timings.items())
+            if isinstance(timings, dict) and timings
+            else "não registrado"
+        )
+        trans_rows = [
+            ["Motor AST utilizado", str(et.get("ast_engine") or "stdlib_fallback")],
+            [
+                "Catálogo de Regras",
+                f"{rs.get('builtin_total', '-')} embutidas · {rs.get('custom_active', 0)} customizadas · "
+                f"{rs.get('disabled_count', 0)} desabilitadas · {rs.get('overridden_count', 0)} sobrescritas",
+            ],
+            ["Findings por Método de Detecção", method_str],
+            ["Findings por Natureza de Evidência", nature_str],
+            ["Linguagens Executadas", ", ".join(langs_exec) or "-"],
+            ["Linguagens Puladas (Auto-skip)", skipped_str],
+            [
+                "Plugins Executados / Desabilitados",
+                f"Ativos: {', '.join(plugs_exec) or '-'} | Desabilitados: {', '.join(plugs_dis) or 'nenhum'} "
+                f"(MISRA: {et.get('misra_profile', 'all')})",
+            ],
+            [
+                "Cobertura de Arquivos",
+                f"Descobertos: {cb.get('total_discovered', audit.files_discovered)} · "
+                f"Analisados: {cb.get('files_analyzed', audit.files_analyzed)} · "
+                f"Somente descobertos: {cb.get('files_discovered_only', 0)} · "
+                f"Pulados (>limite MB): {cb.get('skipped_too_large', 0)} · "
+                f"Não suportados: {cb.get('unsupported', 0)} · "
+                f"Falha parse/leitura: {int(cb.get('parse_failed', 0) or 0) + int(cb.get('inaccessible', 0) or 0)} · "
+                f"Symlinks pulados: {cb.get('skipped_symlinks', 0)}",
+            ],
+            [
+                "Resolução de #include",
+                f"Resolvidos: {cb.get('includes_resolved', 0)} · Não resolvidos: {cb.get('includes_unresolved', 0)}",
+            ],
+            ["Tempos por Estágio", timings_str],
+        ]
+        overview_cards.append(
+            ft.Container(
+                bgcolor=p.bg_surface,
+                border=ft.Border.all(1, p.border_subtle),
+                border_radius=10,
+                content=ft.ExpansionTile(
+                    leading=ft.Icon(icon("FACT_CHECK"), size=18, color=p.accent_primary),
+                    title=ft.Text(
+                        "Transparência do Motor & Metodologia da Análise",
+                        size=13,
+                        weight=ft.FontWeight.BOLD,
+                        color=p.text_primary,
+                    ),
+                    subtitle=ft.Text(
+                        f"AST: {et.get('ast_engine', 'stdlib_fallback')} · "
+                        f"Analisados: {cb.get('files_analyzed', audit.files_analyzed)}/{cb.get('total_discovered', audit.files_discovered)} arq. · "
+                        "Clique para inspecionar motores, cobertura, regras e tempos",
+                        size=11,
+                        color=p.text_muted,
+                    ),
+                    expanded=False,
+                    controls_padding=ft.Padding.only(left=12, right=12, bottom=12),
+                    controls=[styled_data_table(["Aspecto do Motor", "Fato Observado na Execução"], trans_rows)],
                 ),
             )
         )
@@ -1114,6 +1331,7 @@ def build_results_view(
                     )
                     detail_blocks: list[ft.Control] = [
                         ft.Divider(height=1, color=p.border_subtle),
+                        _evidence_meta_row(a.detection_method, a.evidence_nature, a.confidence),
                         ft.Text("Por que isso é um problema?", size=11, weight=ft.FontWeight.BOLD, color=border_col),
                         ft.Text(
                             a.why_problem or a.message,
@@ -1122,6 +1340,21 @@ def build_results_view(
                             selectable=True,
                         ),
                     ]
+                    if a.false_positive_notes and a.false_positive_notes.lower() not in ("none", "none.", "nenhum", "nenhum."):
+                        detail_blocks.append(
+                            ft.Container(
+                                bgcolor=p.bg_elevated,
+                                border=ft.Border.all(1, p.accent_warning),
+                                border_radius=6,
+                                padding=ft.Padding.symmetric(horizontal=8, vertical=5),
+                                content=ft.Text(
+                                    f"Possíveis falsos positivos: {a.false_positive_notes}",
+                                    size=10.5,
+                                    color=p.accent_warning,
+                                    selectable=True,
+                                ),
+                            )
+                        )
                     if a.standard_ref or a.references:
                         ref_label = a.standard_ref or ", ".join(
                             str(r.get("code") or r.get("ref_id") or "")
@@ -1829,7 +2062,8 @@ def build_results_view(
                     ],
                 ),
                 ft.Text(f.title, size=14, weight=ft.FontWeight.W_600, color=p.text_primary),
-                ft.Text(f"Origem: {f.origin_component} | Confiança: {f.confidence} | Status: {f.status}", size=11, color=p.text_muted),
+                _evidence_meta_row(f.detection_method, f.evidence_nature, f.confidence),
+                ft.Text(f"Origem: {f.origin_component} | Status: {f.status}", size=11, color=p.text_muted),
                 *(
                     [ft.Text(f"Tempo estimado: {f.effort_summary}", size=12, weight=ft.FontWeight.W_600, color=p.accent_primary)]
                     if f.effort_summary
@@ -1840,6 +2074,24 @@ def build_results_view(
                 ft.Text(f.description, size=12, color=p.text_primary),
                 ft.Text("Recomendação", size=12, weight=ft.FontWeight.W_600, color=p.accent_success),
                 ft.Text(f.recommendation or "Revisão humana recomendada.", size=12, color=p.text_primary),
+                *(
+                    [
+                        ft.Container(
+                            bgcolor=p.bg_elevated,
+                            border=ft.Border.all(1, p.accent_warning),
+                            border_radius=6,
+                            padding=ft.Padding.symmetric(horizontal=10, vertical=6),
+                            content=ft.Text(
+                                f"Possíveis falsos positivos: {f.false_positive_notes}",
+                                size=11,
+                                color=p.accent_warning,
+                                selectable=True,
+                            ),
+                        )
+                    ]
+                    if f.false_positive_notes and f.false_positive_notes.lower() not in ("none", "none.", "nenhum", "nenhum.")
+                    else []
+                ),
                 ft.Text(f"Evidências ({len(f.evidence)})", size=12, weight=ft.FontWeight.W_600, color=p.text_muted),
                 *ev_controls,
             ],

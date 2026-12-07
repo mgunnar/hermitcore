@@ -2240,6 +2240,7 @@ def build_results_view(
         leaks = deep.get("domain_ui_leaks") or {}
         subs = deep.get("subsystems_resources") or {}
         brk = deep.get("breaking_apis") or {}
+        rem_surf = deep.get("removal_surface") or {}
         art_counts = m.get("artifact_counts") or {}
 
         vers_list = m.get("detected_versions") or []
@@ -2249,7 +2250,54 @@ def build_results_view(
             if vers_list
             else (", ".join(f"Qt {v}.x" for v in maj_list) if maj_list else "não determinada")
         )
+        strat_label = str(m.get("strategy_label") or m.get("strategy") or "remove_framework")
         art_summary = "  •  ".join(f"{ext}: {cnt}" for ext, cnt in art_counts.items() if int(cnt or 0) > 0)
+
+        quick_wins_total = int(
+            m.get("quick_wins_count", rem_surf.get("quick_wins_count", sum(1 for u in qt_units if u.get("is_quick_win")))) or 0
+        )
+        impl_only_total = int(
+            m.get("impl_only_count", rem_surf.get("impl_only_count", sum(1 for u in qt_units if u.get("qt_surface") == "impl_only"))) or 0
+        )
+        hdr_pub_total = int(
+            m.get("header_public_count", rem_surf.get("header_public_count", sum(1 for u in qt_units if u.get("qt_surface") == "header_public"))) or 0
+        )
+
+        # Register a reusable Clipboard service on page.services when available (Flet 1.1.4 async API)
+        clipboard_svc: ft.Clipboard | None = None
+        if hasattr(ft, "Clipboard"):
+            existing_svcs = getattr(page, "services", None)
+            if isinstance(existing_svcs, list):
+                for svc_obj in existing_svcs:
+                    if isinstance(svc_obj, ft.Clipboard):
+                        clipboard_svc = svc_obj
+                        break
+                if clipboard_svc is None:
+                    clipboard_svc = ft.Clipboard()
+                    existing_svcs.append(clipboard_svc)
+            else:
+                clipboard_svc = ft.Clipboard()
+
+        def _build_unit_playbook_md(u: dict) -> str:
+            lines = [
+                f"### Plano de Remoção do Qt — {u.get('unit_name', '')}",
+                f"- **Camada / Onda:** {u.get('tier_label') or ('Tier ' + str(u.get('tier', 3)))} | {u.get('wave', '')}",
+                f"- **Superfície Qt:** {u.get('qt_surface_label') or u.get('qt_surface') or '-'} | **Fan-In (Consumidores):** {int(u.get('consumers', 0) or 0)}",
+                f"- **Módulos Qt:** {', '.join(u.get('modules') or ['QtCore'])}",
+                f"- **Arquivos:** {', '.join(u.get('files') or [str(u.get('rel_path') or '')])}",
+            ]
+            if u.get("header_std_groups"):
+                lines.append(f"- **Tipos Qt expostos na API (.h):** {', '.join(u['header_std_groups'])}")
+            if u.get("impl_std_groups"):
+                lines.append(f"- **Tipos Qt apenas internos (.cpp):** {', '.join(u['impl_std_groups'])}")
+            if u.get("consumer_units"):
+                lines.append(f"- **Consumidores impactados ({u.get('consumers', 0)}):** {', '.join(u['consumer_units'])}")
+            lines.append("")
+            lines.append("#### Checklist de Refatoração:")
+            for st in (u.get("removal_steps") or []):
+                lines.append(f"- [ ] {st}")
+            lines.append("- [ ] Remover includes `<Q...>` residuais e validar compilação + testes unitários.")
+            return "\n".join(lines)
 
         def _sample_btn_row(samples: list[dict], ctx_lbl: str) -> ft.Control:
             if not samples:
@@ -2279,10 +2327,25 @@ def build_results_view(
         qt_kpis = ft.Row(
             spacing=8,
             controls=[
-                kpi_card("Unidades Pareadas", str(len(qt_units)), "#41CD52", "WIDGETS"),
-                kpi_card("Tier 1 (std::)", str(m.get("projects_tier1_std", 0)), p.accent_success, "CHECK_CIRCLE"),
-                kpi_card("Tier 2 (MOC)", str(m.get("projects_tier2_moc", 0)), p.accent_primary, "HUB"),
-                kpi_card("Tier 3 (UI)", str(m.get("projects_tier3_ui", 0)), p.accent_warning, "DESKTOP_WINDOWS"),
+                kpi_card(
+                    "Quick Wins (Hoje)",
+                    str(quick_wins_total),
+                    p.accent_success if quick_wins_total else p.text_muted,
+                    "CHECK_CIRCLE",
+                ),
+                kpi_card("Só .cpp (0 Quebra)", str(impl_only_total), "#2DD4BF", "CODE"),
+                kpi_card(
+                    "API Pública .h",
+                    str(hdr_pub_total),
+                    p.accent_warning if hdr_pub_total else p.accent_success,
+                    "HUB",
+                ),
+                kpi_card(
+                    "Tiers (T1/T2/T3)",
+                    f"{m.get('projects_tier1_std', 0)}/{m.get('projects_tier2_moc', 0)}/{m.get('projects_tier3_ui', 0)}",
+                    p.accent_primary,
+                    "WIDGETS",
+                ),
                 kpi_card(
                     "Event Loop / Threads",
                     str(ev_loop.get("count", m.get("event_loop_count", 0))),
@@ -2344,6 +2407,12 @@ def build_results_view(
         ]
 
         if brk.get("apis"):
+            guarded_n = int(brk.get("guarded_count", m.get("guarded_breaking_count", 0)) or 0)
+            brk_sub = (
+                f"Substitua antes de avançar a versão principal do Qt. ({guarded_n} uso(s) já isolado(s) por #if QT_VERSION foram ignorados.)"
+                if guarded_n
+                else "Substitua antes de avançar a versão principal do Qt."
+            )
             brk_rows = [
                 [
                     str(a.get("api", "")),
@@ -2356,31 +2425,305 @@ def build_results_view(
             diag_cards.append(
                 surface_card(
                     f"APIs Quebradas / Removidas na Migração Qt 4/5 → Qt 6 ({brk.get('count', 0)} ocorr.)",
-                    subtitle="Substitua antes de avançar a versão principal do Qt.",
+                    subtitle=brk_sub,
                     content=styled_data_table(["API Legada", "Severidade", "Ocorr.", "Substituição Recomendada"], brk_rows),
                 )
             )
 
-        # Interactive Filterable Logical Units Explorer (fixed widths inside Row(wrap=True) — never expand=True!)
-        qt_filter_state: dict[str, str] = {"tier": "ALL", "mod": "ALL", "diag": "ALL", "q": ""}
+        # Interactive Removal Workbench State (fixed widths inside Row(wrap=True) — NEVER expand=True!)
+        qt_filter_state: dict[str, str] = {
+            "lens": "all",
+            "preset": "all",
+            "tier": "ALL",
+            "surf": "ALL",
+            "mod": "ALL",
+            "diag": "ALL",
+            "q": "",
+        }
+        expanded_units: set[str] = set()
         all_qt_mods = sorted({str(md) for u in qt_units for md in (u.get("modules") or [])})
         units_count_txt = ft.Text(
             f"Exibindo {len(qt_units)} de {len(qt_units)} unidade(s) lógica(s) pareada(s)",
             size=11,
             color=p.text_muted,
         )
+        presets_row = ft.Row(wrap=True, spacing=6, run_spacing=6)
         units_list_col = ft.Column(spacing=6)
+
+        tier_dd = ft.Dropdown(
+            width=195,
+            dense=True,
+            value="ALL",
+            options=[
+                ft.DropdownOption("ALL", "Camada: Todas"),
+                ft.DropdownOption("1", "Tier 1 — std:: direto"),
+                ft.DropdownOption("2", "Tier 2 — MOC / Signals"),
+                ft.DropdownOption("3", "Tier 3 — UI / Subsistemas"),
+            ],
+        )
+        surf_dd = ft.Dropdown(
+            width=225,
+            dense=True,
+            value="ALL",
+            options=[
+                ft.DropdownOption("ALL", "Superfície Qt: Todas"),
+                ft.DropdownOption("impl_only", "Só .cpp (Seguro Trocar Hoje)"),
+                ft.DropdownOption("header_leaf", "Header .h Folha (Fan-In 0)"),
+                ft.DropdownOption("header_public", "API Pública .h (Fan-In > 0)"),
+                ft.DropdownOption("ui_artifact", "Artefato UI / QRC / QML"),
+            ],
+        )
+        mod_dd = ft.Dropdown(
+            width=185,
+            dense=True,
+            value="ALL",
+            options=[ft.DropdownOption("ALL", "Módulo Qt: Todos")]
+            + [ft.DropdownOption(md, md) for md in all_qt_mods],
+        )
+        diag_dd = ft.Dropdown(
+            width=225,
+            dense=True,
+            value="ALL",
+            options=[
+                ft.DropdownOption("ALL", "Acoplamento: Todos"),
+                ft.DropdownOption("quick_win", "Apenas Quick Wins (Hoje)"),
+                ft.DropdownOption("consumers", "Com Consumidores (Fan-In > 0)"),
+                ft.DropdownOption("loop", "Com Event Loop / Threading"),
+                ft.DropdownOption("leak", "Com Vazamento Domínio → UI"),
+            ],
+        )
+        search_tf = ft.TextField(
+            width=240,
+            dense=True,
+            hint_text="Filtrar unidade, arquivo ou consumidor...",
+            border_color=p.border_subtle,
+        )
+
+        def _lens_units() -> list[dict]:
+            if qt_filter_state["lens"] == "core_only":
+                return [u for u in qt_units if u.get("unit_layer") != "ui"]
+            return qt_units
+
+        def _apply_preset(preset_id: str) -> None:
+            qt_filter_state["preset"] = preset_id
+            qt_filter_state["tier"] = "2" if preset_id == "moc" else "ALL"
+            qt_filter_state["surf"] = "header_public" if preset_id == "header_public" else "ALL"
+            qt_filter_state["diag"] = (
+                "quick_win"
+                if preset_id == "quick_wins"
+                else ("leak" if preset_id == "leak" else ("loop" if preset_id == "loop" else "ALL"))
+            )
+            tier_dd.value = qt_filter_state["tier"]
+            surf_dd.value = qt_filter_state["surf"]
+            diag_dd.value = qt_filter_state["diag"]
+            _rebuild_presets_bar()
+            _rebuild_qt_units()
+            page.update()
+
+        def _rebuild_presets_bar() -> None:
+            base = _lens_units()
+            cnt_qw = sum(1 for u in base if u.get("is_quick_win"))
+            cnt_hdr = sum(1 for u in base if u.get("qt_surface") == "header_public")
+            cnt_leak = sum(1 for u in base if int(u.get("domain_ui_leak_count", 0) or 0) > 0)
+            cnt_loop = sum(1 for u in base if int(u.get("event_loop_count", 0) or 0) > 0)
+            cnt_moc = sum(1 for u in base if int(u.get("tier", 3) or 3) == 2)
+            specs = [
+                ("all", f"Todas ({len(base)})", p.accent_primary),
+                ("quick_wins", f"Quick Wins — Trocar Hoje ({cnt_qw})", p.accent_success),
+                ("header_public", f"Limpar API .h c/ Consumidores ({cnt_hdr})", p.accent_warning),
+                ("leak", f"Vazamento Domínio→UI ({cnt_leak})", p.accent_danger),
+                ("loop", f"Event Loop / QThread ({cnt_loop})", "#C084FC"),
+                ("moc", f"Desacoplar MOC / Tier 2 ({cnt_moc})", "#38BDF8"),
+            ]
+            p_btns: list[ft.Control] = []
+            for pid, plbl, pcol in specs:
+                is_act = qt_filter_state["preset"] == pid
+                if is_act:
+                    p_btns.append(
+                        ft.FilledButton(
+                            content=plbl,
+                            bgcolor=pcol,
+                            color="#0B1120" if pcol in (p.accent_success, p.accent_warning, "#38BDF8") else "#FFFFFF",
+                            on_click=lambda _e, _pid=pid: _apply_preset(_pid),
+                        )
+                    )
+                else:
+                    p_btns.append(
+                        ft.OutlinedButton(
+                            content=plbl,
+                            on_click=lambda _e, _pid=pid: _apply_preset(_pid),
+                        )
+                    )
+            presets_row.controls = p_btns
+
+        def _build_xray_panel(u: dict) -> ft.Control:
+            f_entries = list(u.get("file_entries") or [])
+            if not f_entries and u.get("path"):
+                f_entries = [
+                    {
+                        "path": u.get("path"),
+                        "rel_path": u.get("rel_path") or u.get("path"),
+                        "name": u.get("short_name") or u.get("unit_name"),
+                        "role": "impl",
+                        "line": u.get("line") or 1,
+                    }
+                ]
+            file_btns: list[ft.Control] = []
+            for fe in f_entries[:10]:
+                fp = str(fe.get("path") or "")
+                fln = int(fe.get("line") or 1)
+                frel = str(fe.get("rel_path") or fe.get("name") or fp)
+                fname = str(fe.get("name") or frel)
+                file_btns.append(
+                    ft.OutlinedButton(
+                        content=f"{frel} (L{fln})",
+                        icon=icon("CODE"),
+                        on_click=lambda _e, _fp=fp, _ln=fln, _ctx=fname: _jump_to_code(
+                            _fp,
+                            _ln,
+                            origin_tab_id="qt",
+                            origin_label="Qt Framework",
+                            origin_context=_ctx,
+                        ),
+                    )
+                )
+
+            hdr_grps = list(u.get("header_std_groups") or [])
+            impl_grps = list(u.get("impl_std_groups") or [])
+            hdr_incs = list(u.get("header_qt_includes") or [])
+            consumers_list = list(u.get("consumer_units") or [])
+            steps_list = list(u.get("removal_steps") or [])
+
+            hdr_inc_btns: list[ft.Control] = []
+            for hi in hdr_incs[:8]:
+                hip = str(hi.get("path") or "")
+                hiln = int(hi.get("line") or 1)
+                hinc = str(hi.get("include") or "")
+                hdr_inc_btns.append(
+                    ft.OutlinedButton(
+                        content=f"#include <{hinc}> (L{hiln})",
+                        on_click=lambda _e, _fp=hip, _ln=hiln, _ctx=hinc: _jump_to_code(
+                            _fp,
+                            _ln,
+                            origin_tab_id="qt",
+                            origin_label="Qt Framework",
+                            origin_context=_ctx,
+                        ),
+                    )
+                )
+
+            cons_chips: list[ft.Control] = [
+                ft.Container(
+                    bgcolor=p.bg_surface,
+                    border=ft.Border.all(1, p.accent_warning),
+                    border_radius=999,
+                    padding=ft.Padding.symmetric(horizontal=8, vertical=2),
+                    content=ft.Text(str(cn), size=10, color=p.accent_warning, weight=ft.FontWeight.W_600),
+                )
+                for cn in consumers_list[:15]
+            ]
+
+            copy_status_txt = ft.Text("", size=11, color=p.accent_success, weight=ft.FontWeight.W_600)
+
+            async def _copy_unit_plan(_e, _u=u, _st=copy_status_txt) -> None:
+                md_txt = _build_unit_playbook_md(_u)
+                try:
+                    if clipboard_svc is not None:
+                        await clipboard_svc.set(md_txt)
+                        _st.value = "Roteiro Markdown copiado para a área de transferência!"
+                        page.update()
+                        return
+                except Exception:
+                    pass
+                _st.value = "Roteiro pronto (selecione abaixo se a área de transferência estiver indisponível)."
+                page.update()
+
+            copy_btn = ft.FilledButton(
+                content="Copiar Roteiro (Markdown p/ PR)",
+                icon=icon("CONTENT_COPY"),
+                bgcolor=p.accent_success,
+                color="#0B1120",
+                on_click=_copy_unit_plan,
+            )
+
+            xray_blocks: list[ft.Control] = [
+                ft.Divider(height=1, color=p.border_subtle),
+                ft.Row(
+                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    controls=[
+                        ft.Text(
+                            f"Raio-X de Remoção — {u.get('qt_surface_label') or u.get('qt_surface') or ''}",
+                            size=12,
+                            weight=ft.FontWeight.BOLD,
+                            color="#41CD52",
+                        ),
+                        ft.Row(tight=True, spacing=8, controls=[copy_status_txt, copy_btn]),
+                    ],
+                ),
+                ft.Text("Arquivos da Unidade (clique para abrir):", size=11, weight=ft.FontWeight.BOLD, color=p.text_muted),
+                ft.Row(wrap=True, spacing=6, run_spacing=6, controls=file_btns) if file_btns else ft.Container(),
+                ft.Text(
+                    f"API Pública (.h): {', '.join(hdr_grps) if hdr_grps else 'Nenhum tipo Qt exposto no header .h'}  •  "
+                    f"Só interno (.cpp): {', '.join(impl_grps) if impl_grps else '—'}",
+                    size=11,
+                    color=p.text_primary,
+                ),
+            ]
+            if hdr_inc_btns:
+                xray_blocks.append(ft.Row(wrap=True, spacing=6, run_spacing=6, controls=hdr_inc_btns))
+
+            xray_blocks.append(
+                ft.Text(
+                    f"Quem Consome esta Unidade (Fan-In: {int(u.get('consumers', 0) or 0)}):",
+                    size=11,
+                    weight=ft.FontWeight.BOLD,
+                    color=p.text_muted,
+                )
+            )
+            if cons_chips:
+                xray_blocks.append(ft.Row(wrap=True, spacing=6, run_spacing=6, controls=cons_chips))
+            else:
+                xray_blocks.append(
+                    ft.Text(
+                        "Zero consumidores externos detectados — seguro migrar isoladamente!",
+                        size=11,
+                        color=p.accent_success,
+                        weight=ft.FontWeight.W_600,
+                    )
+                )
+
+            xray_blocks.append(
+                ft.Text("Roteiro Cirúrgico de Remoção:", size=11, weight=ft.FontWeight.BOLD, color="#41CD52")
+            )
+            for idx_s, st_txt in enumerate(steps_list, start=1):
+                xray_blocks.append(ft.Text(f"{idx_s}. {st_txt}", size=11.5, color=p.text_primary, selectable=True))
+
+            return ft.Container(
+                margin=ft.Margin.only(top=8) if hasattr(ft, "Margin") else None,
+                bgcolor=p.bg_surface,
+                border=ft.Border.all(1, "#41CD52"),
+                border_radius=6,
+                padding=10,
+                content=ft.Column(spacing=6, controls=xray_blocks),
+            )
 
         def _rebuild_qt_units() -> None:
             tf = qt_filter_state["tier"]
+            sf = qt_filter_state["surf"]
             mf = qt_filter_state["mod"]
             df = qt_filter_state["diag"]
             q = qt_filter_state["q"].strip().lower()
+            base = _lens_units()
             visible: list[dict] = []
-            for u in qt_units:
+            for u in base:
                 if tf != "ALL" and str(u.get("tier", "")) != tf:
                     continue
+                if sf != "ALL" and str(u.get("qt_surface", "")) != sf:
+                    continue
                 if mf != "ALL" and mf not in (u.get("modules") or []):
+                    continue
+                if df == "quick_win" and not u.get("is_quick_win"):
                     continue
                 if df == "consumers" and int(u.get("consumers", 0) or 0) <= 0:
                     continue
@@ -2391,7 +2734,8 @@ def build_results_view(
                 if q:
                     hay = (
                         f"{u.get('unit_name', '')} {u.get('rel_path', '')} "
-                        f"{' '.join(u.get('files') or [])} {' '.join(u.get('modules') or [])}"
+                        f"{' '.join(u.get('files') or [])} {' '.join(u.get('modules') or [])} "
+                        f"{' '.join(u.get('consumer_units') or [])}"
                     ).lower()
                     if q not in hay:
                         continue
@@ -2399,10 +2743,18 @@ def build_results_view(
 
             shown = visible[:120]
             units_count_txt.value = (
-                f"Exibindo {len(shown)} de {len(visible)} unidade(s) filtrada(s) (total: {len(qt_units)})"
+                f"Exibindo {len(shown)} de {len(visible)} unidade(s) filtrada(s) (escopo atual: {len(base)}, total: {len(qt_units)})"
             )
             rows_ui: list[ft.Control] = []
-            for u in shown:
+            surf_style = {
+                "impl_only": (p.accent_success, "Só .cpp — Seguro"),
+                "header_leaf": ("#38BDF8", "Header Folha"),
+                "header_public": (p.accent_warning, "API Pública .h"),
+                "ui_artifact": ("#C084FC", "Artefato UI"),
+            }
+            for idx_u, u in enumerate(shown):
+                u_key = f"{u.get('unit_name', '')}::{u.get('rel_path', idx_u)}"
+                is_open = u_key in expanded_units
                 tier_i = int(u.get("tier", 3) or 3)
                 t_col = p.accent_success if tier_i == 1 else (p.accent_primary if tier_i == 2 else p.accent_warning)
                 fan_in = int(u.get("consumers", 0) or 0)
@@ -2410,12 +2762,28 @@ def build_results_view(
                 u_path = str(u.get("path") or "")
                 u_line = int(u.get("line") or 1)
                 u_short = str(u.get("short_name") or u.get("unit_name") or "Unidade Qt")
+                s_col, s_lbl = surf_style.get(str(u.get("qt_surface") or ""), (p.text_muted, str(u.get("qt_surface_label") or "")))
                 acop = (
                     f"MOC={u.get('moc_count', 0)} · UI={u.get('ui_count', 0)}"
                     + (f" · Loop={u.get('event_loop_count', 0)}" if int(u.get("event_loop_count", 0) or 0) else "")
                     + (f" · LeakUI={u.get('domain_ui_leak_count', 0)}" if int(u.get("domain_ui_leak_count", 0) or 0) else "")
                 )
-                u_btns: list[ft.Control] = []
+
+                def _toggle_xray(_e, _k=u_key) -> None:
+                    if _k in expanded_units:
+                        expanded_units.remove(_k)
+                    else:
+                        expanded_units.add(_k)
+                    _rebuild_qt_units()
+                    page.update()
+
+                u_btns: list[ft.Control] = [
+                    ft.OutlinedButton(
+                        content="Fechar Raio-X" if is_open else "Raio-X",
+                        icon=icon("VISIBILITY_OFF" if is_open else "SEARCH"),
+                        on_click=_toggle_xray,
+                    )
+                ]
                 if u_path:
                     u_btns.append(
                         ft.FilledButton(
@@ -2440,52 +2808,88 @@ def build_results_view(
                                 on_click=lambda _e, _fp=u_path: _open_file_action(_fp),
                             )
                         )
+
+                badges_row: list[ft.Control] = [
+                    ft.Container(
+                        bgcolor=p.bg_surface,
+                        border=ft.Border.all(1, t_col),
+                        border_radius=999,
+                        padding=ft.Padding.symmetric(horizontal=8, vertical=2),
+                        content=ft.Text(f"Tier {tier_i}", size=10, weight=ft.FontWeight.BOLD, color=t_col),
+                    )
+                ]
+                if u.get("is_quick_win"):
+                    badges_row.append(
+                        ft.Container(
+                            bgcolor="#10B98122",
+                            border=ft.Border.all(1, p.accent_success),
+                            border_radius=999,
+                            padding=ft.Padding.symmetric(horizontal=7, vertical=2),
+                            content=ft.Text("QUICK WIN", size=9.5, weight=ft.FontWeight.BOLD, color=p.accent_success),
+                        )
+                    )
+                if s_lbl:
+                    badges_row.append(
+                        ft.Container(
+                            bgcolor=p.bg_surface,
+                            border=ft.Border.all(1, s_col),
+                            border_radius=999,
+                            padding=ft.Padding.symmetric(horizontal=7, vertical=2),
+                            content=ft.Text(s_lbl, size=9.5, weight=ft.FontWeight.W_600, color=s_col),
+                        )
+                    )
+                badges_row.append(
+                    ft.Text(
+                        str(u.get("unit_name") or ""),
+                        size=12,
+                        weight=ft.FontWeight.BOLD,
+                        color=p.text_primary,
+                        expand=True,
+                    )
+                )
+
+                card_inner: list[ft.Control] = [
+                    ft.Row(
+                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        spacing=10,
+                        controls=[
+                            ft.Column(
+                                spacing=2,
+                                expand=True,
+                                controls=[
+                                    ft.Row(
+                                        spacing=6,
+                                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                        controls=badges_row,
+                                    ),
+                                    ft.Text(
+                                        f"{u.get('wave', '')}  •  Fan-In: {fan_in}  •  "
+                                        f"Módulos: {', '.join(u.get('modules') or ['QtCore'])}  •  {acop}",
+                                        size=11,
+                                        color=fan_col if fan_in > 0 else p.text_muted,
+                                    ),
+                                ],
+                            ),
+                            ft.Row(tight=True, spacing=6, controls=u_btns),
+                        ],
+                    )
+                ]
+                if is_open:
+                    card_inner.append(_build_xray_panel(u))
+
                 rows_ui.append(
                     ft.Container(
                         bgcolor=p.bg_elevated,
-                        border=ft.Border.all(1, p.accent_danger if int(u.get("domain_ui_leak_count", 0) or 0) else p.border_subtle),
+                        border=ft.Border.all(
+                            1,
+                            p.accent_danger
+                            if int(u.get("domain_ui_leak_count", 0) or 0)
+                            else (p.accent_success if u.get("is_quick_win") else p.border_subtle),
+                        ),
                         border_radius=8,
                         padding=ft.Padding.symmetric(horizontal=10, vertical=8),
-                        content=ft.Row(
-                            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                            vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                            spacing=10,
-                            controls=[
-                                ft.Column(
-                                    spacing=2,
-                                    expand=True,
-                                    controls=[
-                                        ft.Row(
-                                            spacing=8,
-                                            vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                                            controls=[
-                                                ft.Container(
-                                                    bgcolor=p.bg_surface,
-                                                    border=ft.Border.all(1, t_col),
-                                                    border_radius=999,
-                                                    padding=ft.Padding.symmetric(horizontal=8, vertical=2),
-                                                    content=ft.Text(f"Tier {tier_i}", size=10, weight=ft.FontWeight.BOLD, color=t_col),
-                                                ),
-                                                ft.Text(
-                                                    str(u.get("unit_name") or ""),
-                                                    size=12,
-                                                    weight=ft.FontWeight.BOLD,
-                                                    color=p.text_primary,
-                                                    expand=True,
-                                                ),
-                                            ],
-                                        ),
-                                        ft.Text(
-                                            f"{u.get('wave', '')}  •  Fan-In: {fan_in}  •  "
-                                            f"Módulos: {', '.join(u.get('modules') or ['QtCore'])}  •  {acop}",
-                                            size=11,
-                                            color=fan_col if fan_in > 0 else p.text_muted,
-                                        ),
-                                    ],
-                                ),
-                                ft.Row(tight=True, spacing=6, controls=u_btns) if u_btns else ft.Container(),
-                            ],
-                        ),
+                        content=ft.Column(spacing=4, controls=card_inner),
                     )
                 )
             if not rows_ui:
@@ -2500,68 +2904,104 @@ def build_results_view(
                 )
             units_list_col.controls = rows_ui
 
+        tier_dd.on_select = lambda e: (
+            qt_filter_state.__setitem__("tier", e.control.value or "ALL"),
+            qt_filter_state.__setitem__("preset", "custom"),
+            _rebuild_presets_bar(),
+            _rebuild_qt_units(),
+            page.update(),
+        )
+        surf_dd.on_select = lambda e: (
+            qt_filter_state.__setitem__("surf", e.control.value or "ALL"),
+            qt_filter_state.__setitem__("preset", "custom"),
+            _rebuild_presets_bar(),
+            _rebuild_qt_units(),
+            page.update(),
+        )
+        mod_dd.on_select = lambda e: (
+            qt_filter_state.__setitem__("mod", e.control.value or "ALL"),
+            _rebuild_qt_units(),
+            page.update(),
+        )
+        diag_dd.on_select = lambda e: (
+            qt_filter_state.__setitem__("diag", e.control.value or "ALL"),
+            qt_filter_state.__setitem__("preset", "custom"),
+            _rebuild_presets_bar(),
+            _rebuild_qt_units(),
+            page.update(),
+        )
+        search_tf.on_change = lambda e: (
+            qt_filter_state.__setitem__("q", e.control.value or ""),
+            _rebuild_qt_units(),
+            page.update(),
+        )
+
+        lens_bar = ft.Row(wrap=True, spacing=8, run_spacing=6)
+
+        def _set_lens(next_lens: str) -> None:
+            qt_filter_state["lens"] = next_lens
+            _rebuild_lens_bar()
+            _rebuild_presets_bar()
+            _rebuild_qt_units()
+            page.update()
+
+        def _rebuild_lens_bar() -> None:
+            is_all = qt_filter_state["lens"] == "all"
+            lens_bar.controls = [
+                ft.Text("Lente de Remoção (sem re-escanear):", size=11, weight=ft.FontWeight.BOLD, color=p.text_muted),
+                (
+                    ft.FilledButton(
+                        content="Remoção Total (Todas as Camadas)",
+                        bgcolor=p.accent_primary,
+                        color="#FFFFFF",
+                        on_click=lambda _e: _set_lens("all"),
+                    )
+                    if is_all
+                    else ft.OutlinedButton(
+                        content="Remoção Total (Todas as Camadas)",
+                        on_click=lambda _e: _set_lens("all"),
+                    )
+                ),
+                (
+                    ft.FilledButton(
+                        content="Foco no Core/Domínio (Ocultar Pasta UI)",
+                        bgcolor="#41CD52",
+                        color="#0B1120",
+                        on_click=lambda _e: _set_lens("core_only"),
+                    )
+                    if not is_all
+                    else ft.OutlinedButton(
+                        content="Foco no Core/Domínio (Ocultar Pasta UI)",
+                        on_click=lambda _e: _set_lens("core_only"),
+                    )
+                ),
+            ]
+
+        _rebuild_lens_bar()
+        _rebuild_presets_bar()
         _rebuild_qt_units()
 
         qt_filter_bar = ft.Row(
             wrap=True,
             spacing=8,
             run_spacing=8,
-            controls=[
-                ft.Dropdown(
-                    width=210,
-                    dense=True,
-                    value="ALL",
-                    options=[
-                        ft.DropdownOption("ALL", "Camada: Todas"),
-                        ft.DropdownOption("1", "Tier 1 — std:: direto"),
-                        ft.DropdownOption("2", "Tier 2 — MOC / Signals"),
-                        ft.DropdownOption("3", "Tier 3 — UI / Subsistemas"),
-                    ],
-                    on_select=lambda e: (qt_filter_state.__setitem__("tier", e.control.value or "ALL"), _rebuild_qt_units(), page.update()),
-                ),
-                ft.Dropdown(
-                    width=190,
-                    dense=True,
-                    value="ALL",
-                    options=[ft.DropdownOption("ALL", "Módulo Qt: Todos")]
-                    + [ft.DropdownOption(md, md) for md in all_qt_mods],
-                    on_select=lambda e: (qt_filter_state.__setitem__("mod", e.control.value or "ALL"), _rebuild_qt_units(), page.update()),
-                ),
-                ft.Dropdown(
-                    width=230,
-                    dense=True,
-                    value="ALL",
-                    options=[
-                        ft.DropdownOption("ALL", "Diagnóstico: Todos"),
-                        ft.DropdownOption("consumers", "Com Consumidores (Fan-In > 0)"),
-                        ft.DropdownOption("loop", "Com Event Loop / Threading"),
-                        ft.DropdownOption("leak", "Com Vazamento Domínio → UI"),
-                    ],
-                    on_select=lambda e: (qt_filter_state.__setitem__("diag", e.control.value or "ALL"), _rebuild_qt_units(), page.update()),
-                ),
-                ft.TextField(
-                    width=250,
-                    dense=True,
-                    hint_text="Filtrar unidade lógica ou arquivo...",
-                    border_color=p.border_subtle,
-                    on_change=lambda e: (qt_filter_state.__setitem__("q", e.control.value or ""), _rebuild_qt_units(), page.update()),
-                ),
-            ],
+            controls=[tier_dd, surf_dd, mod_dd, diag_dd, search_tf],
         )
 
         qt_cards: list[ft.Control] = [
             surface_card(
-                f"Análise Profunda do Qt Framework — Versão: {vers_txt} · Estratégia: {m.get('strategy', 'remove_framework')}",
+                f"Mesa de Cirurgia Qt — Versão: {vers_txt} · Estratégia: {strat_label}",
                 subtitle=qt_sec.summary + (f"  •  Artefatos: {art_summary}" if art_summary else ""),
-                content=qt_kpis,
+                content=ft.Column(spacing=10, controls=[lens_bar, qt_kpis]),
             ),
             *diag_cards,
             surface_card(
-                "Unidades Lógicas Pareadas (.h / .cpp / .ui) & Fan-In Real",
-                subtitle="Clique em 'Ver no Código' para ir direto à linha exata e use '← Voltar para Qt Framework' para retornar.",
+                "Fila de Remoção por Unidade Lógica (.h / .cpp / .ui) & Raio-X",
+                subtitle="Use os atalhos de 1 clique para atacar os Quick Wins, clique em 'Raio-X' para ver consumidores e roteiro passo a passo, ou 'Ver no Código' (com '← Voltar').",
                 content=ft.Column(
                     spacing=8,
                     controls=[
+                        presets_row,
                         qt_filter_bar,
                         units_count_txt,
                         units_list_col,
@@ -2585,7 +3025,7 @@ def build_results_view(
         if qt_sec.recommendations:
             qt_cards.append(
                 surface_card(
-                    "Recomendações de Estratégia Qt",
+                    "Roteiro Recomendado de Remoção / Estratégia Qt",
                     content=ft.Column(
                         spacing=4,
                         controls=[ft.Text(f"• {r}", size=12, color=p.text_primary) for r in qt_sec.recommendations],

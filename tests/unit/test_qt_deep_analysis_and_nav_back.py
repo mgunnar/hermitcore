@@ -282,3 +282,189 @@ def test_qt_deep_metrics_respect_anonymize_paths(tmp_path: Path) -> None:
     assert secret_name not in serialized_tables
     for md_file in run_dir.glob("*.md"):
         assert secret_name not in md_file.read_text(encoding="utf-8")
+
+
+def test_qt_removal_workbench_surfaces_consumers_guards_and_html_xray(tmp_path: Path) -> None:
+    root = tmp_path / "qt_removal_workbench"
+    out = tmp_path / "out_workbench"
+    (root / "src" / "base").mkdir(parents=True)
+    (root / "src" / "app").mkdir(parents=True)
+    (root / "src" / "gui").mkdir(parents=True)
+
+    (root / "CMakeLists.txt").write_text(
+        "cmake_minimum_required(VERSION 3.16)\n"
+        "find_package(Qt6 REQUIRED COMPONENTS Core Widgets)\n"
+        "add_executable(WorkbenchApp src/base/string_helper.cpp src/base/public_api.cpp src/app/consumer_one.cpp src/app/consumer_two.cpp src/gui/dialog.cpp)\n",
+        encoding="utf-8",
+    )
+
+    # 1. Pure .cpp-only Tier 1 Quick Win (header is 100% pure std::, Qt is ONLY inside .cpp)
+    (root / "src" / "base" / "string_helper.h").write_text(
+        "#pragma once\n#include <string>\nstd::string normalize_key(const std::string& raw);\n",
+        encoding="utf-8",
+    )
+    (root / "src" / "base" / "string_helper.cpp").write_text(
+        '#include "string_helper.h"\n#include <QString>\n'
+        "std::string normalize_key(const std::string& raw) {\n"
+        "    QString s = QString::fromStdString(raw).trimmed().toLower();\n"
+        "    return s.toStdString();\n"
+        "}\n",
+        encoding="utf-8",
+    )
+
+    # 2. Public .h API exposing QString to 2 downstream consumers
+    (root / "src" / "base" / "public_api.h").write_text(
+        "#pragma once\n#include <QString>\n#include <QHash>\n"
+        "QString lookup_value(const QHash<QString, QString>& map, const QString& k);\n",
+        encoding="utf-8",
+    )
+    (root / "src" / "base" / "public_api.cpp").write_text(
+        '#include "public_api.h"\n'
+        "QString lookup_value(const QHash<QString, QString>& map, const QString& k) { return map.value(k); }\n",
+        encoding="utf-8",
+    )
+    (root / "src" / "app" / "consumer_one.cpp").write_text(
+        '#include "base/public_api.h"\nvoid c1() { QHash<QString, QString> h; (void)lookup_value(h, QString()); }\n',
+        encoding="utf-8",
+    )
+    (root / "src" / "app" / "consumer_two.cpp").write_text(
+        '#include "base/public_api.h"\nvoid c2() { QHash<QString, QString> h; (void)lookup_value(h, QString()); }\n',
+        encoding="utf-8",
+    )
+
+    # 3. UI unit with guarded QRegExp (#if QT_VERSION < ...) and unguarded QTextCodec
+    (root / "src" / "gui" / "dialog.h").write_text(
+        "#pragma once\n#include <QDialog>\nclass PrefsDialog : public QDialog { Q_OBJECT };\n",
+        encoding="utf-8",
+    )
+    (root / "src" / "gui" / "dialog.cpp").write_text(
+        '#include "dialog.h"\n#include <QTextCodec>\n'
+        "#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)\n"
+        "#include <QRegExp>\n"
+        "static QRegExp legacy_rx(\"^a$\");\n"
+        "#endif\n"
+        "void decode_ui() { QTextCodec* c = QTextCodec::codecForName(\"UTF-8\"); (void)c; }\n",
+        encoding="utf-8",
+    )
+
+    # Default strategy MUST remain remove_framework
+    cfg = AuditConfig()
+    result, run_dir = run_audit_pipeline(root=root, output_parent=out, config=cfg, quiet=True)
+    qt_sec = next(s for s in result.component_sections if s.component_id == "plugin.qt")
+    assert qt_sec.metrics["strategy"] == "remove_framework"
+    assert qt_sec.metrics["quick_wins_count"] >= 1
+    assert qt_sec.metrics["impl_only_count"] >= 1
+    assert qt_sec.metrics["header_public_count"] >= 1
+    assert qt_sec.metrics["guarded_breaking_count"] >= 1
+
+    # Guarded QRegExp MUST be excluded from unguarded breaking APIs, while unguarded QTextCodec IS present
+    brk_apis = {a["api"] for a in qt_sec.metrics["qt_deep"]["breaking_apis"]["apis"]}
+    assert "QTextCodec" in brk_apis
+    assert "QRegExp" not in brk_apis
+
+    units_by_short = {u["short_name"]: u for u in qt_sec.metrics["qt_units"]}
+    helper_u = units_by_short["string_helper"]
+    assert helper_u["tier"] == 1
+    assert helper_u["qt_surface"] == "impl_only"
+    assert helper_u["is_quick_win"] is True
+    assert helper_u["header_std_groups"] == []
+    assert "QString" in helper_u["impl_std_groups"]
+    assert len(helper_u["removal_steps"]) >= 1
+
+    pub_u = units_by_short["public_api"]
+    assert pub_u["tier"] == 1
+    assert pub_u["qt_surface"] == "header_public"
+    assert pub_u["consumers"] >= 2
+    assert any("consumer_one" in c for c in pub_u["consumer_units"])
+    assert any("consumer_two" in c for c in pub_u["consumer_units"])
+    assert "QString" in pub_u["header_std_groups"]
+    assert len(pub_u["file_entries"]) >= 2
+
+    # Verify HTML Removal Workbench UI & valid JS syntax
+    html_text = (run_dir / "html" / "audit_report.html").read_text(encoding="utf-8")
+    assert "http://" not in html_text and "https://" not in html_text
+    assert "qt-lens-core" in html_text
+    assert "qt-presets-bar" in html_text
+    assert "data-qt-xray" in html_text
+    assert "data-qt-copy-plan" in html_text
+
+    scripts = re.findall(r"<script(?![^>]*application/json)[^>]*>(.*?)</script>", html_text, re.DOTALL)
+    assert scripts
+    node_exe = shutil.which("node")
+    if node_exe:
+        js_tmp = tmp_path / "workbench_check.js"
+        js_tmp.write_text("\n".join(scripts), encoding="utf-8")
+        proc = subprocess.run([node_exe, "--check", str(js_tmp)], capture_output=True, text=True, check=False)
+        assert proc.returncode == 0, f"HTML JS syntax error: {proc.stderr}"
+
+
+def test_qt_decouple_core_strategy_and_friendly_labels_in_gui(tmp_path: Path) -> None:
+    import flet as ft
+    from frontend.flet_app.state import AuditAppState
+    from frontend.flet_app.views.results_view import build_results_view
+    from frontend.flet_app.views.scan_view import build_scan_view
+    from frontend.flet_app.views.settings_view import build_settings_view
+    from hermitcore.service import AuditBackendService
+
+    root = tmp_path / "qt_decouple_proj"
+    out = tmp_path / "out_decouple"
+    (root / "src" / "core").mkdir(parents=True)
+    (root / "src" / "gui").mkdir(parents=True)
+    (root / "CMakeLists.txt").write_text("find_package(Qt6 REQUIRED COMPONENTS Core Widgets)\n", encoding="utf-8")
+    (root / "src" / "core" / "calc.cpp").write_text(
+        "#include <QString>\nQString calc() { return QString(\"ok\"); }\n",
+        encoding="utf-8",
+    )
+    (root / "src" / "gui" / "window.cpp").write_text(
+        "#include <QWidget>\n#include <QTextCodec>\n"
+        "void show_ui() { QWidget w; QTextCodec* c = QTextCodec::codecForName(\"UTF-8\"); (void)w; (void)c; }\n",
+        encoding="utf-8",
+    )
+
+    cfg = AuditConfig(plugin_config={"qt": {"strategy": "decouple_core"}})
+    result, run_dir = run_audit_pipeline(root=root, output_parent=out, config=cfg, quiet=True)
+    qt_sec = next(s for s in result.component_sections if s.component_id == "plugin.qt")
+    assert qt_sec.metrics["strategy"] == "decouple_core"
+
+    # Core unit gets QT-STD-REPLACEABLE; UI unit does NOT get QT-STD-REPLACEABLE, gets QT-UPGRADE-BREAKING-API
+    std_findings = [f for f in result.findings if f.rule_id == "QT-STD-REPLACEABLE"]
+    assert any("calc" in f.title for f in std_findings)
+    assert all("window" not in f.title for f in std_findings)
+    brk_findings = [f for f in result.findings if f.rule_id == "QT-UPGRADE-BREAKING-API"]
+    assert any("window" in f.title for f in brk_findings)
+
+    # Flet GUI views render with friendly strategy labels & Removal Workbench without warnings
+    class _DummyPage:
+        def __init__(self) -> None:
+            self.overlay: list = []
+            self.services: list = []
+
+        def update(self) -> None:
+            pass
+
+        def run_task(self, _coro, *_a, **_kw) -> None:
+            pass
+
+        def show_dialog(self, dlg) -> None:
+            self.overlay.append(dlg)
+
+        def pop_dialog(self) -> None:
+            if self.overlay:
+                self.overlay.pop()
+
+    svc = AuditBackendService()
+    cat = svc.get_catalog_info()
+    assert "remove_framework" in cat.qt_strategies
+    assert "decouple_core" in cat.qt_strategies
+    assert cat.qt_strategy_labels.get("remove_framework", "").startswith("Remover Qt")
+
+    st = AuditAppState(backend=svc)
+    assert st.qt_strategy == "remove_framework"
+    st.load_audit(str(run_dir))
+
+    pg = _DummyPage()
+    fp = ft.FilePicker()
+    v_scan = build_scan_view(pg, st, file_picker=fp, on_scan_completed=lambda: None)
+    v_set = build_settings_view(pg, st, file_picker=fp, on_theme_changed=lambda _m: None)
+    v_res = build_results_view(pg, st, file_picker=fp, on_reload=lambda: None)
+    assert v_scan is not None and v_set is not None and v_res is not None

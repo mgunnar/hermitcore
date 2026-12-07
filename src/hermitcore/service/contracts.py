@@ -444,6 +444,7 @@ class CatalogInfoDTO:
     standards_by_language: dict[str, list[str]] = field(default_factory=dict)
     migration_modes: list[str] = field(default_factory=list)
     qt_strategies: list[str] = field(default_factory=list)
+    qt_strategy_labels: dict[str, str] = field(default_factory=dict)
     misra_profiles: list[str] = field(default_factory=list)
     pdf_modes: list[str] = field(default_factory=list)
     pdf_views: list[str] = field(default_factory=list)

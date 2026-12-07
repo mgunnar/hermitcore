@@ -158,11 +158,12 @@ def build_settings_view(
         options=[ft.DropdownOption(key=v, text=v) for v in state.catalog.pdf_views],
         on_select=lambda e: (setattr(state, "pdf_view", e.control.value or "full"), state.save_app_settings()),
     )
+    qt_labels = state.catalog.qt_strategy_labels or {}
     qt_def_dd = ft.Dropdown(
         label="Estratégia Qt Padrão",
         value=state.qt_strategy,
-        width=210,
-        options=[ft.DropdownOption(key=s, text=s) for s in state.catalog.qt_strategies],
+        width=310,
+        options=[ft.DropdownOption(key=s, text=qt_labels.get(s, s)) for s in state.catalog.qt_strategies],
         on_select=lambda e: (setattr(state, "qt_strategy", e.control.value or "remove_framework"), state.save_app_settings()),
     )
     misra_def_dd = ft.Dropdown(
@@ -796,8 +797,8 @@ def build_settings_view(
     qt_strat_dd = ft.Dropdown(
         label="Estratégia Qt",
         value=state.qt_strategy,
-        width=220,
-        options=[ft.DropdownOption(key=s, text=s) for s in state.catalog.qt_strategies],
+        width=310,
+        options=[ft.DropdownOption(key=s, text=qt_labels.get(s, s)) for s in state.catalog.qt_strategies],
         on_select=lambda e: (setattr(state, "qt_strategy", e.control.value or "remove_framework"), state.save_app_settings()),
     )
     misra_prof_dd = ft.Dropdown(

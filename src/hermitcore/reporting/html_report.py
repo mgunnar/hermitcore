@@ -1457,6 +1457,13 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
       }
       return true;
     });
+    const sevRank = { Critical: 0, High: 1, Medium: 2, Low: 3, Informational: 4 };
+    filtered.sort((a, b) => {
+      const ra = sevRank[a.severity] !== undefined ? sevRank[a.severity] : 9;
+      const rb = sevRank[b.severity] !== undefined ? sevRank[b.severity] : 9;
+      if (ra !== rb) return ra - rb;
+      return (b.evidence ? b.evidence.length : 0) - (a.evidence ? a.evidence.length : 0);
+    });
     if (!filtered.length) {
       listEl.innerHTML = `<div style="padding:16px;color:var(--muted)">Nenhum issue corresponde aos filtros.</div>`;
       return;

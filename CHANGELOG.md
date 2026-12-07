@@ -3,7 +3,15 @@
 Todas as mudanças relevantes deste projeto seguem [Semantic Versioning](https://semver.org/) com tags anotadas no Git (`vX.Y.Z`) sobre a branch `main` para rastreabilidade e rollback imediato.
 
 ## [Unreleased] — `develop`
-- Próximos itens: validação prática do build portátil PyInstaller (`hermitcore.spec`) e Fase 3 opcional de Reference Intelligence (NIST NVD / CPE).
+- Próximos itens: validação prática do build portátil PyInstaller (`hermitcore.spec`) e adaptador opcional NIST NVD (CPE) no `tools/kb_manager/`.
+
+## [0.9.0] — 2026-12-06 (`tag: v0.9.0`)
+- **Knowledge Base Update Manager — Onda 1 (`feat/kb-update-manager-core`):**
+  - **Reference Snapshot Obrigatório em Toda Auditoria (`src/hermitcore/knowledge/snapshots.py`):** 100% stdlib/offline/read-only; resolve snapshots locais verificados por SHA-256 (com fallback para o catálogo embutido) e congela `reference_snapshot` (versão/schema CWE, commit SHA completo C++ Core Guidelines, norma/status ISO C++ + flag `normative_text_imported: false` + WG21 draft, SEI CERT e OSV/KEV) em `AuditMetadata`, `00_executive_summary.md`, `html/audit_report.html` (validado via `node --check`, zero `http://`/`https://`) e `AuditDetailView`.
+  - **Motor Transacional Comum de 7 Etapas (`tools/kb_manager/` — estritamente externo a `src/hermitcore/`):** consulta remota → comparação local → pré-visualização antes de instalar → download em staging → validação de estrutura/schema/licença/SHA-256 → gravação em snapshot imutável sem apagar versão anterior → ativação atômica com **rollback em 1 clique** e **importação air-gapped offline** (`py -3.11 -m tools.kb_manager status|check|update|import-offline|rollback|snapshots`).
+  - **Adaptadores Plugáveis:** **MITRE CWE** (ZIP/XML oficial), **ISO C++** (RSS/metadados + WG21 draft rotulado explicitamente como rascunho não-normativo), **C++ Core Guidelines** (commit SHA completo + hash de conteúdo no GitHub), **SEI CERT** (pacote curado/offline) e **OSV + CISA KEV** (integrado a `tools/ref_sync/`).
+- **Aba *Fontes de Conhecimento* na GUI Flet — Onda 2 (`feat/gui-knowledge-sources-tab`):**
+  - Nova ponte externa `frontend/flet_app/kb_manager_bridge.py` e aba dedicada **Fontes de Conhecimento** em **Configurações** (`frontend/flet_app/views/settings_view.py`) com cards por fonte, pílulas de status, modal de preview antes de instalar, botão **"Verificar todas as fontes"**, **Importar offline** e **Reverter snapshot**, preservando 100% dos invariantes AST (`165 passed`).
 
 ## [0.8.0] — 2026-12-06 (`tag: v0.8.0`)
 - **Onda 1 — Ícones em Todas as Abas & Separação Visual Migração vs. Qualidade (`feat/ui-domain-badges-and-all-tab-icons`):**

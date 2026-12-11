@@ -16,13 +16,17 @@ from hermitcore.analyzers.risk_readiness import compute_compile_risk_and_readine
 from hermitcore.analyzers.security_cwe import run_security_cwe_analysis
 from hermitcore.analyzers.suppressions import apply_suppressions_and_baseline
 from hermitcore.analyzers.translation_unit import build_translation_unit_contexts
+from hermitcore.application.hexagonal_audit_stage import HexagonalAuditStageConfig
+from hermitcore.application.hexagonal_consolidator_bridge import (
+    execute_and_consolidate_hexagonal_stage,
+)
 from hermitcore.config import AuditConfig
 from hermitcore.core.consolidator import AuditConsolidator
 from hermitcore.core.contracts import AnalysisContext
 from hermitcore.core.registry import ComponentRegistry, build_default_registry
 from hermitcore.graph.builder import recompute_graph_metrics_and_impact
 from hermitcore.languages.common.lexer import LexicalScanArtifacts, scan_c_family_workspace
-from hermitcore.models.audit import AuditResult
+from hermitcore.models.audit import AuditResult, ComponentSection
 from hermitcore.platform.windows.constants import LEGACY_MSVC_RUNTIMES, STANDARD_WINDOWS_SDK_LIBS
 from hermitcore.plugins.third_party_catalog import catalog_other_third_party_deps
 from hermitcore.rules import LoadedCatalog
@@ -125,6 +129,40 @@ def run_analyzers_stage(
         _prog("quality_security", "Auditando complexidade (AST) e padrões de segurança CWE...", 0.68)
         run_code_quality_analysis(context, consolidator, c_art)
         run_security_cwe_analysis(context, consolidator, c_art)
+
+    # 4d. Hexagonal Decoupled Rule Engine (normalized source units + deterministic parallel rules)
+    discovered_rel_paths = [df.relative_path for df in result.discovered_files] if result.discovered_files else None
+    # Execute non-overlapping Hexagonal rules alongside legacy stages 1-4c (Strangler Fig coexistence)
+    hex_stage_cfg = HexagonalAuditStageConfig(
+        target_standard=getattr(config, 'target_standard', 'c++17') or 'c++17',
+        enabled_rule_ids=frozenset({"INC-MISSING-GUARD"}),
+        enable_ast_parsing=False,
+    )
+    _hex_outcome, hex_summary = execute_and_consolidate_hexagonal_stage(
+        workspace_root=root,
+        consolidator=consolidator,
+        config=hex_stage_cfg,
+        candidate_relative_paths=discovered_rel_paths,
+    )
+    consolidator.add_section(
+        ComponentSection(
+            component_id="core.hexagonal_rules",
+            dimension="core",
+            display_name="Hexagonal Decoupled Rule Engine",
+            summary=(
+                f"Evaluated {hex_summary.evaluated_units} normalized unit(s); "
+                f"consolidated {hex_summary.accepted_findings} finding(s)."
+            ),
+            detected=hex_summary.accepted_findings > 0,
+            metrics={
+                "evaluated_units": hex_summary.evaluated_units,
+                "accepted_findings": hex_summary.accepted_findings,
+                "cache_hits": hex_summary.cache_hits,
+                "cache_misses": hex_summary.cache_misses,
+                "diagnostics_count": hex_summary.diagnostics_count,
+            },
+        )
+    )
 
     # 5. Active technology plugins (Boost, Codejock, Qt, MISRA/ISO, future plugins)
     active_plugins = active_registry.active_technology_plugins(config)

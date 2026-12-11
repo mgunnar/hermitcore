@@ -1,10 +1,14 @@
 """Frontend-agnostic backend service layer for CLI, Desktop (Flet/Qt/Tauri), and Web UIs."""
 
+from __future__ import annotations
+
 from hermitcore.service.backend import AuditBackendService
+from hermitcore.service.catalog_service import RuleCatalogService
 from hermitcore.service.contracts import (
     AffectedFileSummaryDTO,
     AuditBackendProtocol,
     AuditDetailView,
+    AuditQueryProtocol,
     AuditRunOverview,
     CatalogInfoDTO,
     ComparisonDeltaDTO,
@@ -17,6 +21,8 @@ from hermitcore.service.contracts import (
     ProjectProgressSummaryDTO,
     RoadmapTaskDTO,
     RuleCatalogEntryDTO,
+    RuleCatalogProtocol,
+    ScanExecutionProtocol,
     ScanJobResult,
     ScanProgressEvent,
     ScanRequest,
@@ -25,7 +31,11 @@ from hermitcore.service.contracts import (
     SourceFileViewDTO,
     ThemeDefinitionDTO,
     WorkspacePreferencesDTO,
+    WorkspacePreferencesProtocol,
 )
+from hermitcore.service.preferences_service import WorkspacePreferencesService
+from hermitcore.service.query_service import AuditQueryService
+from hermitcore.service.scan_service import ScanExecutionService
 from hermitcore.themes import (
     get_system_theme_option,
     get_valid_theme_ids,
@@ -54,6 +64,8 @@ __all__ = [
     "AuditBackendProtocol",
     "AuditBackendService",
     "AuditDetailView",
+    "AuditQueryProtocol",
+    "AuditQueryService",
     "AuditRunOverview",
     "CatalogInfoDTO",
     "ComparisonDeltaDTO",
@@ -66,6 +78,9 @@ __all__ = [
     "ProjectProgressSummaryDTO",
     "RoadmapTaskDTO",
     "RuleCatalogEntryDTO",
+    "RuleCatalogProtocol",
+    "ScanExecutionProtocol",
+    "ScanExecutionService",
     "ScanJobResult",
     "ScanProgressEvent",
     "ScanRequest",
@@ -74,6 +89,8 @@ __all__ = [
     "SourceFileViewDTO",
     "ThemeDefinitionDTO",
     "WorkspacePreferencesDTO",
+    "WorkspacePreferencesProtocol",
+    "WorkspacePreferencesService",
     "get_system_theme_option",
     "get_valid_theme_ids",
     "list_theme_definitions",

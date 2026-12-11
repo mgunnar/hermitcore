@@ -16,6 +16,9 @@ from hermitcore.reporting.csv_report import write_csv_reports
 from hermitcore.reporting.html_report import export_html_for_audit_dir
 from hermitcore.reporting.json_report import write_json_reports
 from hermitcore.reporting.markdown import synthesize_roadmap_and_questions, write_markdown_reports
+from hermitcore.application.hexagonal_consolidator_bridge import (
+    export_audit_result_to_sarif,
+)
 from hermitcore.reporting.patch_suggestions import write_suggested_patches
 from hermitcore.rules import LoadedCatalog
 from hermitcore.util.safe_paths import validate_output_outside_roots
@@ -39,6 +42,16 @@ def write_all_reports(
     synthesize_roadmap_and_questions(config=config, result=result)
     logger.debug("Writing canonical JSON artifacts...")
     write_json_reports(run_dir, audited_roots, config, catalog, result)
+    try:
+        sarif_path = export_audit_result_to_sarif(
+            audit_result=result,
+            run_dir=run_dir,
+            audited_roots=audited_roots,
+            tool_version=result.metadata.tool_version or "0.2.0",
+        )
+        logger.debug("Exported SARIF 2.1.0 report to %s", sarif_path)
+    except Exception as exc:
+        logger.warning("Could not write hermitcore_report.sarif: %s", exc)
     # Wave 3: Emit ready-to-use baseline snapshot JSON & read-only suggested `.diff` patches inside run_dir
     try:
         root_for_base = Path(result.metadata.root_path).resolve(strict=False) if result.metadata.root_path else audited_roots[0]

@@ -23,6 +23,11 @@ from hermitcore.reporting.writer import write_all_reports
 from hermitcore.rules import load_catalog
 from hermitcore.util.environment import detect_local_toolchains_passively
 from hermitcore.util.hashing import sha256_text
+from hermitcore.util.debug_trace import (
+    RuleTraceFilter,
+    activate_rule_trace,
+    reset_rule_trace,
+)
 from hermitcore.util.safe_paths import validate_output_outside_roots
 
 _SLUG_SANITIZE_RE = re.compile(r"[^A-Za-z0-9._-]+")
@@ -74,6 +79,10 @@ def run_audit_pipeline(
     quiet: bool = False,
     registry: ComponentRegistry | None = None,
     on_progress: Callable[[str, str, float], None] | None = None,
+    log_level: str | None = None,
+    trace_rules: tuple[str, ...] | list[str] = (),
+    trace_files: tuple[str, ...] | list[str] = (),
+    debug_jsonl: bool = False,
 ) -> tuple[AuditResult, Path]:
     """Execute the complete static read-only audit pipeline."""
     def _prog(stage: str, msg: str, pct: float) -> None:
@@ -94,10 +103,24 @@ def run_audit_pipeline(
         authorized_roots,
         project_slug=project_slug,
     )
+    trace_filter = RuleTraceFilter.from_inputs(
+        rule_ids=trace_rules,
+        file_substrings=trace_files,
+        trace_all=bool(debug_jsonl and not trace_rules and not trace_files),
+    )
     log_path = run_dir / "metadata" / "audit.log"
-    active_logger = configure_logging(verbose=verbose, quiet=quiet, log_file=log_path)
+    debug_jsonl_path = (run_dir / "metadata" / "debug.jsonl") if (debug_jsonl or trace_filter.enabled) else None
+    active_logger = configure_logging(
+        verbose=verbose,
+        quiet=quiet,
+        log_file=log_path,
+        log_level=log_level,
+        debug_jsonl_path=debug_jsonl_path,
+        authorized_roots=authorized_roots,
+    )
     logger = active_logger
     active_registry = registry or build_default_registry()
+    _trace_token = activate_rule_trace(trace_filter)
 
     try:
         catalog = load_catalog(config)
@@ -225,5 +248,6 @@ def run_audit_pipeline(
             if isinstance(handler, logging.FileHandler):
                 handler.close()
                 logger.removeHandler(handler)
+        reset_rule_trace(_trace_token)
 
     return result, run_dir

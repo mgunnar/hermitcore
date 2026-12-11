@@ -8,7 +8,12 @@ from hermitcore.config import AuditConfig
 from hermitcore.models.audit import AuditResult, ComponentSection, UnresolvedReference
 from hermitcore.models.dependency import DependencyEdge
 from hermitcore.models.finding import EvidenceItem, Finding
+import logging
+
 from hermitcore.rules import LoadedCatalog, RuleDefinition
+from hermitcore.util.debug_trace import emit_trace_event
+
+_CONSOLIDATOR_LOGGER = logging.getLogger("hermitcore.consolidator")
 
 _SEV_RANK = {"Critical": 0, "High": 1, "Medium": 2, "Low": 3, "Informational": 4}
 _CONF_RANK = {"High": 0, "Medium": 1, "Low": 2}
@@ -134,10 +139,28 @@ class AuditConsolidator:
         dedup_key: tuple[str, tuple[str, ...], tuple[str, ...]] | None = None,
     ) -> Finding | None:
         """Add or merge a finding into `self.result.findings`, respecting rule overrides."""
+        first_path = finding.evidence[0].path if finding.evidence else ""
         if not self.is_rule_enabled(finding.rule_id):
+            emit_trace_event(
+                _CONSOLIDATOR_LOGGER,
+                "consolidator.suppressed_disabled",
+                rule_id=finding.rule_id,
+                file_path=first_path,
+                details={"origin": finding.origin_component},
+                global_rule_event=True,
+            )
             return None
 
+        orig_severity = finding.severity
         finding.severity = self.effective_severity(finding.rule_id, finding.severity)
+        if finding.severity != orig_severity:
+            emit_trace_event(
+                _CONSOLIDATOR_LOGGER,
+                "consolidator.severity_overridden",
+                rule_id=finding.rule_id,
+                file_path=first_path,
+                details={"from": orig_severity, "to": finding.severity},
+            )
         if self.config and finding.rule_id in self.config.rule_overrides:
             custom_name = (self.config.rule_overrides[finding.rule_id].display_name or "").strip()
             if custom_name:
@@ -148,7 +171,30 @@ class AuditConsolidator:
         if existing is None:
             self._findings_by_key[key] = finding
             self.result.findings.append(finding)
+            emit_trace_event(
+                _CONSOLIDATOR_LOGGER,
+                "consolidator.accepted",
+                rule_id=finding.rule_id,
+                file_path=first_path,
+                details={
+                    "severity": finding.severity,
+                    "evidence_count": len(finding.evidence),
+                    "origin": finding.origin_component,
+                },
+            )
             return finding
+
+        emit_trace_event(
+            _CONSOLIDATOR_LOGGER,
+            "consolidator.merged_duplicate",
+            rule_id=finding.rule_id,
+            file_path=first_path,
+            details={
+                "incoming_evidence": len(finding.evidence),
+                "existing_evidence": len(existing.evidence),
+                "origin": finding.origin_component,
+            },
+        )
 
         # Merge evidence without duplicates (capped at 100 items)
         seen_ev = {

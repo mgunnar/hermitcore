@@ -182,6 +182,8 @@ class AuditConfig:
     )
     rule_overrides: dict[str, RuleOverride] = field(default_factory=dict)
     custom_rules: list[dict[str, Any]] = field(default_factory=list)
+    external_rule_files: list[str] = field(default_factory=list)
+    external_rule_dirs: list[str] = field(default_factory=list)
 
     def validate(self) -> None:
         if self.max_file_size_mb <= 0:
@@ -273,7 +275,7 @@ class AuditConfig:
             for k, v in sorted(self.language_config.items())
             if isinstance(v, dict)
         }
-        return {
+        snap: dict[str, Any] = {
             "migration": self.migration.to_dict(),
             "active_languages": eff_langs,
             "disabled_languages": sorted({x.strip().lower() for x in self.disabled_languages if x.strip()}),
@@ -289,6 +291,11 @@ class AuditConfig:
             "custom_rules": norm_custom,
             "ruleset_version": ruleset_version,
         }
+        if self.external_rule_files:
+            snap["external_rule_files"] = sorted({x.strip() for x in self.external_rule_files if x.strip()})
+        if self.external_rule_dirs:
+            snap["external_rule_dirs"] = sorted({x.strip() for x in self.external_rule_dirs if x.strip()})
+        return snap
 
     def analysis_profile_hash(
         self,
@@ -365,6 +372,8 @@ class AuditConfig:
             f"excluded_dirs = {json.dumps(self.excluded_dirs)}",
             f"excluded_globs = {json.dumps(self.excluded_globs)}",
             f"include_roots = {json.dumps(self.include_roots)}",
+            *([f"external_rule_files = {json.dumps(self.external_rule_files)}"] if self.external_rule_files else []),
+            *([f"external_rule_dirs = {json.dumps(self.external_rule_dirs)}"] if self.external_rule_dirs else []),
             "",
             "[migration]",
             f"mode = {json.dumps(self.migration.mode)}",
@@ -421,6 +430,8 @@ _STR_LIST_KEYS: tuple[str, ...] = (
     "disabled_languages",
     "enabled_plugins",
     "disabled_plugins",
+    "external_rule_files",
+    "external_rule_dirs",
 )
 
 _SCALAR_STR_KEYS: tuple[str, ...] = (

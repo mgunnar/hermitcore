@@ -1,24 +1,21 @@
-"""Application-layer use case orchestrating decoupled Hexagonal static analysis.
+"""Normalized unit-rule static analysis stage and consolidator integration.
 
-Coordinates read-only file ingestion, source normalization, parallel rule execution with
-content-addressed incremental caching, domain Finding translation, and SARIF 2.1.0 output.
+Coordinates read-only file ingestion, source normalization, deterministic parallel rule
+execution with optional content-addressed caching, and consolidation into AuditConsolidator.
 """
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
-from hermitcore.analyzers.rules import (
-    DeprecatedAutoPtrRule,
-    MissingHeaderIncludeGuardRule,
-    NonLiteralFormatStringRule,
-    UnboundedCStringCopyRule,
-    WindowsBackslashIncludeRule,
-)
+from hermitcore.analyzers.rules import get_registered_unit_rules
+from hermitcore.config import AuditConfig
+from hermitcore.core.consolidator import AuditConsolidator
 from hermitcore.core.finding_draft_adapter import convert_drafts_to_findings
 from hermitcore.core.pipeline_contracts import (
     IncrementalCachePort,
@@ -32,7 +29,7 @@ from hermitcore.discovery.source_normalizer import (
     LegacySourceUnitNormalizer,
     detect_source_language,
 )
-from hermitcore.models.audit import AuditResult
+from hermitcore.models.audit import AuditResult, ComponentSection
 from hermitcore.models.finding import Finding
 from hermitcore.reporting.sarif_report import build_sarif_payload
 
@@ -55,18 +52,12 @@ DEFAULT_IGNORED_DIRECTORIES: frozenset[str] = frozenset(
     }
 )
 
-DEFAULT_HEXAGONAL_RULES: tuple[UnitRuleEvaluatorPort, ...] = (
-    WindowsBackslashIncludeRule(),
-    MissingHeaderIncludeGuardRule(),
-    UnboundedCStringCopyRule(),
-    NonLiteralFormatStringRule(),
-    DeprecatedAutoPtrRule(),
-)
+DEFAULT_HEXAGONAL_RULES: tuple[UnitRuleEvaluatorPort, ...] = get_registered_unit_rules()
 
 
 @dataclass(frozen=True, slots=True)
 class HexagonalAuditStageConfig:
-    """Immutable configuration governing the Hexagonal static analysis stage."""
+    """Immutable configuration governing the unit-rule static analysis stage."""
 
     target_standard: str = "c++17"
     migration_profile: str = "vs2005_to_modern"
@@ -77,6 +68,7 @@ class HexagonalAuditStageConfig:
     rule_catalog_version: str = "1.0.0"
     tool_version: str = "0.2.0"
     ignored_directories: frozenset[str] = DEFAULT_IGNORED_DIRECTORIES
+    include_sarif: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,8 +84,21 @@ class HexagonalAuditStageOutcome:
 
 
 @dataclass(frozen=True, slots=True)
+class ConsolidatedHexagonalSummary:
+    """Metrics describing findings merged from HexagonalStaticAuditStage into AuditConsolidator."""
+
+    evaluated_units: int
+    cache_hits: int
+    cache_misses: int
+    emitted_findings: int
+    accepted_findings: int
+    skipped_disabled_rules: int
+    diagnostics_count: int
+
+
+@dataclass(frozen=True, slots=True)
 class HexagonalStaticAuditStage:
-    """Stateless Application service executing the decoupled 5-stage analysis pipeline."""
+    """Stateless service executing normalized unit ingestion and deterministic rule evaluation."""
 
     rules: tuple[UnitRuleEvaluatorPort, ...] = DEFAULT_HEXAGONAL_RULES
     cache: IncrementalCachePort | None = None
@@ -151,9 +156,13 @@ class HexagonalStaticAuditStage:
             )
         )
 
-        sarif_doc = build_sarif_payload(
-            cast(AuditResult, SimpleNamespace(findings=list(domain_findings))),
-            tool_version=effective_config.tool_version,
+        sarif_doc = (
+            build_sarif_payload(
+                cast(AuditResult, SimpleNamespace(findings=list(domain_findings))),
+                tool_version=effective_config.tool_version,
+            )
+            if effective_config.include_sarif
+            else {}
         )
 
         return HexagonalAuditStageOutcome(
@@ -247,3 +256,101 @@ class HexagonalStaticAuditStage:
             )
 
         return (normalizer.normalize(rel_posix, raw_bytes), None)
+
+
+def execute_and_consolidate_hexagonal_stage(
+    workspace_root: Path,
+    consolidator: AuditConsolidator,
+    *,
+    stage: HexagonalStaticAuditStage | None = None,
+    config: HexagonalAuditStageConfig | None = None,
+    candidate_relative_paths: Sequence[str] | None = None,
+) -> tuple[HexagonalAuditStageOutcome, ConsolidatedHexagonalSummary]:
+    """Run HexagonalStaticAuditStage and merge enabled findings into `consolidator`."""
+    active_stage = stage or HexagonalStaticAuditStage()
+    outcome = active_stage.run_on_workspace(
+        workspace_root=workspace_root,
+        config=config,
+        candidate_relative_paths=candidate_relative_paths,
+    )
+
+    accepted_count = 0
+    skipped_disabled = 0
+
+    for finding in outcome.findings:
+        if not consolidator.is_rule_enabled(finding.rule_id):
+            skipped_disabled += 1
+            continue
+
+        resolved_severity = consolidator.effective_severity(finding.rule_id, finding.severity)
+        adjusted_finding: Finding = (
+            dataclasses.replace(finding, severity=resolved_severity)
+            if resolved_severity != finding.severity
+            else finding
+        )
+        stored = consolidator.add_finding(adjusted_finding)
+        if stored is not None:
+            accepted_count += 1
+
+    summary = ConsolidatedHexagonalSummary(
+        evaluated_units=outcome.evaluated_units,
+        cache_hits=outcome.cache_hits,
+        cache_misses=outcome.cache_misses,
+        emitted_findings=len(outcome.findings),
+        accepted_findings=accepted_count,
+        skipped_disabled_rules=skipped_disabled,
+        diagnostics_count=len(outcome.diagnostics),
+    )
+    return (outcome, summary)
+
+
+def build_default_hexagonal_stage(
+    rules: tuple[UnitRuleEvaluatorPort, ...] | None = None,
+    cache: IncrementalCachePort | None = None,
+) -> HexagonalStaticAuditStage:
+    """Factory creating a HexagonalStaticAuditStage with optional rule and cache overrides."""
+    if rules is None:
+        return HexagonalStaticAuditStage(cache=cache)
+    return HexagonalStaticAuditStage(rules=rules, cache=cache)
+
+
+def run_default_unit_rule_stage(
+    root: Path,
+    config: AuditConfig,
+    result: AuditResult,
+    consolidator: AuditConsolidator,
+) -> ConsolidatedHexagonalSummary:
+    """Execute the non-overlapping normalized unit rules and register their summary section."""
+    discovered_rel_paths = [df.relative_path for df in result.discovered_files] if result.discovered_files else None
+    stage_cfg = HexagonalAuditStageConfig(
+        target_standard=getattr(config, "target_standard", "c++17") or "c++17",
+        enabled_rule_ids=frozenset({"INC-MISSING-GUARD"}),
+        enable_ast_parsing=False,
+        include_sarif=False,
+    )
+    _outcome, summary = execute_and_consolidate_hexagonal_stage(
+        workspace_root=root,
+        consolidator=consolidator,
+        config=stage_cfg,
+        candidate_relative_paths=discovered_rel_paths,
+    )
+    consolidator.add_section(
+        ComponentSection(
+            component_id="core.hexagonal_rules",
+            dimension="core",
+            display_name="Hexagonal Decoupled Rule Engine",
+            summary=(
+                f"Evaluated {summary.evaluated_units} normalized unit(s); "
+                f"consolidated {summary.accepted_findings} finding(s)."
+            ),
+            detected=summary.accepted_findings > 0,
+            metrics={
+                "evaluated_units": summary.evaluated_units,
+                "accepted_findings": summary.accepted_findings,
+                "cache_hits": summary.cache_hits,
+                "cache_misses": summary.cache_misses,
+                "diagnostics_count": summary.diagnostics_count,
+            },
+        )
+    )
+    return summary

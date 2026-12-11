@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from hermitcore.adapters.cache.sqlite_cache import SqliteIncrementalCache
+from hermitcore.cache import SqliteIncrementalCache
 from hermitcore.analyzers.rules.include_hygiene_rules import (
     MissingHeaderIncludeGuardRule,
     WindowsBackslashIncludeRule,

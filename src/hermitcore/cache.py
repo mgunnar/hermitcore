@@ -1,4 +1,4 @@
-"""SQLite-backed incremental cache adapter for cross-run deterministic static analysis."""
+"""SQLite-backed incremental cache store for cross-run deterministic static analysis."""
 
 from __future__ import annotations
 

@@ -6,9 +6,9 @@ execution with optional content-addressed caching, and consolidation into AuditC
 
 from __future__ import annotations
 
-import dataclasses
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+import dataclasses
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -16,6 +16,7 @@ from typing import Any, cast
 from hermitcore.analyzers.rules import get_registered_unit_rules
 from hermitcore.config import AuditConfig
 from hermitcore.core.consolidator import AuditConsolidator
+from hermitcore.core.contracts import AnalysisContext
 from hermitcore.core.finding_draft_adapter import convert_drafts_to_findings
 from hermitcore.core.pipeline_contracts import (
     IncrementalCachePort,
@@ -29,6 +30,7 @@ from hermitcore.discovery.source_normalizer import (
     LegacySourceUnitNormalizer,
     detect_source_language,
 )
+from hermitcore.languages.common.lexer import LexicalScanArtifacts
 from hermitcore.models.audit import AuditResult, ComponentSection
 from hermitcore.models.finding import Finding
 from hermitcore.reporting.sarif_report import build_sarif_payload
@@ -96,6 +98,13 @@ class ConsolidatedHexagonalSummary:
     diagnostics_count: int
 
 
+def _encode_cached_lines(lines: Sequence[str]) -> bytes:
+    """Serialize in-memory source lines deterministically to UTF-8 bytes without disk I/O."""
+    if not lines:
+        return b""
+    return ("\n".join(lines) + "\n").encode("utf-8")
+
+
 @dataclass(frozen=True, slots=True)
 class HexagonalStaticAuditStage:
     """Stateless service executing normalized unit ingestion and deterministic rule evaluation."""
@@ -108,6 +117,7 @@ class HexagonalStaticAuditStage:
         workspace_root: Path,
         config: HexagonalAuditStageConfig | None = None,
         candidate_relative_paths: Sequence[str] | None = None,
+        cached_raw_lines_by_path: Mapping[str, Sequence[str]] | None = None,
     ) -> HexagonalAuditStageOutcome:
         """Analyze supported source files under `workspace_root` in strictly read-only mode."""
         effective_config = config or HexagonalAuditStageConfig()
@@ -124,7 +134,12 @@ class HexagonalStaticAuditStage:
         io_diagnostics: list[ParseDiagnostic] = []
 
         for rel_path in rel_paths:
-            unit, read_diag = self._ingest_single_file(resolved_root, rel_path, normalizer)
+            unit, read_diag = self._ingest_single_file(
+                resolved_root,
+                rel_path,
+                normalizer,
+                cached_raw_lines_by_path=cached_raw_lines_by_path,
+            )
             if read_diag is not None:
                 io_diagnostics.append(read_diag)
             elif unit is not None:
@@ -225,6 +240,7 @@ class HexagonalStaticAuditStage:
         resolved_root: Path,
         rel_posix: str,
         normalizer: LegacySourceUnitNormalizer,
+        cached_raw_lines_by_path: Mapping[str, Sequence[str]] | None = None,
     ) -> tuple[NormalizedSourceUnit | None, ParseDiagnostic | None]:
         candidate_path = (resolved_root / rel_posix).resolve()
         try:
@@ -240,6 +256,13 @@ class HexagonalStaticAuditStage:
                     recoverable=False,
                 ),
             )
+
+        if cached_raw_lines_by_path:
+            cached_lines = cached_raw_lines_by_path.get(str(candidate_path))
+            if cached_lines is None:
+                cached_lines = cached_raw_lines_by_path.get(rel_posix)
+            if cached_lines is not None:
+                return (normalizer.normalize(rel_posix, _encode_cached_lines(cached_lines)), None)
 
         try:
             raw_bytes = candidate_path.read_bytes()
@@ -265,6 +288,7 @@ def execute_and_consolidate_hexagonal_stage(
     stage: HexagonalStaticAuditStage | None = None,
     config: HexagonalAuditStageConfig | None = None,
     candidate_relative_paths: Sequence[str] | None = None,
+    cached_raw_lines_by_path: Mapping[str, Sequence[str]] | None = None,
 ) -> tuple[HexagonalAuditStageOutcome, ConsolidatedHexagonalSummary]:
     """Run HexagonalStaticAuditStage and merge enabled findings into `consolidator`."""
     active_stage = stage or HexagonalStaticAuditStage()
@@ -272,6 +296,7 @@ def execute_and_consolidate_hexagonal_stage(
         workspace_root=workspace_root,
         config=config,
         candidate_relative_paths=candidate_relative_paths,
+        cached_raw_lines_by_path=cached_raw_lines_by_path,
     )
 
     accepted_count = 0
@@ -319,9 +344,16 @@ def run_default_unit_rule_stage(
     config: AuditConfig,
     result: AuditResult,
     consolidator: AuditConsolidator,
+    context: AnalysisContext | None = None,
 ) -> ConsolidatedHexagonalSummary:
     """Execute the non-overlapping normalized unit rules and register their summary section."""
     discovered_rel_paths = [df.relative_path for df in result.discovered_files] if result.discovered_files else None
+    cached_lines: Mapping[str, Sequence[str]] | None = None
+    if context is not None:
+        lex_art = context.shared_artifacts.get("c_family_lexical")
+        if isinstance(lex_art, LexicalScanArtifacts) and lex_art.raw_lines_by_file:
+            cached_lines = lex_art.raw_lines_by_file
+
     stage_cfg = HexagonalAuditStageConfig(
         target_standard=getattr(config, "target_standard", "c++17") or "c++17",
         enabled_rule_ids=frozenset({"INC-MISSING-GUARD"}),
@@ -333,6 +365,7 @@ def run_default_unit_rule_stage(
         consolidator=consolidator,
         config=stage_cfg,
         candidate_relative_paths=discovered_rel_paths,
+        cached_raw_lines_by_path=cached_lines,
     )
     consolidator.add_section(
         ComponentSection(

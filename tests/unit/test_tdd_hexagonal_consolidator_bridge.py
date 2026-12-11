@@ -7,11 +7,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
 
-from hermitcore.application.hexagonal_audit_stage import HexagonalAuditStageConfig
-from hermitcore.application.hexagonal_consolidator_bridge import (
-    execute_and_consolidate_hexagonal_stage,
-    export_audit_result_to_sarif,
-)
+from hermitcore.analyzers.unit_rule_stage import HexagonalAuditStageConfig
+from hermitcore.analyzers.unit_rule_stage import execute_and_consolidate_hexagonal_stage
+from hermitcore.reporting.sarif_report import export_audit_result_to_sarif
 from hermitcore.config import AuditConfig, RuleOverride
 from hermitcore.core.consolidator import AuditConsolidator
 from hermitcore.models.audit import AuditResult

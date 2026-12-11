@@ -211,6 +211,33 @@ def build_parser() -> argparse.ArgumentParser:
         default=False,
         help="Log only errors and print final summary.",
     )
+    scan_p.add_argument(
+        "--log-level",
+        type=str.upper,
+        choices=["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"],
+        default=None,
+        help="Explicit console log level (overrides --verbose/--quiet).",
+    )
+    scan_p.add_argument(
+        "--trace-rule",
+        action="append",
+        default=[],
+        metavar="RULE_ID",
+        help="Trace evaluation of a specific rule ID (repeatable; enables metadata/debug.jsonl).",
+    )
+    scan_p.add_argument(
+        "--trace-file",
+        action="append",
+        default=[],
+        metavar="SUBSTR",
+        help="Trace rule evaluation for files whose path contains SUBSTR (repeatable; enables metadata/debug.jsonl).",
+    )
+    scan_p.add_argument(
+        "--debug-jsonl",
+        action="store_true",
+        default=False,
+        help="Emit structured JSON Lines debug and trace log to <run_dir>/metadata/debug.jsonl.",
+    )
 
     # validate
     val_p = subparsers.add_parser(
@@ -597,7 +624,11 @@ def _cmd_scan(args: argparse.Namespace, sess: SessionActivityLogger) -> int:
             "anonymize_paths": bool(cfg.anonymize_paths),
         },
     )
-    logger = configure_logging(verbose=args.verbose, quiet=args.quiet)
+    log_level_arg = getattr(args, "log_level", None)
+    trace_rules_arg = tuple(getattr(args, "trace_rule", ()) or ())
+    trace_files_arg = tuple(getattr(args, "trace_file", ()) or ())
+    debug_jsonl_arg = bool(getattr(args, "debug_jsonl", False))
+    logger = configure_logging(verbose=args.verbose, quiet=args.quiet, log_level=log_level_arg)
     try:
         result, run_dir = run_audit_pipeline(
             root=root,
@@ -606,6 +637,10 @@ def _cmd_scan(args: argparse.Namespace, sess: SessionActivityLogger) -> int:
             logger=logger,
             verbose=args.verbose,
             quiet=args.quiet,
+            log_level=log_level_arg,
+            trace_rules=trace_rules_arg,
+            trace_files=trace_files_arg,
+            debug_jsonl=debug_jsonl_arg,
         )
     except UnsafePathError as exc:
         sess.log_error("cli.scan_safety_error", exc)

@@ -53,7 +53,6 @@ STDLIB_ONLY_PACKAGES: tuple[str, ...] = (
     "knowledge",
     "rules",
     "util",
-    "application",
 )
 
 FORBIDDEN_NETWORK_AND_LLM_ROOTS: frozenset[str] = frozenset(
@@ -308,3 +307,8 @@ def test_reporting_does_not_depend_on_application() -> None:
                     violations.append(f"{rel}:{node.lineno} imports from '{node.module}'")
 
     assert not violations, "Reporting -> application dependency detected:\n" + "\n".join(violations)
+def test_no_legacy_hexagonal_layers_remain() -> None:
+    """Path A architecture guard: legacy partial hexagonal layers must stay consolidated."""
+    forbidden_dirs = ("domain", "application", "adapters")
+    present = [name for name in forbidden_dirs if (SRC_ROOT / name).exists()]
+    assert not present, f"Legacy hexagonal layer directory(ies) reintroduced: {present}"

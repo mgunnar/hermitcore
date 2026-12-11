@@ -4,11 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from hermitcore.adapters.cache.sqlite_cache import SqliteIncrementalCache
-from hermitcore.application.hexagonal_audit_stage import (
-    HexagonalAuditStageConfig,
-    HexagonalStaticAuditStage,
-)
+from hermitcore.cache import SqliteIncrementalCache
+from hermitcore.analyzers.unit_rule_stage import HexagonalAuditStageConfig, HexagonalStaticAuditStage
 from tests.fixtures.workspace_harness import SyntheticWorkspaceBuilder
 
 

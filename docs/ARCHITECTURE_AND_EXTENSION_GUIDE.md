@@ -62,3 +62,7 @@ Regras permanentes, invariantes AST e histórico de releases estão documentados
    - `analyze(context: AnalysisContext, consolidator: AuditConsolidator) -> None`.
 2. Configure as extensões da linguagem em `config.py` (`analyzed_extensions`) caso ainda não existam.
 3. Registre o módulo em `build_default_registry()` (`core/registry.py`) e adicione testes unitários de isolamento garantindo que regras de uma linguagem não sejam aplicadas indevidamente a outra.
+
+## Pipeline de Regras e Autoria Extensível
+
+Consulte [RULE_PIPELINE_AND_AUTHORING.md](RULE_PIPELINE_AND_AUTHORING.md) para o fluxo de 6 estágios, validação de Rule Packs JSON externos, registro declarativo `@register_unit_rule` e flags de trace (`--trace-rule`, `--trace-file`, `--debug-jsonl`).

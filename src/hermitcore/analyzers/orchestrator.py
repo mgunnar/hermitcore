@@ -199,7 +199,7 @@ def run_analyzers_stage(
     with StageTimer(stage_log, "post_graph_c_family"):
         run_post_graph_c_family_passes(context, consolidator, c_art, _prog)
     with StageTimer(stage_log, "unit_rule_stage"):
-        run_default_unit_rule_stage(root, config, result, consolidator)
+        run_default_unit_rule_stage(root, config, result, consolidator, context=context)
 
     with StageTimer(stage_log, "technology_plugins"):
         _run_technology_plugins(active_registry, context, consolidator, _prog)

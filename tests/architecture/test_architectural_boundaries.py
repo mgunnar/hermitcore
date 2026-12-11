@@ -53,6 +53,7 @@ STDLIB_ONLY_PACKAGES: tuple[str, ...] = (
     "knowledge",
     "rules",
     "util",
+    "application",
 )
 
 FORBIDDEN_NETWORK_AND_LLM_ROOTS: frozenset[str] = frozenset(
@@ -206,3 +207,104 @@ def test_auditor_core_has_zero_network_or_llm_dependencies() -> None:
             violations.append(f"{rel}: forbidden network/LLM import(s) {sorted(forbidden)}")
 
     assert not violations, "Offline/deterministic verdict boundary violated:\n" + "\n".join(violations)
+def _resolve_module_name(py_file: Path) -> str:
+    rel = py_file.relative_to(SRC_ROOT)
+    parts = rel.with_suffix("").parts
+    if parts == ("__init__",):
+        return "hermitcore"
+    if parts[-1] == "__init__":
+        return "hermitcore." + ".".join(parts[:-1])
+    return "hermitcore." + ".".join(parts)
+
+
+def _find_internal_import_cycles() -> list[list[str]]:
+    """Detect strongly connected components (import cycles) inside src/hermitcore via Tarjan SCC."""
+    graph: dict[str, set[str]] = {}
+    for py_file in _iter_python_files(SRC_ROOT):
+        mod_name = _resolve_module_name(py_file)
+        deps = graph.setdefault(mod_name, set())
+        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+        is_pkg_init = py_file.name == "__init__.py"
+        base_parts = mod_name.split(".") if is_pkg_init else mod_name.split(".")[:-1]
+
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name == "hermitcore" or alias.name.startswith("hermitcore."):
+                        deps.add(alias.name)
+            elif isinstance(node, ast.ImportFrom):
+                target: str | None = None
+                if node.level == 0 and node.module:
+                    if node.module == "hermitcore" or node.module.startswith("hermitcore."):
+                        target = node.module
+                elif node.level > 0:
+                    up = node.level - 1
+                    prefix = base_parts[: len(base_parts) - up] if up < len(base_parts) else []
+                    parts = prefix + ([node.module] if node.module else [])
+                    candidate = ".".join(parts)
+                    if candidate == "hermitcore" or candidate.startswith("hermitcore."):
+                        target = candidate
+                if target and target != mod_name:
+                    deps.add(target)
+
+    index = 0
+    indices: dict[str, int] = {}
+    lowlink: dict[str, int] = {}
+    stack: list[str] = []
+    on_stack: set[str] = set()
+    cycles: list[list[str]] = []
+
+    def strongconnect(v: str) -> None:
+        nonlocal index
+        indices[v] = lowlink[v] = index
+        index += 1
+        stack.append(v)
+        on_stack.add(v)
+
+        for w in sorted(graph.get(v, ())):
+            if w not in indices:
+                strongconnect(w)
+                lowlink[v] = min(lowlink[v], lowlink[w])
+            elif w in on_stack:
+                lowlink[v] = min(lowlink[v], indices[w])
+
+        if lowlink[v] == indices[v]:
+            scc: list[str] = []
+            while True:
+                w = stack.pop()
+                on_stack.remove(w)
+                scc.append(w)
+                if w == v:
+                    break
+            if len(scc) > 1:
+                cycles.append(sorted(scc))
+
+    for node in sorted(graph):
+        if node not in indices:
+            strongconnect(node)
+
+    return cycles
+
+
+def test_no_internal_import_cycles() -> None:
+    """Acyclic Dependencies Principle: src/hermitcore must contain zero internal import cycles."""
+    cycles = _find_internal_import_cycles()
+    formatted = [" <-> ".join(cycle) for cycle in cycles]
+    assert not cycles, "Internal import cycle(s) detected:\n" + "\n".join(formatted)
+def test_reporting_does_not_depend_on_application() -> None:
+    """Reporting layer must consume models/core directly and never import application/."""
+    violations: list[str] = []
+
+    for py_file in _iter_python_files(SRC_ROOT / "reporting"):
+        rel = py_file.relative_to(SRC_ROOT).as_posix()
+        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=rel)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name == "hermitcore.application" or alias.name.startswith("hermitcore.application."):
+                        violations.append(f"{rel}:{node.lineno} imports '{alias.name}'")
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                if node.module == "hermitcore.application" or node.module.startswith("hermitcore.application."):
+                    violations.append(f"{rel}:{node.lineno} imports from '{node.module}'")
+
+    assert not violations, "Reporting -> application dependency detected:\n" + "\n".join(violations)

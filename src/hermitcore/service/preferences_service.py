@@ -2,22 +2,21 @@
 
 from __future__ import annotations
 
-from hermitcore.service._shared import (
-    EnvironmentInfoDTO,
-    Path,
-    ScanRequest,
-    WorkspacePreferencesDTO,
-    build_config_from_request,
+from pathlib import Path
+
+from hermitcore.history import (
     export_preferences_json,
-    get_active_session,
     import_preferences_json,
-    is_pdf_backend_available,
     load_preferences,
-    normalize_theme_mode,
     preferences_path,
     run_environment_diagnostics,
     save_preferences,
 )
+from hermitcore.reporting.pdf_capabilities import is_pdf_backend_available
+from hermitcore.service._shared import build_config_from_request
+from hermitcore.service.contracts import EnvironmentInfoDTO, ScanRequest, WorkspacePreferencesDTO
+from hermitcore.session_log import get_active_session
+from hermitcore.themes import normalize_theme_mode
 
 class WorkspacePreferencesService:
     """Service managing environment diagnostics, workspace preferences, and JSON/TOML settings."""

@@ -4,25 +4,25 @@ from __future__ import annotations
 
 from hermitcore.service.contracts import WorkspacePreferencesProtocol
 from hermitcore.service.preferences_service import WorkspacePreferencesService
-from hermitcore.service._shared import (
-    ComponentRegistry,
-    ConfigError,
-    Path,
+from pathlib import Path
+
+from hermitcore.analyzers.effort import format_hours_friendly
+from hermitcore.analyzers.risk_readiness import extract_upgrade_verdict_from_result
+from hermitcore.config import ConfigError
+from hermitcore.core.registry import ComponentRegistry
+from hermitcore.models.finding import VALID_SEVERITIES
+from hermitcore.pipeline import run_audit_pipeline
+from hermitcore.reporting.pdf_capabilities import is_pdf_backend_available
+from hermitcore.service._shared import build_config_from_request
+from hermitcore.service.contracts import (
     ProgressCallback,
     ScanJobResult,
     ScanProgressEvent,
     ScanRequest,
     ScanValidationResult,
-    UnsafePathError,
-    VALID_SEVERITIES,
-    build_config_from_request,
-    extract_upgrade_verdict_from_result,
-    format_hours_friendly,
-    get_active_session,
-    is_pdf_backend_available,
-    run_audit_pipeline,
-    validate_output_outside_roots,
 )
+from hermitcore.session_log import get_active_session
+from hermitcore.util.safe_paths import UnsafePathError, validate_output_outside_roots
 
 class ScanExecutionService:
     """Service validating scan requests and executing read-only audit runs."""

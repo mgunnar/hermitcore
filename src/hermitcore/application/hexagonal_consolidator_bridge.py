@@ -17,9 +17,8 @@ from hermitcore.application.hexagonal_audit_stage import (
 )
 from hermitcore.core.consolidator import AuditConsolidator
 from hermitcore.core.pipeline_contracts import IncrementalCachePort, UnitRuleEvaluatorPort
-from hermitcore.models.audit import AuditResult
 from hermitcore.models.finding import Finding
-from hermitcore.reporting.sarif_report import write_sarif_report
+from hermitcore.reporting.sarif_report import export_audit_result_to_sarif, write_sarif_report
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -89,19 +88,3 @@ def build_default_hexagonal_stage(
     if rules is None:
         return HexagonalStaticAuditStage(cache=cache)
     return HexagonalStaticAuditStage(rules=rules, cache=cache)
-
-
-def export_audit_result_to_sarif(
-    audit_result: AuditResult,
-    run_dir: Path,
-    audited_roots: list[Path],
-    tool_version: str = "0.2.0",
-) -> Path:
-    """Write `sarif/hermitcore_report.sarif` inside `run_dir` after validating root boundaries."""
-    sarif_subdir = run_dir / "sarif"
-    return write_sarif_report(
-        audit_result=audit_result,
-        output_dir=sarif_subdir,
-        authorized_roots=audited_roots,
-        tool_version=tool_version,
-    )

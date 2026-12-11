@@ -2,46 +2,50 @@
 
 from __future__ import annotations
 
-from hermitcore.service._shared import (
+from pathlib import Path
+from typing import Any
+
+from hermitcore.analyzers.effort import (
+    format_hours_breakdown,
+    format_hours_friendly,
+    parse_range_to_hours,
+)
+from hermitcore.history import (
+    compare_audits,
+    diff_scan_parameters,
+    filter_comparable_runs,
+    list_audit_runs,
+    load_preferences,
+)
+from hermitcore.models.finding import VALID_SEVERITIES
+from hermitcore.reporting.html_report import export_html_for_audit_dir
+from hermitcore.reporting.pdf_report import export_pdfs_for_audit_dir
+from hermitcore.reporting.report_model import build_canonical_report_model_from_inventory
+from hermitcore.rules import get_rule_references
+from hermitcore.rules.explanations import get_rule_explanation
+from hermitcore.service._shared import _read_json_dict
+from hermitcore.service.contracts import (
     AffectedFileSummaryDTO,
-    Any,
     AuditDetailView,
     AuditRunOverview,
     ComparisonDeltaDTO,
     ComponentSectionDTO,
     EvidenceDTO,
     FindingItemDTO,
-    Path,
     ProgressTimelinePointDTO,
     ProjectProgressSummaryDTO,
     RoadmapTaskDTO,
     SourceAnnotationDTO,
     SourceFileViewDTO,
-    UnsafePathError,
-    VALID_SEVERITIES,
-    _read_json_dict,
-    _start_session,
-    annotations,
-    build_canonical_report_model_from_inventory,
-    canonical_key,
-    compare_audits,
-    diff_scan_parameters,
-    export_html_for_audit_dir,
-    export_pdfs_for_audit_dir,
-    filter_comparable_runs,
-    format_hours_breakdown,
-    format_hours_friendly,
-    get_active_session,
-    get_rule_explanation,
-    get_rule_references,
-    install_unhandled_exception_hooks,
-    is_subpath_or_equal,
-    list_audit_runs,
-    load_preferences,
-    parse_range_to_hours,
-    read_text_safely,
-    validate_audit_directory,
 )
+from hermitcore.session_log import (
+    get_active_session,
+    install_unhandled_exception_hooks,
+    start_session as _start_session,
+)
+from hermitcore.util.encoding import read_text_safely
+from hermitcore.util.safe_paths import UnsafePathError, canonical_key, is_subpath_or_equal
+from hermitcore.validator import validate_audit_directory
 
 class AuditQueryService:
     """Service querying audit history, findings, annotated source code, and session logs."""

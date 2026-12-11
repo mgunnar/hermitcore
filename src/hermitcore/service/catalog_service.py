@@ -3,26 +3,21 @@
 from __future__ import annotations
 
 from hermitcore.core.registry import build_default_registry
-from hermitcore.service._shared import (
-    Any,
-    CatalogInfoDTO,
-    ComponentRegistry,
-    LANGUAGE_STANDARD_TIMELINES,
-    QT_STRATEGY_LABELS,
-    RuleCatalogEntryDTO,
-    VALID_MIGRATION_MODES,
-    VALID_MISRA_PROFILES,
-    VALID_QT_STRATEGIES,
-    VALID_SEVERITIES,
-    __tool_name__,
-    __version__,
-    get_active_session,
-    get_rule_explanation,
-    list_theme_entries,
-    load_preferences,
-    re,
-    save_preferences,
-)
+import re
+from typing import Any
+
+from hermitcore import __tool_name__, __version__
+from hermitcore.config import VALID_MIGRATION_MODES
+from hermitcore.core.registry import ComponentRegistry
+from hermitcore.history import load_preferences, save_preferences
+from hermitcore.languages.common.standards import LANGUAGE_STANDARD_TIMELINES
+from hermitcore.models.finding import VALID_SEVERITIES
+from hermitcore.plugins.misra_iso.plugin import VALID_MISRA_PROFILES
+from hermitcore.plugins.qt.plugin import QT_STRATEGY_LABELS, VALID_QT_STRATEGIES
+from hermitcore.rules.explanations import get_rule_explanation
+from hermitcore.service.contracts import CatalogInfoDTO, RuleCatalogEntryDTO
+from hermitcore.session_log import get_active_session
+from hermitcore.themes import list_theme_entries
 
 class RuleCatalogService:
     """Service managing built-in rule definitions, overrides, and custom lexical rules."""

@@ -1,0 +1,334 @@
+{
+  "ast_structure": {
+    "src/hermitcore/pipeline.py": {
+      "relative_path": "src/hermitcore/pipeline.py",
+      "functions": [
+        {
+          "name": "derive_project_slug",
+          "lineno": 31,
+          "args": [
+            "root"
+          ],
+          "kwonlyargs": [
+            "anonymize_paths"
+          ],
+          "returns": "str"
+        },
+        {
+          "name": "create_unique_run_dir",
+          "lineno": 43,
+          "args": [
+            "output_parent",
+            "audited_roots"
+          ],
+          "kwonlyargs": [
+            "project_slug"
+          ],
+          "returns": "tuple[str, Path]"
+        },
+        {
+          "name": "run_audit_pipeline",
+          "lineno": 68,
+          "args": [
+            "root",
+            "output_parent",
+            "config",
+            "logger",
+            "verbose",
+            "quiet",
+            "registry",
+            "on_progress"
+          ],
+          "kwonlyargs": [],
+          "returns": "tuple[AuditResult, Path]"
+        }
+      ],
+      "classes": []
+    },
+    "src/hermitcore/analyzers/orchestrator.py": {
+      "relative_path": "src/hermitcore/analyzers/orchestrator.py",
+      "functions": [
+        {
+          "name": "run_analyzers_stage",
+          "lineno": 31,
+          "args": [
+            "root",
+            "authorized_roots",
+            "config",
+            "catalog",
+            "result",
+            "logger",
+            "registry",
+            "on_progress"
+          ],
+          "kwonlyargs": [],
+          "returns": "None"
+        }
+      ],
+      "classes": []
+    },
+    "src/hermitcore/reporting/writer.py": {
+      "relative_path": "src/hermitcore/reporting/writer.py",
+      "functions": [
+        {
+          "name": "write_all_reports",
+          "lineno": 24,
+          "args": [
+            "run_dir",
+            "audited_roots",
+            "config",
+            "catalog",
+            "result",
+            "logger",
+            "on_progress"
+          ],
+          "kwonlyargs": [],
+          "returns": "None"
+        }
+      ],
+      "classes": []
+    },
+    "src/hermitcore/core/consolidator.py": {
+      "relative_path": "src/hermitcore/core/consolidator.py",
+      "functions": [],
+      "classes": [
+        {
+          "name": "AuditConsolidator",
+          "lineno": 18,
+          "methods": [
+            "register_rules",
+            "is_rule_enabled",
+            "findings_for_component",
+            "effective_severity",
+            "_finding_dedup_key",
+            "_edge_dedup_key",
+            "_unresolved_key",
+            "add_finding",
+            "add_edge",
+            "add_unresolved_reference",
+            "add_section",
+            "finalize"
+          ]
+        }
+      ]
+    },
+    "src/hermitcore/service/contracts.py": {
+      "relative_path": "src/hermitcore/service/contracts.py",
+      "functions": [],
+      "classes": [
+        {
+          "name": "ScanRequest",
+          "lineno": 15,
+          "methods": [
+            "to_dict"
+          ]
+        },
+        {
+          "name": "ScanProgressEvent",
+          "lineno": 49,
+          "methods": []
+        },
+        {
+          "name": "ScanValidationResult",
+          "lineno": 61,
+          "methods": []
+        },
+        {
+          "name": "ScanJobResult",
+          "lineno": 70,
+          "methods": [
+            "to_dict"
+          ]
+        },
+        {
+          "name": "AuditRunOverview",
+          "lineno": 103,
+          "methods": [
+            "to_dict"
+          ]
+        },
+        {
+          "name": "EvidenceDTO",
+          "lineno": 134,
+          "methods": []
+        },
+        {
+          "name": "FindingItemDTO",
+          "lineno": 145,
+          "methods": []
+        },
+        {
+          "name": "RoadmapTaskDTO",
+          "lineno": 172,
+          "methods": []
+        },
+        {
+          "name": "AffectedFileSummaryDTO",
+          "lineno": 194,
+          "methods": []
+        },
+        {
+          "name": "SourceAnnotationDTO",
+          "lineno": 208,
+          "methods": []
+        },
+        {
+          "name": "SourceFileViewDTO",
+          "lineno": 229,
+          "methods": []
+        },
+        {
+          "name": "ProgressTimelinePointDTO",
+          "lineno": 243,
+          "methods": []
+        },
+        {
+          "name": "ProjectProgressSummaryDTO",
+          "lineno": 276,
+          "methods": []
+        },
+        {
+          "name": "RuleCatalogEntryDTO",
+          "lineno": 308,
+          "methods": []
+        },
+        {
+          "name": "WorkspacePreferencesDTO",
+          "lineno": 330,
+          "methods": []
+        },
+        {
+          "name": "ComponentSectionDTO",
+          "lineno": 364,
+          "methods": []
+        },
+        {
+          "name": "AuditDetailView",
+          "lineno": 381,
+          "methods": [
+            "to_dict"
+          ]
+        },
+        {
+          "name": "ComparisonDeltaDTO",
+          "lineno": 423,
+          "methods": [
+            "to_dict"
+          ]
+        },
+        {
+          "name": "ThemeDefinitionDTO",
+          "lineno": 445,
+          "methods": []
+        },
+        {
+          "name": "CatalogInfoDTO",
+          "lineno": 457,
+          "methods": []
+        },
+        {
+          "name": "EnvironmentInfoDTO",
+          "lineno": 477,
+          "methods": []
+        },
+        {
+          "name": "AuditBackendProtocol",
+          "lineno": 485,
+          "methods": [
+            "get_catalog_info",
+            "get_environment_info",
+            "validate_scan_request",
+            "preview_effective_config_toml",
+            "run_scan",
+            "list_history",
+            "load_audit_detail",
+            "filter_findings",
+            "read_markdown_report",
+            "export_pdf",
+            "export_html",
+            "compare_runs",
+            "get_project_progress",
+            "list_affected_files",
+            "read_source_file_annotated",
+            "get_workspace_preferences",
+            "save_workspace_preferences",
+            "save_app_settings",
+            "list_rule_definitions",
+            "save_rule_override",
+            "reset_rule_override",
+            "save_custom_rule",
+            "delete_custom_rule",
+            "export_settings_json",
+            "import_settings_json",
+            "validate_audit_dir",
+            "start_session",
+            "log_activity",
+            "log_error",
+            "get_session_log_path"
+          ]
+        }
+      ]
+    }
+  },
+  "runtime_signatures": {
+    "hermitcore.pipeline": {
+      "derive_project_slug": "(root: 'Path', *, anonymize_paths: 'bool' = False) -> 'str'",
+      "create_unique_run_dir": "(output_parent: 'Path', audited_roots: 'list[Path]', *, project_slug: 'str' = '') -> 'tuple[str, Path]'",
+      "run_audit_pipeline": "(root: 'Path', output_parent: 'Path', config: 'AuditConfig', logger: 'logging.Logger | None' = None, verbose: 'bool' = False, quiet: 'bool' = False, registry: 'ComponentRegistry | None' = None, on_progress: 'Callable[[str, str, float], None] | None' = None) -> 'tuple[AuditResult, Path]'"
+    },
+    "hermitcore.analyzers.orchestrator": {
+      "run_analyzers_stage": "(root: 'Path', authorized_roots: 'list[Path]', config: 'AuditConfig', catalog: 'LoadedCatalog', result: 'AuditResult', logger: 'logging.Logger', registry: 'ComponentRegistry | None' = None, on_progress: 'Callable[[str, str, float], None] | None' = None) -> 'None'"
+    },
+    "hermitcore.reporting.writer": {
+      "write_all_reports": "(run_dir: 'Path', audited_roots: 'list[Path]', config: 'AuditConfig', catalog: 'LoadedCatalog', result: 'AuditResult', logger: 'logging.Logger', on_progress: 'Callable[[str, str, float], None] | None' = None) -> 'None'"
+    },
+    "hermitcore.core.consolidator": {
+      "AuditConsolidator.register_rules": "(self, rules: 'Iterable[RuleDefinition]') -> 'None'",
+      "AuditConsolidator.is_rule_enabled": "(self, rule_id: 'str') -> 'bool'",
+      "AuditConsolidator.findings_for_component": "(self, origin_component: 'str') -> 'list[Finding]'",
+      "AuditConsolidator.effective_severity": "(self, rule_id: 'str', fallback: 'str') -> 'str'",
+      "AuditConsolidator.add_finding": "(self, finding: 'Finding', dedup_key: 'tuple[str, tuple[str, ...], tuple[str, ...]] | None' = None) -> 'Finding | None'",
+      "AuditConsolidator.add_edge": "(self, edge: 'DependencyEdge') -> 'DependencyEdge'",
+      "AuditConsolidator.add_unresolved_reference": "(self, ref: 'UnresolvedReference') -> 'None'",
+      "AuditConsolidator.add_section": "(self, section: 'ComponentSection') -> 'None'",
+      "AuditConsolidator.finalize": "(self) -> 'None'"
+    },
+    "hermitcore.service.contracts": {
+      "ScanRequest.to_dict": "(self) -> 'dict[str, Any]'",
+      "ScanJobResult.to_dict": "(self) -> 'dict[str, Any]'",
+      "AuditRunOverview.to_dict": "(self) -> 'dict[str, Any]'",
+      "AuditDetailView.to_dict": "(self) -> 'dict[str, Any]'",
+      "ComparisonDeltaDTO.to_dict": "(self) -> 'dict[str, Any]'",
+      "AuditBackendProtocol.get_catalog_info": "(self) -> 'CatalogInfoDTO'",
+      "AuditBackendProtocol.get_environment_info": "(self) -> 'EnvironmentInfoDTO'",
+      "AuditBackendProtocol.validate_scan_request": "(self, request: 'ScanRequest') -> 'ScanValidationResult'",
+      "AuditBackendProtocol.preview_effective_config_toml": "(self, request: 'ScanRequest') -> 'str'",
+      "AuditBackendProtocol.run_scan": "(self, request: 'ScanRequest', on_progress: 'ProgressCallback | None' = None) -> 'ScanJobResult'",
+      "AuditBackendProtocol.list_history": "(self, output_dir: 'str') -> 'list[AuditRunOverview]'",
+      "AuditBackendProtocol.load_audit_detail": "(self, audit_dir: 'str') -> 'AuditDetailView'",
+      "AuditBackendProtocol.filter_findings": "(self, detail: 'AuditDetailView', *, severity: 'str' = 'ALL', component: 'str' = 'ALL', search: 'str' = '') -> 'list[FindingItemDTO]'",
+      "AuditBackendProtocol.read_markdown_report": "(self, audit_dir: 'str', relative_name: 'str') -> 'str'",
+      "AuditBackendProtocol.export_pdf": "(self, audit_dir: 'str', *, mode: 'str' = 'all', view: 'str' = 'full') -> 'list[str]'",
+      "AuditBackendProtocol.export_html": "(self, audit_dir: 'str') -> 'str'",
+      "AuditBackendProtocol.compare_runs": "(self, baseline_dir: 'str', current_dir: 'str') -> 'ComparisonDeltaDTO'",
+      "AuditBackendProtocol.get_project_progress": "(self, output_dir: 'str') -> 'ProjectProgressSummaryDTO'",
+      "AuditBackendProtocol.list_affected_files": "(self, audit_dir: 'str') -> 'list[AffectedFileSummaryDTO]'",
+      "AuditBackendProtocol.read_source_file_annotated": "(self, audit_dir: 'str', file_path: 'str', *, max_mb: 'float' = 16.0) -> 'SourceFileViewDTO'",
+      "AuditBackendProtocol.get_workspace_preferences": "(self) -> 'WorkspacePreferencesDTO'",
+      "AuditBackendProtocol.save_workspace_preferences": "(self, root_path: 'str', output_dir: 'str') -> 'None'",
+      "AuditBackendProtocol.save_app_settings": "(self, settings: 'WorkspacePreferencesDTO') -> 'WorkspacePreferencesDTO'",
+      "AuditBackendProtocol.list_rule_definitions": "(self) -> 'list[RuleCatalogEntryDTO]'",
+      "AuditBackendProtocol.save_rule_override": "(self, rule_id: 'str', *, enabled: 'bool', severity_override: 'str' = '', display_name: 'str' = '', justification: 'str' = '', why_problem: 'str' = '', recommendation: 'str' = '') -> 'tuple[bool, str, list[RuleCatalogEntryDTO]]'",
+      "AuditBackendProtocol.reset_rule_override": "(self, rule_id: 'str | None' = None) -> 'list[RuleCatalogEntryDTO]'",
+      "AuditBackendProtocol.save_custom_rule": "(self, rule_data: 'dict[str, Any]') -> 'tuple[bool, str, list[RuleCatalogEntryDTO]]'",
+      "AuditBackendProtocol.delete_custom_rule": "(self, rule_id: 'str') -> 'list[RuleCatalogEntryDTO]'",
+      "AuditBackendProtocol.export_settings_json": "(self, target_path: 'str') -> 'str'",
+      "AuditBackendProtocol.import_settings_json": "(self, source_path: 'str') -> 'WorkspacePreferencesDTO'",
+      "AuditBackendProtocol.validate_audit_dir": "(self, audit_dir: 'str') -> 'tuple[bool, list[str]]'",
+      "AuditBackendProtocol.start_session": "(self, mode: 'str' = 'service', details: 'dict[str, Any] | None' = None) -> 'str'",
+      "AuditBackendProtocol.log_activity": "(self, event: 'str', message: 'str' = '', details: 'dict[str, Any] | None' = None, level: 'str' = 'INFO') -> 'None'",
+      "AuditBackendProtocol.log_error": "(self, event: 'str', message: 'str' = '', error_type: 'str' = '', details: 'dict[str, Any] | None' = None) -> 'None'",
+      "AuditBackendProtocol.get_session_log_path": "(self) -> 'str'"
+    }
+  }
+}

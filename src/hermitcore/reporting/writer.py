@@ -15,10 +15,9 @@ from hermitcore.models.audit import AuditResult
 from hermitcore.reporting.csv_report import write_csv_reports
 from hermitcore.reporting.html_report import export_html_for_audit_dir
 from hermitcore.reporting.json_report import write_json_reports
-from hermitcore.reporting.markdown import synthesize_roadmap_and_questions, write_markdown_reports
-from hermitcore.application.hexagonal_consolidator_bridge import (
-    export_audit_result_to_sarif,
-)
+from hermitcore.reporting.markdown import write_markdown_reports
+from hermitcore.reporting.planning import synthesize_roadmap_and_questions
+from hermitcore.reporting.sarif_report import export_audit_result_to_sarif
 from hermitcore.reporting.patch_suggestions import write_suggested_patches
 from hermitcore.rules import LoadedCatalog
 from hermitcore.util.safe_paths import validate_output_outside_roots

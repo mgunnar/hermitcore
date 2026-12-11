@@ -1,94 +1,14 @@
-"""Concrete, pure-Python implementation of `AuditBackendProtocol` (zero GUI/network/subprocess dependencies)."""
+"""Shared service helpers for JSON loading and ScanRequest-to-AuditConfig translation."""
 
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 from typing import Any
 
-from hermitcore import __tool_name__, __version__
-from hermitcore.config import (
-    VALID_MIGRATION_MODES,
-    AuditConfig,
-    ConfigError,
-    RuleOverride,
-    load_config,
-)
-from hermitcore.core.registry import ComponentRegistry, build_default_registry
-from hermitcore.history import (
-    compare_audits,
-    diff_scan_parameters,
-    export_preferences_json,
-    filter_comparable_runs,
-    import_preferences_json,
-    list_audit_runs,
-    load_preferences,
-    preferences_path,
-    run_environment_diagnostics,
-    save_preferences,
-)
-from hermitcore.languages.common.standards import LANGUAGE_STANDARD_TIMELINES
-from hermitcore.models.finding import VALID_SEVERITIES
-from hermitcore.analyzers.effort import (
-    format_hours_breakdown,
-    format_hours_friendly,
-    format_hours_range,
-    parse_range_to_hours,
-)
-from hermitcore.analyzers.risk_readiness import (
-    extract_upgrade_verdict_from_inventory,
-    extract_upgrade_verdict_from_result,
-)
-from hermitcore.pipeline import run_audit_pipeline
-from hermitcore.plugins.misra_iso.plugin import VALID_MISRA_PROFILES
-from hermitcore.plugins.qt.plugin import QT_STRATEGY_LABELS, VALID_QT_STRATEGIES
-from hermitcore.reporting.html_report import export_html_for_audit_dir
-from hermitcore.reporting.report_model import build_canonical_report_model_from_inventory
-from hermitcore.reporting.stack_summary import summarize_detected_stack
-from hermitcore.reporting.pdf_report import (
-    export_pdfs_for_audit_dir,
-    is_pdf_backend_available,
-)
-from hermitcore.rules import get_rule_references, load_catalog
-from hermitcore.rules.explanations import get_rule_explanation
-from hermitcore.session_log import (
-    get_active_session,
-    install_unhandled_exception_hooks,
-    start_session as _start_session,
-)
-from hermitcore.themes import list_theme_entries, normalize_theme_mode
-from hermitcore.service.contracts import (
-    AffectedFileSummaryDTO,
-    AuditDetailView,
-    AuditRunOverview,
-    CatalogInfoDTO,
-    ComparisonDeltaDTO,
-    ComponentSectionDTO,
-    EnvironmentInfoDTO,
-    EvidenceDTO,
-    FindingItemDTO,
-    ProgressCallback,
-    ProgressTimelinePointDTO,
-    ProjectProgressSummaryDTO,
-    RoadmapTaskDTO,
-    RuleCatalogEntryDTO,
-    ScanJobResult,
-    ScanProgressEvent,
-    ScanRequest,
-    ScanValidationResult,
-    SourceAnnotationDTO,
-    SourceFileViewDTO,
-    WorkspacePreferencesDTO,
-)
-from hermitcore.util.encoding import read_text_safely
-from hermitcore.util.safe_paths import (
-    UnsafePathError,
-    canonical_key,
-    is_subpath_or_equal,
-    validate_output_outside_roots,
-)
-from hermitcore.validator import validate_audit_directory
+from hermitcore.config import AuditConfig, RuleOverride, load_config
+from hermitcore.history import load_preferences
+from hermitcore.service.contracts import ScanRequest
 
 
 def _read_json_dict(path: Path) -> dict[str, Any]:

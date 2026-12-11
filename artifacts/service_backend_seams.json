@@ -1,0 +1,1427 @@
+{
+  "contracts": {
+    "relative_path": "src/hermitcore/service/contracts.py",
+    "total_lines": 591,
+    "top_functions": [],
+    "classes": [
+      {
+        "name": "ScanRequest",
+        "bases": [],
+        "lineno": 15,
+        "end_lineno": 45,
+        "fields": [
+          "root_path: str",
+          "output_dir: str",
+          "config_path: str",
+          "include_roots: list[str]",
+          "excludes: list[str]",
+          "migration_mode: str",
+          "source_language: str",
+          "target_language: str",
+          "source_standard: str",
+          "target_standard: str",
+          "target_toolchain: str",
+          "enabled_languages: list[str]",
+          "disabled_languages: list[str]",
+          "enabled_plugins: list[str]",
+          "disabled_plugins: list[str]",
+          "qt_strategy: str",
+          "misra_profile: str",
+          "generate_pdf: bool",
+          "pdf_mode: str",
+          "pdf_view: str",
+          "hash_binaries: bool",
+          "inspect_binaries: bool",
+          "anonymize_paths: bool",
+          "rule_overrides: dict[str, dict[str, Any]]",
+          "custom_rules: list[dict[str, Any]]"
+        ],
+        "methods": [
+          {
+            "name": "to_dict",
+            "is_public": true,
+            "lineno": 44,
+            "end_lineno": 45,
+            "loc": 2,
+            "signature": "def to_dict(self) -> dict[str, Any]",
+            "isp_slice": "AuditQueryService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          }
+        ]
+      },
+      {
+        "name": "ScanProgressEvent",
+        "bases": [],
+        "lineno": 49,
+        "end_lineno": 54,
+        "fields": [
+          "stage: str",
+          "message: str",
+          "percent: float"
+        ],
+        "methods": []
+      },
+      {
+        "name": "ScanValidationResult",
+        "bases": [],
+        "lineno": 61,
+        "end_lineno": 66,
+        "fields": [
+          "valid: bool",
+          "errors: list[str]",
+          "warnings: list[str]"
+        ],
+        "methods": []
+      },
+      {
+        "name": "ScanJobResult",
+        "bases": [],
+        "lineno": 70,
+        "end_lineno": 99,
+        "fields": [
+          "success: bool",
+          "audit_id: str",
+          "run_dir: str",
+          "exit_code: int",
+          "partial_audit: bool",
+          "duration_seconds: float",
+          "solutions_count: int",
+          "projects_count: int",
+          "files_analyzed: int",
+          "findings_total: int",
+          "by_severity: dict[str, int]",
+          "tasks_count: int",
+          "total_estimated_hours_min: float",
+          "total_estimated_hours_max: float",
+          "total_hours_friendly: str",
+          "html_report_path: str",
+          "pdf_files: list[str]",
+          "verdict_status: str",
+          "verdict_code: str",
+          "verdict_score: int",
+          "verdict_blockers: int",
+          "verdict_headline: str",
+          "verdict_effort_to_unblock: str",
+          "error_message: str"
+        ],
+        "methods": [
+          {
+            "name": "to_dict",
+            "is_public": true,
+            "lineno": 98,
+            "end_lineno": 99,
+            "loc": 2,
+            "signature": "def to_dict(self) -> dict[str, Any]",
+            "isp_slice": "AuditQueryService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          }
+        ]
+      },
+      {
+        "name": "AuditRunOverview",
+        "bases": [],
+        "lineno": 103,
+        "end_lineno": 130,
+        "fields": [
+          "audit_id: str",
+          "path: str",
+          "root_path: str",
+          "project_name: str",
+          "project_slug: str",
+          "started_at_local: str",
+          "completed_at_local: str",
+          "date_label: str",
+          "duration_seconds: float",
+          "solutions: int",
+          "projects: int",
+          "findings_total: int",
+          "by_severity: dict[str, int]",
+          "hours_friendly: str",
+          "partial: bool",
+          "has_pdf: bool",
+          "tool_version: str",
+          "sandbox_verified: bool",
+          "sandbox_label: str",
+          "migration_label: str",
+          "analysis_profile_hash: str",
+          "analysis_profile_label: str"
+        ],
+        "methods": [
+          {
+            "name": "to_dict",
+            "is_public": true,
+            "lineno": 129,
+            "end_lineno": 130,
+            "loc": 2,
+            "signature": "def to_dict(self) -> dict[str, Any]",
+            "isp_slice": "AuditQueryService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          }
+        ]
+      },
+      {
+        "name": "EvidenceDTO",
+        "bases": [],
+        "lineno": 134,
+        "end_lineno": 141,
+        "fields": [
+          "path: str",
+          "line_start: int | None",
+          "line_end: int | None",
+          "snippet: str",
+          "context: str"
+        ],
+        "methods": []
+      },
+      {
+        "name": "FindingItemDTO",
+        "bases": [],
+        "lineno": 145,
+        "end_lineno": 168,
+        "fields": [
+          "finding_id: str",
+          "rule_id: str",
+          "title: str",
+          "severity: str",
+          "confidence: str",
+          "status: str",
+          "category: str",
+          "origin_component: str",
+          "origin_dimension: str",
+          "evidence_nature: str",
+          "description: str",
+          "impact: str",
+          "recommendation: str",
+          "affected_projects: list[str]",
+          "evidence: list[EvidenceDTO]",
+          "limitations: str",
+          "estimated_hours_min: float",
+          "estimated_hours_max: float",
+          "hours_friendly: str",
+          "effort_summary: str",
+          "references: list[dict[str, str]]"
+        ],
+        "methods": []
+      },
+      {
+        "name": "RoadmapTaskDTO",
+        "bases": [],
+        "lineno": 172,
+        "end_lineno": 190,
+        "fields": [
+          "task_id: str",
+          "phase: int",
+          "phase_name: str",
+          "title: str",
+          "objective: str",
+          "track: str",
+          "effort_estimate: str",
+          "estimated_hours_min: float",
+          "estimated_hours_max: float",
+          "hours_friendly: str",
+          "hours_breakdown: str",
+          "affected_projects: list[str]",
+          "proposed_actions: list[str]",
+          "prerequisites: list[str]",
+          "deferrable: bool",
+          "origin_evidence: list[str]"
+        ],
+        "methods": []
+      },
+      {
+        "name": "AffectedFileSummaryDTO",
+        "bases": [],
+        "lineno": 194,
+        "end_lineno": 204,
+        "fields": [
+          "path: str",
+          "rel_path: str",
+          "projects: list[str]",
+          "issue_count: int",
+          "by_severity: dict[str, int]",
+          "estimated_hours_min: float",
+          "estimated_hours_max: float",
+          "hours_friendly: str"
+        ],
+        "methods": []
+      },
+      {
+        "name": "SourceAnnotationDTO",
+        "bases": [],
+        "lineno": 208,
+        "end_lineno": 225,
+        "fields": [
+          "finding_id: str",
+          "rule_id: str",
+          "title: str",
+          "severity: str",
+          "origin_component: str",
+          "line: int",
+          "message: str",
+          "recommendation: str",
+          "hours_friendly: str",
+          "why_problem: str",
+          "standard_ref: str",
+          "before_example: str",
+          "after_example: str",
+          "false_positive_notes: str",
+          "references: list[dict[str, Any]]"
+        ],
+        "methods": []
+      },
+      {
+        "name": "SourceFileViewDTO",
+        "bases": [],
+        "lineno": 229,
+        "end_lineno": 239,
+        "fields": [
+          "path: str",
+          "rel_path: str",
+          "projects: list[str]",
+          "lines: list[str]",
+          "total_lines: int",
+          "annotations: list[SourceAnnotationDTO]",
+          "source_available: bool",
+          "note: str"
+        ],
+        "methods": []
+      },
+      {
+        "name": "ProgressTimelinePointDTO",
+        "bases": [],
+        "lineno": 243,
+        "end_lineno": 272,
+        "fields": [
+          "audit_id: str",
+          "path: str",
+          "timestamp_label: str",
+          "project_name: str",
+          "project_slug: str",
+          "root_path: str",
+          "analysis_profile_hash: str",
+          "analysis_profile_label: str",
+          "findings_total: int",
+          "critical: int",
+          "high: int",
+          "medium: int",
+          "low: int",
+          "informational: int",
+          "estimated_hours_min: float",
+          "estimated_hours_max: float",
+          "hours_mid: float",
+          "hours_friendly: str",
+          "resolved_vs_previous: int",
+          "new_vs_previous: int",
+          "delta_vs_previous: int",
+          "trend_status: str",
+          "tool_version: str",
+          "previous_tool_version: str",
+          "engine_version_changed: bool",
+          "sandbox_verified: bool",
+          "sandbox_label: str"
+        ],
+        "methods": []
+      },
+      {
+        "name": "ProjectProgressSummaryDTO",
+        "bases": [],
+        "lineno": 276,
+        "end_lineno": 304,
+        "fields": [
+          "output_dir: str",
+          "runs_count: int",
+          "project_name: str",
+          "project_slug: str",
+          "latest_root_path: str",
+          "analysis_profile_hash: str",
+          "analysis_profile_label: str",
+          "excluded_other_profile_count: int",
+          "excluded_other_project_count: int",
+          "available_projects: list[str]",
+          "baseline_id: str",
+          "latest_id: str",
+          "baseline_findings: int",
+          "latest_findings: int",
+          "findings_resolved_since_baseline: int",
+          "findings_new_since_baseline: int",
+          "completion_percent: float",
+          "hours_baseline_mid: float",
+          "hours_remaining_mid: float",
+          "hours_saved_mid: float",
+          "hours_remaining_friendly: str",
+          "hours_saved_friendly: str",
+          "timeline: list[ProgressTimelinePointDTO]",
+          "other_profile_runs: list[dict[str, Any]]",
+          "latest_vs_previous: ComparisonDeltaDTO | None",
+          "latest_vs_baseline: ComparisonDeltaDTO | None"
+        ],
+        "methods": []
+      },
+      {
+        "name": "RuleCatalogEntryDTO",
+        "bases": [],
+        "lineno": 308,
+        "end_lineno": 326,
+        "fields": [
+          "rule_id: str",
+          "display_name: str",
+          "default_title: str",
+          "category: str",
+          "origin: str",
+          "default_severity: str",
+          "effective_severity: str",
+          "enabled: bool",
+          "justification: str",
+          "standard_ref: str",
+          "why_problem: str",
+          "recommendation: str",
+          "pattern: str",
+          "applicable_extensions: list[str]",
+          "is_custom: bool",
+          "is_modified: bool"
+        ],
+        "methods": []
+      },
+      {
+        "name": "WorkspacePreferencesDTO",
+        "bases": [],
+        "lineno": 330,
+        "end_lineno": 360,
+        "fields": [
+          "last_root_path: str",
+          "last_output_dir: str",
+          "last_history_dir: str",
+          "last_config_file: str",
+          "recent_roots: list[str]",
+          "recent_outputs: list[str]",
+          "source_language: str",
+          "target_language: str",
+          "source_standard: str",
+          "target_standard: str",
+          "migration_mode: str",
+          "enabled_languages: list[str]",
+          "enabled_plugins: list[str]",
+          "theme_mode: str",
+          "code_font_size: int",
+          "source_max_mb: float",
+          "source_context_lines: int",
+          "generate_pdf: bool",
+          "pdf_mode: str",
+          "pdf_view: str",
+          "anonymize_paths: bool",
+          "hash_binaries: bool",
+          "default_qt_strategy: str",
+          "default_misra_profile: str",
+          "kb_auto_update_enabled: bool",
+          "rule_overrides: dict[str, dict[str, Any]]",
+          "custom_rules: list[dict[str, Any]]",
+          "preferences_file: str"
+        ],
+        "methods": []
+      },
+      {
+        "name": "ComponentSectionDTO",
+        "bases": [],
+        "lineno": 364,
+        "end_lineno": 377,
+        "fields": [
+          "component_id: str",
+          "dimension: str",
+          "display_name: str",
+          "summary: str",
+          "detected: bool",
+          "metrics: dict[str, Any]",
+          "tables: list[dict[str, Any]]",
+          "observed_facts: list[str]",
+          "inferences: list[str]",
+          "recommendations: list[str]",
+          "limitations: list[str]"
+        ],
+        "methods": []
+      },
+      {
+        "name": "AuditDetailView",
+        "bases": [],
+        "lineno": 381,
+        "end_lineno": 419,
+        "fields": [
+          "audit_id: str",
+          "audit_dir: str",
+          "root_path: str",
+          "completed_at_local: str",
+          "duration_seconds: float",
+          "partial_audit: bool",
+          "migration_profile: dict[str, str]",
+          "detected_stack: list[dict[str, str]]",
+          "upgrade_verdict: dict[str, Any]",
+          "solutions_count: int",
+          "projects_count: int",
+          "files_discovered: int",
+          "files_analyzed: int",
+          "edges_count: int",
+          "findings_total: int",
+          "by_severity: dict[str, int]",
+          "by_component: dict[str, int]",
+          "component_sections: list[ComponentSectionDTO]",
+          "findings: list[FindingItemDTO]",
+          "roadmap_tasks: list[RoadmapTaskDTO]",
+          "total_estimated_hours_min: float",
+          "total_estimated_hours_max: float",
+          "total_hours_friendly: str",
+          "affected_files: list[AffectedFileSummaryDTO]",
+          "markdown_reports: list[str]",
+          "html_report_path: str",
+          "pdf_files: list[str]",
+          "mermaid_graph: str",
+          "suggested_patch_path: str",
+          "suggested_patch_files_count: int",
+          "suggested_patch_hunks_count: int",
+          "suggested_patch_content: str",
+          "reference_snapshot: dict[str, Any]"
+        ],
+        "methods": [
+          {
+            "name": "to_dict",
+            "is_public": true,
+            "lineno": 418,
+            "end_lineno": 419,
+            "loc": 2,
+            "signature": "def to_dict(self) -> dict[str, Any]",
+            "isp_slice": "AuditQueryService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          }
+        ]
+      },
+      {
+        "name": "ComparisonDeltaDTO",
+        "bases": [],
+        "lineno": 423,
+        "end_lineno": 441,
+        "fields": [
+          "baseline_id: str",
+          "current_id: str",
+          "solutions_delta: int",
+          "projects_delta: int",
+          "severity_delta: dict[str, int]",
+          "new_findings: list[dict[str, str]]",
+          "resolved_findings: list[dict[str, str]]",
+          "persisting_count: int",
+          "same_project: bool",
+          "comparable: bool",
+          "baseline_profile_hash: str",
+          "current_profile_hash: str",
+          "parameter_differences: list[str]"
+        ],
+        "methods": [
+          {
+            "name": "to_dict",
+            "is_public": true,
+            "lineno": 440,
+            "end_lineno": 441,
+            "loc": 2,
+            "signature": "def to_dict(self) -> dict[str, Any]",
+            "isp_slice": "AuditQueryService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          }
+        ]
+      },
+      {
+        "name": "ThemeDefinitionDTO",
+        "bases": [],
+        "lineno": 445,
+        "end_lineno": 453,
+        "fields": [
+          "id: str",
+          "name: str",
+          "description: str",
+          "base_mode: str",
+          "colors: dict[str, Any]",
+          "preview_swatches: list[str]"
+        ],
+        "methods": []
+      },
+      {
+        "name": "CatalogInfoDTO",
+        "bases": [],
+        "lineno": 457,
+        "end_lineno": 473,
+        "fields": [
+          "tool_name: str",
+          "tool_version: str",
+          "languages: list[dict[str, Any]]",
+          "plugins: list[dict[str, Any]]",
+          "build_systems: list[dict[str, str]]",
+          "platforms: list[dict[str, str]]",
+          "standards_by_language: dict[str, list[str]]",
+          "migration_modes: list[str]",
+          "qt_strategies: list[str]",
+          "qt_strategy_labels: dict[str, str]",
+          "misra_profiles: list[str]",
+          "pdf_modes: list[str]",
+          "pdf_views: list[str]",
+          "themes: list[dict[str, Any]]"
+        ],
+        "methods": []
+      },
+      {
+        "name": "EnvironmentInfoDTO",
+        "bases": [],
+        "lineno": 477,
+        "end_lineno": 481,
+        "fields": [
+          "diagnostics: dict[str, str]",
+          "pdf_available: bool"
+        ],
+        "methods": []
+      },
+      {
+        "name": "AuditBackendProtocol",
+        "bases": [
+          "Protocol"
+        ],
+        "lineno": 485,
+        "end_lineno": 591,
+        "fields": [],
+        "methods": [
+          {
+            "name": "get_catalog_info",
+            "is_public": true,
+            "lineno": 488,
+            "end_lineno": 488,
+            "loc": 1,
+            "signature": "def get_catalog_info(self) -> CatalogInfoDTO",
+            "isp_slice": "RuleCatalogService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "get_environment_info",
+            "is_public": true,
+            "lineno": 490,
+            "end_lineno": 490,
+            "loc": 1,
+            "signature": "def get_environment_info(self) -> EnvironmentInfoDTO",
+            "isp_slice": "WorkspacePreferencesService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "validate_scan_request",
+            "is_public": true,
+            "lineno": 492,
+            "end_lineno": 492,
+            "loc": 1,
+            "signature": "def validate_scan_request(self, request: ScanRequest) -> ScanValidationResult",
+            "isp_slice": "ScanExecutionService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "preview_effective_config_toml",
+            "is_public": true,
+            "lineno": 494,
+            "end_lineno": 494,
+            "loc": 1,
+            "signature": "def preview_effective_config_toml(self, request: ScanRequest) -> str",
+            "isp_slice": "WorkspacePreferencesService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "run_scan",
+            "is_public": true,
+            "lineno": 496,
+            "end_lineno": 500,
+            "loc": 5,
+            "signature": "def run_scan(self, request: ScanRequest, on_progress: ProgressCallback | None = None) -> ScanJobResult",
+            "isp_slice": "ScanExecutionService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "list_history",
+            "is_public": true,
+            "lineno": 502,
+            "end_lineno": 502,
+            "loc": 1,
+            "signature": "def list_history(self, output_dir: str) -> list[AuditRunOverview]",
+            "isp_slice": "AuditQueryService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "load_audit_detail",
+            "is_public": true,
+            "lineno": 504,
+            "end_lineno": 504,
+            "loc": 1,
+            "signature": "def load_audit_detail(self, audit_dir: str) -> AuditDetailView",
+            "isp_slice": "AuditQueryService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "filter_findings",
+            "is_public": true,
+            "lineno": 506,
+            "end_lineno": 513,
+            "loc": 8,
+            "signature": "def filter_findings(self, detail: AuditDetailView, *, severity: str = 'ALL', component: str = 'ALL', search: str = '') -> list[FindingItemDTO]",
+            "isp_slice": "AuditQueryService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "read_markdown_report",
+            "is_public": true,
+            "lineno": 515,
+            "end_lineno": 515,
+            "loc": 1,
+            "signature": "def read_markdown_report(self, audit_dir: str, relative_name: str) -> str",
+            "isp_slice": "AuditQueryService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "export_pdf",
+            "is_public": true,
+            "lineno": 517,
+            "end_lineno": 523,
+            "loc": 7,
+            "signature": "def export_pdf(self, audit_dir: str, *, mode: str = 'all', view: str = 'full') -> list[str]",
+            "isp_slice": "AuditQueryService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "export_html",
+            "is_public": true,
+            "lineno": 525,
+            "end_lineno": 525,
+            "loc": 1,
+            "signature": "def export_html(self, audit_dir: str) -> str",
+            "isp_slice": "AuditQueryService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "compare_runs",
+            "is_public": true,
+            "lineno": 527,
+            "end_lineno": 527,
+            "loc": 1,
+            "signature": "def compare_runs(self, baseline_dir: str, current_dir: str) -> ComparisonDeltaDTO",
+            "isp_slice": "AuditQueryService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "get_project_progress",
+            "is_public": true,
+            "lineno": 529,
+            "end_lineno": 529,
+            "loc": 1,
+            "signature": "def get_project_progress(self, output_dir: str) -> ProjectProgressSummaryDTO",
+            "isp_slice": "AuditQueryService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "list_affected_files",
+            "is_public": true,
+            "lineno": 531,
+            "end_lineno": 531,
+            "loc": 1,
+            "signature": "def list_affected_files(self, audit_dir: str) -> list[AffectedFileSummaryDTO]",
+            "isp_slice": "AuditQueryService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "read_source_file_annotated",
+            "is_public": true,
+            "lineno": 533,
+            "end_lineno": 539,
+            "loc": 7,
+            "signature": "def read_source_file_annotated(self, audit_dir: str, file_path: str, *, max_mb: float = 16.0) -> SourceFileViewDTO",
+            "isp_slice": "AuditQueryService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "get_workspace_preferences",
+            "is_public": true,
+            "lineno": 541,
+            "end_lineno": 541,
+            "loc": 1,
+            "signature": "def get_workspace_preferences(self) -> WorkspacePreferencesDTO",
+            "isp_slice": "WorkspacePreferencesService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "save_workspace_preferences",
+            "is_public": true,
+            "lineno": 543,
+            "end_lineno": 543,
+            "loc": 1,
+            "signature": "def save_workspace_preferences(self, root_path: str, output_dir: str) -> None",
+            "isp_slice": "WorkspacePreferencesService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "save_app_settings",
+            "is_public": true,
+            "lineno": 545,
+            "end_lineno": 545,
+            "loc": 1,
+            "signature": "def save_app_settings(self, settings: WorkspacePreferencesDTO) -> WorkspacePreferencesDTO",
+            "isp_slice": "WorkspacePreferencesService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "list_rule_definitions",
+            "is_public": true,
+            "lineno": 547,
+            "end_lineno": 547,
+            "loc": 1,
+            "signature": "def list_rule_definitions(self) -> list[RuleCatalogEntryDTO]",
+            "isp_slice": "RuleCatalogService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "save_rule_override",
+            "is_public": true,
+            "lineno": 549,
+            "end_lineno": 559,
+            "loc": 11,
+            "signature": "def save_rule_override(self, rule_id: str, *, enabled: bool, severity_override: str = '', display_name: str = '', justification: str = '', why_problem: str = '', recommendation: str = '') -> tuple[bool, str, list[RuleCatalogEntryDTO]]",
+            "isp_slice": "RuleCatalogService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "reset_rule_override",
+            "is_public": true,
+            "lineno": 561,
+            "end_lineno": 561,
+            "loc": 1,
+            "signature": "def reset_rule_override(self, rule_id: str | None = None) -> list[RuleCatalogEntryDTO]",
+            "isp_slice": "RuleCatalogService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "save_custom_rule",
+            "is_public": true,
+            "lineno": 563,
+            "end_lineno": 563,
+            "loc": 1,
+            "signature": "def save_custom_rule(self, rule_data: dict[str, Any]) -> tuple[bool, str, list[RuleCatalogEntryDTO]]",
+            "isp_slice": "RuleCatalogService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "delete_custom_rule",
+            "is_public": true,
+            "lineno": 565,
+            "end_lineno": 565,
+            "loc": 1,
+            "signature": "def delete_custom_rule(self, rule_id: str) -> list[RuleCatalogEntryDTO]",
+            "isp_slice": "RuleCatalogService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "export_settings_json",
+            "is_public": true,
+            "lineno": 567,
+            "end_lineno": 567,
+            "loc": 1,
+            "signature": "def export_settings_json(self, target_path: str) -> str",
+            "isp_slice": "WorkspacePreferencesService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "import_settings_json",
+            "is_public": true,
+            "lineno": 569,
+            "end_lineno": 569,
+            "loc": 1,
+            "signature": "def import_settings_json(self, source_path: str) -> WorkspacePreferencesDTO",
+            "isp_slice": "WorkspacePreferencesService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "validate_audit_dir",
+            "is_public": true,
+            "lineno": 571,
+            "end_lineno": 571,
+            "loc": 1,
+            "signature": "def validate_audit_dir(self, audit_dir: str) -> tuple[bool, list[str]]",
+            "isp_slice": "AuditQueryService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "start_session",
+            "is_public": true,
+            "lineno": 573,
+            "end_lineno": 573,
+            "loc": 1,
+            "signature": "def start_session(self, mode: str = 'service', details: dict[str, Any] | None = None) -> str",
+            "isp_slice": "AuditQueryService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "log_activity",
+            "is_public": true,
+            "lineno": 575,
+            "end_lineno": 581,
+            "loc": 7,
+            "signature": "def log_activity(self, event: str, message: str = '', details: dict[str, Any] | None = None, level: str = 'INFO') -> None",
+            "isp_slice": "AuditQueryService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "log_error",
+            "is_public": true,
+            "lineno": 583,
+            "end_lineno": 589,
+            "loc": 7,
+            "signature": "def log_error(self, event: str, message: str = '', error_type: str = '', details: dict[str, Any] | None = None) -> None",
+            "isp_slice": "AuditQueryService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "get_session_log_path",
+            "is_public": true,
+            "lineno": 591,
+            "end_lineno": 591,
+            "loc": 1,
+            "signature": "def get_session_log_path(self) -> str",
+            "isp_slice": "AuditQueryService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          }
+        ]
+      }
+    ]
+  },
+  "backend": {
+    "relative_path": "src/hermitcore/service/backend.py",
+    "total_lines": 1553,
+    "top_functions": [
+      {
+        "name": "_read_json_dict",
+        "lineno": 94,
+        "end_lineno": 101,
+        "signature": "def _read_json_dict(path: Path) -> dict[str, Any]"
+      }
+    ],
+    "classes": [
+      {
+        "name": "AuditBackendService",
+        "bases": [],
+        "lineno": 104,
+        "end_lineno": 1553,
+        "fields": [],
+        "methods": [
+          {
+            "name": "__init__",
+            "is_public": false,
+            "lineno": 107,
+            "end_lineno": 108,
+            "loc": 2,
+            "signature": "def __init__(self, registry: ComponentRegistry | None = None) -> None",
+            "isp_slice": "internal_helper",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": [
+              "_registry"
+            ]
+          },
+          {
+            "name": "_build_config_from_request",
+            "is_public": false,
+            "lineno": 110,
+            "end_lineno": 188,
+            "loc": 79,
+            "signature": "def _build_config_from_request(self, request: ScanRequest) -> AuditConfig",
+            "isp_slice": "internal_helper",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "get_catalog_info",
+            "is_public": true,
+            "lineno": 190,
+            "end_lineno": 229,
+            "loc": 40,
+            "signature": "def get_catalog_info(self) -> CatalogInfoDTO",
+            "isp_slice": "RuleCatalogService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [
+              "_registry"
+            ],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "get_environment_info",
+            "is_public": true,
+            "lineno": 231,
+            "end_lineno": 235,
+            "loc": 5,
+            "signature": "def get_environment_info(self) -> EnvironmentInfoDTO",
+            "isp_slice": "WorkspacePreferencesService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "validate_scan_request",
+            "is_public": true,
+            "lineno": 237,
+            "end_lineno": 278,
+            "loc": 42,
+            "signature": "def validate_scan_request(self, request: ScanRequest) -> ScanValidationResult",
+            "isp_slice": "ScanExecutionService",
+            "called_self_methods": [
+              "_build_config_from_request"
+            ],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "preview_effective_config_toml",
+            "is_public": true,
+            "lineno": 280,
+            "end_lineno": 282,
+            "loc": 3,
+            "signature": "def preview_effective_config_toml(self, request: ScanRequest) -> str",
+            "isp_slice": "WorkspacePreferencesService",
+            "called_self_methods": [
+              "_build_config_from_request"
+            ],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "run_scan",
+            "is_public": true,
+            "lineno": 284,
+            "end_lineno": 391,
+            "loc": 108,
+            "signature": "def run_scan(self, request: ScanRequest, on_progress: ProgressCallback | None = None) -> ScanJobResult",
+            "isp_slice": "ScanExecutionService",
+            "called_self_methods": [
+              "_build_config_from_request",
+              "save_workspace_preferences",
+              "validate_scan_request"
+            ],
+            "accessed_self_attrs": [
+              "_registry"
+            ],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "list_history",
+            "is_public": true,
+            "lineno": 393,
+            "end_lineno": 436,
+            "loc": 44,
+            "signature": "def list_history(self, output_dir: str) -> list[AuditRunOverview]",
+            "isp_slice": "AuditQueryService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "load_audit_detail",
+            "is_public": true,
+            "lineno": 438,
+            "end_lineno": 630,
+            "loc": 193,
+            "signature": "def load_audit_detail(self, audit_dir: str) -> AuditDetailView",
+            "isp_slice": "AuditQueryService",
+            "called_self_methods": [
+              "_build_affected_files"
+            ],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "filter_findings",
+            "is_public": true,
+            "lineno": 632,
+            "end_lineno": 654,
+            "loc": 23,
+            "signature": "def filter_findings(self, detail: AuditDetailView, *, severity: str = 'ALL', component: str = 'ALL', search: str = '') -> list[FindingItemDTO]",
+            "isp_slice": "AuditQueryService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "read_markdown_report",
+            "is_public": true,
+            "lineno": 656,
+            "end_lineno": 666,
+            "loc": 11,
+            "signature": "def read_markdown_report(self, audit_dir: str, relative_name: str) -> str",
+            "isp_slice": "AuditQueryService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "export_pdf",
+            "is_public": true,
+            "lineno": 668,
+            "end_lineno": 682,
+            "loc": 15,
+            "signature": "def export_pdf(self, audit_dir: str, *, mode: str = 'all', view: str = 'full') -> list[str]",
+            "isp_slice": "AuditQueryService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "export_html",
+            "is_public": true,
+            "lineno": 684,
+            "end_lineno": 692,
+            "loc": 9,
+            "signature": "def export_html(self, audit_dir: str) -> str",
+            "isp_slice": "AuditQueryService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "compare_runs",
+            "is_public": true,
+            "lineno": 694,
+            "end_lineno": 741,
+            "loc": 48,
+            "signature": "def compare_runs(self, baseline_dir: str, current_dir: str) -> ComparisonDeltaDTO",
+            "isp_slice": "AuditQueryService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "validate_audit_dir",
+            "is_public": true,
+            "lineno": 743,
+            "end_lineno": 750,
+            "loc": 8,
+            "signature": "def validate_audit_dir(self, audit_dir: str) -> tuple[bool, list[str]]",
+            "isp_slice": "AuditQueryService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "start_session",
+            "is_public": true,
+            "lineno": 752,
+            "end_lineno": 755,
+            "loc": 4,
+            "signature": "def start_session(self, mode: str = 'service', details: dict[str, Any] | None = None) -> str",
+            "isp_slice": "AuditQueryService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "log_activity",
+            "is_public": true,
+            "lineno": 757,
+            "end_lineno": 764,
+            "loc": 8,
+            "signature": "def log_activity(self, event: str, message: str = '', details: dict[str, Any] | None = None, level: str = 'INFO') -> None",
+            "isp_slice": "AuditQueryService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "log_error",
+            "is_public": true,
+            "lineno": 766,
+            "end_lineno": 773,
+            "loc": 8,
+            "signature": "def log_error(self, event: str, message: str = '', error_type: str = '', details: dict[str, Any] | None = None) -> None",
+            "isp_slice": "AuditQueryService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "get_session_log_path",
+            "is_public": true,
+            "lineno": 775,
+            "end_lineno": 776,
+            "loc": 2,
+            "signature": "def get_session_log_path(self) -> str",
+            "isp_slice": "AuditQueryService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "_build_affected_files",
+            "is_public": false,
+            "lineno": 778,
+            "end_lineno": 834,
+            "loc": 57,
+            "signature": "def _build_affected_files(self, root_path: str, findings: list[FindingItemDTO]) -> list[AffectedFileSummaryDTO]",
+            "isp_slice": "internal_helper",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "list_affected_files",
+            "is_public": true,
+            "lineno": 836,
+            "end_lineno": 837,
+            "loc": 2,
+            "signature": "def list_affected_files(self, audit_dir: str) -> list[AffectedFileSummaryDTO]",
+            "isp_slice": "AuditQueryService",
+            "called_self_methods": [
+              "load_audit_detail"
+            ],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "read_source_file_annotated",
+            "is_public": true,
+            "lineno": 839,
+            "end_lineno": 971,
+            "loc": 133,
+            "signature": "def read_source_file_annotated(self, audit_dir: str, file_path: str, *, max_mb: float = 16.0) -> SourceFileViewDTO",
+            "isp_slice": "AuditQueryService",
+            "called_self_methods": [
+              "load_audit_detail"
+            ],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "get_project_progress",
+            "is_public": true,
+            "lineno": 973,
+            "end_lineno": 1133,
+            "loc": 161,
+            "signature": "def get_project_progress(self, output_dir: str, *, project_slug: str = '', profile_hash: str = '') -> ProjectProgressSummaryDTO",
+            "isp_slice": "AuditQueryService",
+            "called_self_methods": [
+              "compare_runs"
+            ],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "get_workspace_preferences",
+            "is_public": true,
+            "lineno": 1135,
+            "end_lineno": 1169,
+            "loc": 35,
+            "signature": "def get_workspace_preferences(self) -> WorkspacePreferencesDTO",
+            "isp_slice": "WorkspacePreferencesService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "save_workspace_preferences",
+            "is_public": true,
+            "lineno": 1171,
+            "end_lineno": 1180,
+            "loc": 10,
+            "signature": "def save_workspace_preferences(self, root_path: str, output_dir: str) -> None",
+            "isp_slice": "WorkspacePreferencesService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "save_app_settings",
+            "is_public": true,
+            "lineno": 1182,
+            "end_lineno": 1235,
+            "loc": 54,
+            "signature": "def save_app_settings(self, settings: WorkspacePreferencesDTO) -> WorkspacePreferencesDTO",
+            "isp_slice": "WorkspacePreferencesService",
+            "called_self_methods": [
+              "get_workspace_preferences"
+            ],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "_origin_label",
+            "is_public": false,
+            "lineno": 1237,
+            "end_lineno": 1274,
+            "loc": 38,
+            "signature": "def _origin_label(self, rule_id: str, category: str, origin_hint: str) -> str",
+            "isp_slice": "internal_helper",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "list_rule_definitions",
+            "is_public": true,
+            "lineno": 1276,
+            "end_lineno": 1363,
+            "loc": 88,
+            "signature": "def list_rule_definitions(self) -> list[RuleCatalogEntryDTO]",
+            "isp_slice": "RuleCatalogService",
+            "called_self_methods": [
+              "_origin_label"
+            ],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "save_rule_override",
+            "is_public": true,
+            "lineno": 1365,
+            "end_lineno": 1440,
+            "loc": 76,
+            "signature": "def save_rule_override(self, rule_id: str, *, enabled: bool, severity_override: str = '', display_name: str = '', justification: str = '', why_problem: str = '', recommendation: str = '') -> tuple[bool, str, list[RuleCatalogEntryDTO]]",
+            "isp_slice": "RuleCatalogService",
+            "called_self_methods": [
+              "list_rule_definitions"
+            ],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "reset_rule_override",
+            "is_public": true,
+            "lineno": 1442,
+            "end_lineno": 1453,
+            "loc": 12,
+            "signature": "def reset_rule_override(self, rule_id: str | None = None) -> list[RuleCatalogEntryDTO]",
+            "isp_slice": "RuleCatalogService",
+            "called_self_methods": [
+              "list_rule_definitions"
+            ],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "save_custom_rule",
+            "is_public": true,
+            "lineno": 1455,
+            "end_lineno": 1523,
+            "loc": 69,
+            "signature": "def save_custom_rule(self, rule_data: dict[str, Any]) -> tuple[bool, str, list[RuleCatalogEntryDTO]]",
+            "isp_slice": "RuleCatalogService",
+            "called_self_methods": [
+              "list_rule_definitions"
+            ],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "delete_custom_rule",
+            "is_public": true,
+            "lineno": 1525,
+            "end_lineno": 1532,
+            "loc": 8,
+            "signature": "def delete_custom_rule(self, rule_id: str) -> list[RuleCatalogEntryDTO]",
+            "isp_slice": "RuleCatalogService",
+            "called_self_methods": [
+              "list_rule_definitions"
+            ],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "export_settings_json",
+            "is_public": true,
+            "lineno": 1534,
+            "end_lineno": 1543,
+            "loc": 10,
+            "signature": "def export_settings_json(self, target_path: str) -> str",
+            "isp_slice": "WorkspacePreferencesService",
+            "called_self_methods": [],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          },
+          {
+            "name": "import_settings_json",
+            "is_public": true,
+            "lineno": 1545,
+            "end_lineno": 1553,
+            "loc": 9,
+            "signature": "def import_settings_json(self, source_path: str) -> WorkspacePreferencesDTO",
+            "isp_slice": "WorkspacePreferencesService",
+            "called_self_methods": [
+              "get_workspace_preferences"
+            ],
+            "accessed_self_attrs": [],
+            "assigned_self_attrs": []
+          }
+        ]
+      }
+    ]
+  }
+}

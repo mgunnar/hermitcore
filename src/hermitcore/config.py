@@ -413,13 +413,37 @@ class AuditConfig:
         return "\n".join(lines) + "\n"
 
 
-def load_config(config_path: Path | None = None) -> AuditConfig:
-    """Load configuration from an optional TOML or JSON file merged onto safe defaults."""
-    cfg = AuditConfig()
-    if config_path is None:
-        cfg.validate()
-        return cfg
+_STR_LIST_KEYS: tuple[str, ...] = (
+    "excluded_dirs",
+    "excluded_globs",
+    "include_roots",
+    "enabled_languages",
+    "disabled_languages",
+    "enabled_plugins",
+    "disabled_plugins",
+)
 
+_SCALAR_STR_KEYS: tuple[str, ...] = (
+    "informed_boost_version",
+    "informed_codejock_version",
+    "fallback_encoding",
+    "min_summary_severity",
+    "pdf_mode",
+    "pdf_view",
+)
+
+_FLOAT_KEYS: tuple[str, ...] = ("max_file_size_mb", "parse_timeout_seconds")
+_INT_KEYS: tuple[str, ...] = ("max_files", "max_directory_depth", "max_include_depth")
+_BOOL_KEYS: tuple[str, ...] = (
+    "follow_symlinks",
+    "hash_binaries",
+    "inspect_binaries",
+    "anonymize_paths",
+    "generate_pdf",
+)
+
+
+def _read_raw_config(config_path: Path) -> dict[str, Any]:
     if not config_path.exists() or not config_path.is_file():
         raise ConfigError(f"Configuration file not found: {config_path}")
 
@@ -441,124 +465,131 @@ def load_config(config_path: Path | None = None) -> AuditConfig:
 
     if not isinstance(data, dict):
         raise ConfigError("Top-level configuration must be an object/table.")
+    return data
 
-    if "excluded_dirs" in data:
-        cfg.excluded_dirs = [str(x) for x in data["excluded_dirs"]]
+
+def _merge_nested_dict_tables(
+    target: dict[str, dict[str, Any]],
+    data: dict[str, Any],
+    *table_keys: str,
+) -> None:
+    for table_key in table_keys:
+        table = data.get(table_key)
+        if not isinstance(table, dict):
+            continue
+        for item_id, item_cfg in table.items():
+            if isinstance(item_cfg, dict):
+                target[str(item_id)] = dict(item_cfg)
+
+
+def _apply_typed_fields(cfg: AuditConfig, data: dict[str, Any]) -> None:
+    for list_key in _STR_LIST_KEYS:
+        if list_key in data:
+            setattr(cfg, list_key, [str(x) for x in data[list_key]])
+
     if "vuln_db_dir" in data:
         cfg.vuln_db_dir = str(data["vuln_db_dir"] or "").strip()
-    if "excluded_globs" in data:
-        cfg.excluded_globs = [str(x) for x in data["excluded_globs"]]
-    if "include_roots" in data:
-        cfg.include_roots = [str(x) for x in data["include_roots"]]
-    if "enabled_languages" in data:
-        cfg.enabled_languages = [str(x) for x in data["enabled_languages"]]
-    if "disabled_languages" in data:
-        cfg.disabled_languages = [str(x) for x in data["disabled_languages"]]
-    if "languages" in data and isinstance(data["languages"], dict):
-        for lid, lcfg in data["languages"].items():
-            if isinstance(lcfg, dict):
-                cfg.language_config[str(lid)] = dict(lcfg)
-    if "language_config" in data and isinstance(data["language_config"], dict):
-        for lid, lcfg in data["language_config"].items():
-            if isinstance(lcfg, dict):
-                cfg.language_config[str(lid)] = dict(lcfg)
-    if "migration" in data and isinstance(data["migration"], dict):
-        mig = data["migration"]
-        cfg.migration = MigrationProfile(
-            mode=str(mig.get("mode", cfg.migration.mode)).strip().lower(),
-            source_language=str(mig.get("source_language", cfg.migration.source_language)).strip().lower(),
-            target_language=str(mig.get("target_language", cfg.migration.target_language)).strip().lower(),
-            source_standard=str(mig.get("source_standard", cfg.migration.source_standard)).strip().lower(),
-            target_standard=str(mig.get("target_standard", cfg.migration.target_standard)).strip().lower(),
-            target_toolchain=str(mig.get("target_toolchain", cfg.migration.target_toolchain)).strip(),
-        )
-    if "enabled_plugins" in data:
-        cfg.enabled_plugins = [str(x) for x in data["enabled_plugins"]]
-    if "disabled_plugins" in data:
-        cfg.disabled_plugins = [str(x) for x in data["disabled_plugins"]]
-    if "plugins" in data and isinstance(data["plugins"], dict):
-        for pid, pcfg in data["plugins"].items():
-            if isinstance(pcfg, dict):
-                cfg.plugin_config[str(pid)] = dict(pcfg)
-    if "plugin_config" in data and isinstance(data["plugin_config"], dict):
-        for pid, pcfg in data["plugin_config"].items():
-            if isinstance(pcfg, dict):
-                cfg.plugin_config[str(pid)] = dict(pcfg)
-    if "path_aliases" in data and isinstance(data["path_aliases"], dict):
-        cfg.path_aliases = {str(k): str(v) for k, v in data["path_aliases"].items()}
 
-    if "legacy_32bit_library" in data and isinstance(data["legacy_32bit_library"], dict):
-        lib_data = data["legacy_32bit_library"]
-        cfg.legacy_32bit_library = Legacy32BitLibraryConfig(
-            names=[str(x) for x in lib_data.get("names", [])],
-            paths=[str(x) for x in lib_data.get("paths", [])],
-            dlls=[str(x) for x in lib_data.get("dlls", [])],
-            libs=[str(x) for x in lib_data.get("libs", [])],
-            headers=[str(x) for x in lib_data.get("headers", [])],
-            exported_symbols=[str(x) for x in lib_data.get("exported_symbols", [])],
-        )
-
-    for scalar_key in (
-        "informed_boost_version",
-        "informed_codejock_version",
-        "fallback_encoding",
-        "min_summary_severity",
-        "pdf_mode",
-        "pdf_view",
-    ):
+    for scalar_key in _SCALAR_STR_KEYS:
         if scalar_key in data:
             setattr(cfg, scalar_key, str(data[scalar_key]))
 
-    for float_key in ("max_file_size_mb", "parse_timeout_seconds"):
+    for float_key in _FLOAT_KEYS:
         if float_key in data:
             setattr(cfg, float_key, float(data[float_key]))
 
-    for int_key in ("max_files", "max_directory_depth", "max_include_depth"):
+    for int_key in _INT_KEYS:
         if int_key in data:
             setattr(cfg, int_key, int(data[int_key]))
 
-    for bool_key in (
-        "follow_symlinks",
-        "hash_binaries",
-        "inspect_binaries",
-        "anonymize_paths",
-        "generate_pdf",
-    ):
+    for bool_key in _BOOL_KEYS:
         if bool_key in data:
             setattr(cfg, bool_key, bool(data[bool_key]))
 
     limits = data.get("limits")
     if isinstance(limits, dict):
-        if "max_file_size_mb" in limits:
-            cfg.max_file_size_mb = float(limits["max_file_size_mb"])
-        if "max_files" in limits:
-            cfg.max_files = int(limits["max_files"])
-        if "max_directory_depth" in limits:
-            cfg.max_directory_depth = int(limits["max_directory_depth"])
-        if "max_include_depth" in limits:
-            cfg.max_include_depth = int(limits["max_include_depth"])
-        if "parse_timeout_seconds" in limits:
-            cfg.parse_timeout_seconds = float(limits["parse_timeout_seconds"])
+        for float_key in _FLOAT_KEYS:
+            if float_key in limits:
+                setattr(cfg, float_key, float(limits[float_key]))
+        for int_key in _INT_KEYS:
+            if int_key in limits:
+                setattr(cfg, int_key, int(limits[int_key]))
 
-    if "analyzed_extensions" in data and isinstance(data["analyzed_extensions"], dict):
-        for cat, exts in data["analyzed_extensions"].items():
+
+def _apply_nested_mappings(cfg: AuditConfig, data: dict[str, Any]) -> None:
+    _merge_nested_dict_tables(cfg.language_config, data, "languages", "language_config")
+    _merge_nested_dict_tables(cfg.plugin_config, data, "plugins", "plugin_config")
+
+    aliases = data.get("path_aliases")
+    if isinstance(aliases, dict):
+        cfg.path_aliases = {str(k): str(v) for k, v in aliases.items()}
+
+    extensions = data.get("analyzed_extensions")
+    if isinstance(extensions, dict):
+        for cat, exts in extensions.items():
             cfg.analyzed_extensions[str(cat)] = [str(e).lower() for e in exts]
 
+
+def _apply_migration_profile(cfg: AuditConfig, data: dict[str, Any]) -> None:
+    mig = data.get("migration")
+    if not isinstance(mig, dict):
+        return
+    cfg.migration = MigrationProfile(
+        mode=str(mig.get("mode", cfg.migration.mode)).strip().lower(),
+        source_language=str(mig.get("source_language", cfg.migration.source_language)).strip().lower(),
+        target_language=str(mig.get("target_language", cfg.migration.target_language)).strip().lower(),
+        source_standard=str(mig.get("source_standard", cfg.migration.source_standard)).strip().lower(),
+        target_standard=str(mig.get("target_standard", cfg.migration.target_standard)).strip().lower(),
+        target_toolchain=str(mig.get("target_toolchain", cfg.migration.target_toolchain)).strip(),
+    )
+
+
+def _apply_legacy_library_config(cfg: AuditConfig, data: dict[str, Any]) -> None:
+    lib_data = data.get("legacy_32bit_library")
+    if not isinstance(lib_data, dict):
+        return
+    cfg.legacy_32bit_library = Legacy32BitLibraryConfig(
+        names=[str(x) for x in lib_data.get("names", [])],
+        paths=[str(x) for x in lib_data.get("paths", [])],
+        dlls=[str(x) for x in lib_data.get("dlls", [])],
+        libs=[str(x) for x in lib_data.get("libs", [])],
+        headers=[str(x) for x in lib_data.get("headers", [])],
+        exported_symbols=[str(x) for x in lib_data.get("exported_symbols", [])],
+    )
+
+
+def _apply_rule_overrides(cfg: AuditConfig, data: dict[str, Any]) -> None:
     rules_table = data.get("rules", {})
-    if isinstance(rules_table, dict):
-        for rule_id, r_val in rules_table.items():
-            if isinstance(r_val, bool):
-                cfg.rule_overrides[str(rule_id)] = RuleOverride(enabled=r_val)
-            elif isinstance(r_val, dict):
-                cfg.rule_overrides[str(rule_id)] = RuleOverride(
-                    enabled=bool(r_val.get("enabled", True)),
-                    justification=str(r_val.get("justification", "")),
-                    severity_override=(
-                        str(r_val["severity_override"])
-                        if r_val.get("severity_override")
-                        else None
-                    ),
-                )
+    if not isinstance(rules_table, dict):
+        return
+    for rule_id, r_val in rules_table.items():
+        if isinstance(r_val, bool):
+            cfg.rule_overrides[str(rule_id)] = RuleOverride(enabled=r_val)
+        elif isinstance(r_val, dict):
+            cfg.rule_overrides[str(rule_id)] = RuleOverride(
+                enabled=bool(r_val.get("enabled", True)),
+                justification=str(r_val.get("justification", "")),
+                severity_override=(
+                    str(r_val["severity_override"])
+                    if r_val.get("severity_override")
+                    else None
+                ),
+            )
+
+
+def load_config(config_path: Path | None = None) -> AuditConfig:
+    """Load configuration from an optional TOML or JSON file merged onto safe defaults."""
+    cfg = AuditConfig()
+    if config_path is None:
+        cfg.validate()
+        return cfg
+
+    data = _read_raw_config(config_path)
+    _apply_typed_fields(cfg, data)
+    _apply_nested_mappings(cfg, data)
+    _apply_migration_profile(cfg, data)
+    _apply_legacy_library_config(cfg, data)
+    _apply_rule_overrides(cfg, data)
 
     cfg.validate()
     return cfg

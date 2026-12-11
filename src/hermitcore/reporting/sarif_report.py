@@ -139,3 +139,17 @@ def write_sarif_report(
     validate_output_outside_roots(output_dir, authorized_roots)
     rendered_json = render_sarif_json(audit_result, tool_version=tool_version)
     return atomic_write_text(output_dir, "hermitcore_report.sarif", rendered_json, authorized_roots)
+def export_audit_result_to_sarif(
+    audit_result: AuditResult,
+    run_dir: Path,
+    audited_roots: list[Path],
+    tool_version: str = "0.2.0",
+) -> Path:
+    """Write `sarif/hermitcore_report.sarif` inside `run_dir` after validating root boundaries."""
+    sarif_subdir = run_dir / "sarif"
+    return write_sarif_report(
+        audit_result=audit_result,
+        output_dir=sarif_subdir,
+        authorized_roots=audited_roots,
+        tool_version=tool_version,
+    )

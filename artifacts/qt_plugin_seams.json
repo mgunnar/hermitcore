@@ -1,0 +1,550 @@
+{
+  "package_files": [
+    "__init__.py",
+    "plugin.py"
+  ],
+  "init_content": "\"\"\"Qt framework technology plugin (version-agnostic Qt 4/5/6, supporting framework removal, upgrade, and audit).\"\"\"\n\nfrom hermitcore.plugins.qt.plugin import QtPlugin\n\n__all__ = [\"QtPlugin\"]\n",
+  "inbound_imports": [
+    {
+      "file": "src/hermitcore/plugins/__init__.py",
+      "lineno": 6,
+      "module": "hermitcore.plugins.qt.plugin",
+      "names": [
+        "QtPlugin"
+      ]
+    },
+    {
+      "file": "src/hermitcore/plugins/third_party_catalog.py",
+      "lineno": 10,
+      "module": "hermitcore.plugins.qt.plugin",
+      "names": [
+        "_match_qt_lib",
+        "load_qt_knowledge"
+      ]
+    },
+    {
+      "file": "src/hermitcore/service/_shared.py",
+      "lineno": 45,
+      "module": "hermitcore.plugins.qt.plugin",
+      "names": [
+        "QT_STRATEGY_LABELS",
+        "VALID_QT_STRATEGIES"
+      ]
+    },
+    {
+      "file": "tests/unit/test_qt_plugin.py",
+      "lineno": 11,
+      "module": "hermitcore.plugins.qt",
+      "names": [
+        "QtPlugin"
+      ]
+    }
+  ],
+  "plugin": {
+    "relative_path": "src/hermitcore/plugins/qt/plugin.py",
+    "total_lines": 1846,
+    "imports": [
+      {
+        "module": "__future__",
+        "names": [
+          "annotations"
+        ]
+      },
+      {
+        "module": "import",
+        "names": [
+          "re"
+        ]
+      },
+      {
+        "module": "import",
+        "names": [
+          "xml.etree.ElementTree"
+        ]
+      },
+      {
+        "module": "pathlib",
+        "names": [
+          "Path"
+        ]
+      },
+      {
+        "module": "typing",
+        "names": [
+          "Any"
+        ]
+      },
+      {
+        "module": "hermitcore.analyzers.effort",
+        "names": [
+          "estimate_rule_effort"
+        ]
+      },
+      {
+        "module": "hermitcore.core.consolidator",
+        "names": [
+          "AuditConsolidator"
+        ]
+      },
+      {
+        "module": "hermitcore.core.contracts",
+        "names": [
+          "AnalysisContext"
+        ]
+      },
+      {
+        "module": "hermitcore.knowledge",
+        "names": [
+          "load_knowledge"
+        ]
+      },
+      {
+        "module": "hermitcore.languages.common.lexer",
+        "names": [
+          "LexicalScanArtifacts"
+        ]
+      },
+      {
+        "module": "hermitcore.models.audit",
+        "names": [
+          "ComponentSection"
+        ]
+      },
+      {
+        "module": "hermitcore.models.finding",
+        "names": [
+          "EvidenceItem",
+          "Finding"
+        ]
+      },
+      {
+        "module": "hermitcore.rules",
+        "names": [
+          "RuleDefinition",
+          "get_rules_for_owner"
+        ]
+      },
+      {
+        "module": "hermitcore.util.encoding",
+        "names": [
+          "read_text_safely"
+        ]
+      },
+      {
+        "module": "hermitcore.util.safe_paths",
+        "names": [
+          "anonymize_path_str",
+          "canonical_key"
+        ]
+      }
+    ],
+    "constants": [
+      {
+        "names": [
+          "VALID_QT_STRATEGIES"
+        ],
+        "lineno": 21,
+        "end_lineno": 21,
+        "loc": 1
+      },
+      {
+        "names": [
+          "QT_STRATEGY_LABELS"
+        ],
+        "lineno": 23,
+        "end_lineno": 28,
+        "loc": 6
+      },
+      {
+        "names": [
+          "_QT_VERSION_GUARD_RE"
+        ],
+        "lineno": 30,
+        "end_lineno": 33,
+        "loc": 4
+      },
+      {
+        "names": [
+          "_QT_VERSION_STR_RE"
+        ],
+        "lineno": 35,
+        "end_lineno": 35,
+        "loc": 1
+      },
+      {
+        "names": [
+          "_QT_VERSION_HEX_RE"
+        ],
+        "lineno": 36,
+        "end_lineno": 36,
+        "loc": 1
+      },
+      {
+        "names": [
+          "_QT_LIB_RE"
+        ],
+        "lineno": 37,
+        "end_lineno": 40,
+        "loc": 4
+      },
+      {
+        "names": [
+          "_QT_CMAKE_FIND_RE"
+        ],
+        "lineno": 41,
+        "end_lineno": 44,
+        "loc": 4
+      },
+      {
+        "names": [
+          "_QT_PRO_MODULES_RE"
+        ],
+        "lineno": 45,
+        "end_lineno": 45,
+        "loc": 1
+      },
+      {
+        "names": [
+          "_QT_MOC_RE"
+        ],
+        "lineno": 46,
+        "end_lineno": 50,
+        "loc": 5
+      },
+      {
+        "names": [
+          "_QT_SIGNAL_SLOT_MACRO_RE"
+        ],
+        "lineno": 51,
+        "end_lineno": 51,
+        "loc": 1
+      },
+      {
+        "names": [
+          "_QT_MODERN_CONNECT_RE"
+        ],
+        "lineno": 52,
+        "end_lineno": 54,
+        "loc": 3
+      },
+      {
+        "names": [
+          "_QT_EVENT_LOOP_RE"
+        ],
+        "lineno": 55,
+        "end_lineno": 58,
+        "loc": 4
+      },
+      {
+        "names": [
+          "_QT_UI_TYPE_RE"
+        ],
+        "lineno": 59,
+        "end_lineno": 62,
+        "loc": 4
+      },
+      {
+        "names": [
+          "_QT_I18N_RE"
+        ],
+        "lineno": 63,
+        "end_lineno": 63,
+        "loc": 1
+      },
+      {
+        "names": [
+          "_QT_SETTINGS_RE"
+        ],
+        "lineno": 64,
+        "end_lineno": 64,
+        "loc": 1
+      },
+      {
+        "names": [
+          "_QT_NETWORK_RE"
+        ],
+        "lineno": 65,
+        "end_lineno": 67,
+        "loc": 3
+      },
+      {
+        "names": [
+          "_QT_SQL_RE"
+        ],
+        "lineno": 68,
+        "end_lineno": 68,
+        "loc": 1
+      },
+      {
+        "names": [
+          "_QT_QRC_URI_RE"
+        ],
+        "lineno": 69,
+        "end_lineno": 69,
+        "loc": 1
+      },
+      {
+        "names": [
+          "_QT_DELETE_LATER_RE"
+        ],
+        "lineno": 70,
+        "end_lineno": 70,
+        "loc": 1
+      },
+      {
+        "names": [
+          "_QT_QPOINTER_RE"
+        ],
+        "lineno": 71,
+        "end_lineno": 71,
+        "loc": 1
+      },
+      {
+        "names": [
+          "_QT_SETPARENT_RE"
+        ],
+        "lineno": 72,
+        "end_lineno": 72,
+        "loc": 1
+      },
+      {
+        "names": [
+          "_QT_PARENTED_NEW_RE"
+        ],
+        "lineno": 73,
+        "end_lineno": 75,
+        "loc": 3
+      },
+      {
+        "names": [
+          "_QT_FOREACH_RE"
+        ],
+        "lineno": 76,
+        "end_lineno": 76,
+        "loc": 1
+      },
+      {
+        "names": [
+          "_QT_CMAKE_AUTO_RE"
+        ],
+        "lineno": 77,
+        "end_lineno": 81,
+        "loc": 5
+      },
+      {
+        "names": [
+          "_QT_INCLUDE_RE"
+        ],
+        "lineno": 82,
+        "end_lineno": 85,
+        "loc": 4
+      },
+      {
+        "names": [
+          "_QT_HEADER_EXTS"
+        ],
+        "lineno": 86,
+        "end_lineno": 86,
+        "loc": 1
+      },
+      {
+        "names": [
+          "_QT_UNIT_PAIR_EXTS"
+        ],
+        "lineno": 87,
+        "end_lineno": 90,
+        "loc": 4
+      },
+      {
+        "names": [
+          "_QT_ARTIFACT_EXTS"
+        ],
+        "lineno": 91,
+        "end_lineno": 91,
+        "loc": 1
+      },
+      {
+        "names": [
+          "_DOMAIN_PATH_SEGMENTS"
+        ],
+        "lineno": 92,
+        "end_lineno": 96,
+        "loc": 5
+      },
+      {
+        "names": [
+          "_UI_PATH_SEGMENTS"
+        ],
+        "lineno": 97,
+        "end_lineno": 100,
+        "loc": 4
+      },
+      {
+        "names": [
+          "QT_RULES"
+        ],
+        "lineno": 178,
+        "end_lineno": 178,
+        "loc": 1
+      }
+    ],
+    "functions": [
+      {
+        "name": "_is_domain_layer_path",
+        "lineno": 103,
+        "end_lineno": 108,
+        "loc": 6,
+        "signature": "def _is_domain_layer_path(rel_path: str) -> bool",
+        "references_top_level": [
+          "_DOMAIN_PATH_SEGMENTS",
+          "_UI_PATH_SEGMENTS"
+        ]
+      },
+      {
+        "name": "_is_ui_layer_path",
+        "lineno": 111,
+        "end_lineno": 117,
+        "loc": 7,
+        "signature": "def _is_ui_layer_path(rel_path: str) -> bool",
+        "references_top_level": [
+          "_UI_PATH_SEGMENTS"
+        ]
+      },
+      {
+        "name": "_is_qt_version_guarded",
+        "lineno": 120,
+        "end_lineno": 122,
+        "loc": 3,
+        "signature": "def _is_qt_version_guarded(guard: str) -> bool",
+        "references_top_level": [
+          "_QT_VERSION_GUARD_RE"
+        ]
+      },
+      {
+        "name": "_parse_qrc_xml",
+        "lineno": 125,
+        "end_lineno": 146,
+        "loc": 22,
+        "signature": "def _parse_qrc_xml(text: str) -> list[str]",
+        "references_top_level": []
+      },
+      {
+        "name": "_parse_ui_xml",
+        "lineno": 149,
+        "end_lineno": 166,
+        "loc": 18,
+        "signature": "def _parse_ui_xml(text: str) -> tuple[list[dict[str, str]], int]",
+        "references_top_level": []
+      },
+      {
+        "name": "_logical_unit_key_for_unowned",
+        "lineno": 169,
+        "end_lineno": 176,
+        "loc": 8,
+        "signature": "def _logical_unit_key_for_unowned(fpath: str) -> str",
+        "references_top_level": [
+          "_QT_UNIT_PAIR_EXTS"
+        ]
+      },
+      {
+        "name": "load_qt_knowledge",
+        "lineno": 181,
+        "end_lineno": 183,
+        "loc": 3,
+        "signature": "def load_qt_knowledge() -> dict[str, Any]",
+        "references_top_level": []
+      },
+      {
+        "name": "_decode_qt_hex_version",
+        "lineno": 186,
+        "end_lineno": 191,
+        "loc": 6,
+        "signature": "def _decode_qt_hex_version(hex_str: str) -> str",
+        "references_top_level": []
+      },
+      {
+        "name": "_classify_qt_header",
+        "lineno": 194,
+        "end_lineno": 206,
+        "loc": 13,
+        "signature": "def _classify_qt_header(inc_norm: str, qt_modules: dict[str, dict[str, Any]]) -> str | None",
+        "references_top_level": []
+      },
+      {
+        "name": "_match_qt_lib",
+        "lineno": 209,
+        "end_lineno": 229,
+        "loc": 21,
+        "signature": "def _match_qt_lib(dep_name: str, qt_modules: dict[str, dict[str, Any]]) -> tuple[str, str | None, bool] | None",
+        "references_top_level": [
+          "_QT_LIB_RE"
+        ]
+      }
+    ],
+    "classes": [
+      {
+        "name": "QtPlugin",
+        "bases": [],
+        "lineno": 232,
+        "end_lineno": 1846,
+        "loc": 1615,
+        "methods": [
+          {
+            "name": "get_rules",
+            "lineno": 239,
+            "end_lineno": 240,
+            "loc": 2,
+            "signature": "def get_rules(self) -> list[RuleDefinition]",
+            "references_top_level": [
+              "QT_RULES"
+            ]
+          },
+          {
+            "name": "analyze",
+            "lineno": 242,
+            "end_lineno": 1846,
+            "loc": 1605,
+            "signature": "def analyze(self, context: AnalysisContext, consolidator: AuditConsolidator) -> None",
+            "references_top_level": [
+              "QT_STRATEGY_LABELS",
+              "VALID_QT_STRATEGIES",
+              "_QT_ARTIFACT_EXTS",
+              "_QT_CMAKE_AUTO_RE",
+              "_QT_CMAKE_FIND_RE",
+              "_QT_DELETE_LATER_RE",
+              "_QT_EVENT_LOOP_RE",
+              "_QT_FOREACH_RE",
+              "_QT_HEADER_EXTS",
+              "_QT_I18N_RE",
+              "_QT_MOC_RE",
+              "_QT_MODERN_CONNECT_RE",
+              "_QT_NETWORK_RE",
+              "_QT_PARENTED_NEW_RE",
+              "_QT_PRO_MODULES_RE",
+              "_QT_QPOINTER_RE",
+              "_QT_QRC_URI_RE",
+              "_QT_SETPARENT_RE",
+              "_QT_SETTINGS_RE",
+              "_QT_SIGNAL_SLOT_MACRO_RE",
+              "_QT_SQL_RE",
+              "_QT_UI_TYPE_RE",
+              "_QT_UNIT_PAIR_EXTS",
+              "_QT_VERSION_HEX_RE",
+              "_QT_VERSION_STR_RE",
+              "_classify_qt_header",
+              "_decode_qt_hex_version",
+              "_is_domain_layer_path",
+              "_is_qt_version_guarded",
+              "_is_ui_layer_path",
+              "_logical_unit_key_for_unowned",
+              "_match_qt_lib",
+              "_parse_qrc_xml",
+              "_parse_ui_xml",
+              "load_qt_knowledge"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

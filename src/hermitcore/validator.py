@@ -100,4 +100,16 @@ def validate_audit_directory(audit_dir: Path) -> tuple[bool, list[str]]:
         except Exception:
             pass
 
+
+    sarif_path = audit_dir / "sarif/hermitcore_report.sarif"
+    if sarif_path.exists():
+        try:
+            sarif_payload = json.loads(sarif_path.read_text(encoding="utf-8"))
+            if not isinstance(sarif_payload, dict) or sarif_payload.get("version") != "2.1.0":
+                errors.append("Invalid SARIF version in sarif/hermitcore_report.sarif")
+            elif not isinstance(sarif_payload.get("runs"), list) or not sarif_payload["runs"]:
+                errors.append("Missing runs array in sarif/hermitcore_report.sarif")
+        except Exception as exc:
+            errors.append(f"Invalid JSON in sarif/hermitcore_report.sarif: {exc}")
+
     return len(errors) == 0, errors

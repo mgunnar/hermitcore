@@ -708,7 +708,7 @@ def run_environment_diagnostics() -> dict[str, str]:
     from hermitcore.ast_engine import is_tree_sitter_available
     from hermitcore.knowledge.references import get_reference_catalog_status
     from hermitcore.knowledge.vuln_intel import inspect_vuln_db_status
-    from hermitcore.reporting.pdf_report import is_pdf_backend_available
+    from hermitcore.reporting.pdf_capabilities import is_pdf_backend_available
     from hermitcore.session_log import session_logs_dir
     from hermitcore.util.environment import detect_local_toolchains_passively
 

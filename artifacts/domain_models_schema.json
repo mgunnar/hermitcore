@@ -1,0 +1,1728 @@
+{
+  "finding_constants": {
+    "VALID_SEVERITIES": [
+      "Critical",
+      "High",
+      "Informational",
+      "Low",
+      "Medium"
+    ],
+    "VALID_FINDING_CONFIDENCES": [
+      "High",
+      "Low",
+      "Medium"
+    ],
+    "VALID_FINDING_STATUSES": [
+      "Confirmed",
+      "NeedsReview",
+      "Suspected",
+      "Unknown"
+    ],
+    "VALID_EVIDENCE_NATURES": [
+      "inference",
+      "observed_fact",
+      "recommendation",
+      "undetermined"
+    ],
+    "VALID_ORIGIN_DIMENSIONS": [
+      "build_system",
+      "core",
+      "language",
+      "platform",
+      "technology_plugin"
+    ]
+  },
+  "dataclasses": {
+    "hermitcore.models.finding.EvidenceItem": [
+      {
+        "name": "path",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "line_start",
+        "type": "int | None",
+        "required": false
+      },
+      {
+        "name": "line_end",
+        "type": "int | None",
+        "required": false
+      },
+      {
+        "name": "snippet",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "property_name",
+        "type": "str | None",
+        "required": false
+      },
+      {
+        "name": "context",
+        "type": "str",
+        "required": false
+      }
+    ],
+    "hermitcore.models.finding.EffortEstimate": [
+      {
+        "name": "investigation_range",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "implementation_range",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "validation_range",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "confidence",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "factors",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "missing_data",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "estimated_hours_min",
+        "type": "float",
+        "required": false
+      },
+      {
+        "name": "estimated_hours_max",
+        "type": "float",
+        "required": false
+      }
+    ],
+    "hermitcore.models.finding.Finding": [
+      {
+        "name": "finding_id",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "rule_id",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "title",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "description",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "category",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "severity",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "confidence",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "status",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "evidence",
+        "type": "list[EvidenceItem]",
+        "required": false
+      },
+      {
+        "name": "affected_projects",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "affected_solutions",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "affected_configurations",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "impact",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "recommendation",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "prerequisites",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "false_positive_notes",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "effort_estimate",
+        "type": "EffortEstimate | None",
+        "required": false
+      },
+      {
+        "name": "related_dependencies",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "affected_project_ids",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "origin_component",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "origin_dimension",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "evidence_nature",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "limitations",
+        "type": "str",
+        "required": false
+      }
+    ],
+    "hermitcore.models.audit.DependencyEdge": [
+      {
+        "name": "edge_id",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "source_id",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "edge_type",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "evidence_path",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "resolution_status",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "confidence",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "target_id",
+        "type": "str | None",
+        "required": false
+      },
+      {
+        "name": "unresolved_target",
+        "type": "str | None",
+        "required": false
+      },
+      {
+        "name": "line_start",
+        "type": "int | None",
+        "required": false
+      },
+      {
+        "name": "line_end",
+        "type": "int | None",
+        "required": false
+      },
+      {
+        "name": "context",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "notes",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "origin_component",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "origin_dimension",
+        "type": "str",
+        "required": false
+      }
+    ],
+    "hermitcore.models.audit.GraphNode": [
+      {
+        "name": "id",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "label",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "node_type",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "path",
+        "type": "str | None",
+        "required": false
+      },
+      {
+        "name": "architecture",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "metadata",
+        "type": "dict[str, Any]",
+        "required": false
+      }
+    ],
+    "hermitcore.models.audit.ImpactSummary": [
+      {
+        "name": "node_id",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "direct_consumers",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "transitive_consumers",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "colocated_in_solutions",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "presumed_consumers",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "solutions_affected",
+        "type": "list[str]",
+        "required": false
+      }
+    ],
+    "hermitcore.models.audit.Finding": [
+      {
+        "name": "finding_id",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "rule_id",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "title",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "description",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "category",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "severity",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "confidence",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "status",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "evidence",
+        "type": "list[EvidenceItem]",
+        "required": false
+      },
+      {
+        "name": "affected_projects",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "affected_solutions",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "affected_configurations",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "impact",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "recommendation",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "prerequisites",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "false_positive_notes",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "effort_estimate",
+        "type": "EffortEstimate | None",
+        "required": false
+      },
+      {
+        "name": "related_dependencies",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "affected_project_ids",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "origin_component",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "origin_dimension",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "evidence_nature",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "limitations",
+        "type": "str",
+        "required": false
+      }
+    ],
+    "hermitcore.models.audit.Project": [
+      {
+        "name": "id",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "path",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "canonical_path",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "name",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "project_guid",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "project_type",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "project_format",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "format_version",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "keyword",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "root_namespace",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "declared_configurations",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "platforms",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "toolset",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "runtime_library",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "character_set",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "use_of_mfc",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "configurations",
+        "type": "dict[str, ProjectConfigDetails]",
+        "required": false
+      },
+      {
+        "name": "include_directories",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "library_directories",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "preprocessor_definitions",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "project_references",
+        "type": "list[ProjectReferenceEntry]",
+        "required": false
+      },
+      {
+        "name": "link_dependencies",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "source_files",
+        "type": "list[ProjectFileEntry]",
+        "required": false
+      },
+      {
+        "name": "header_files",
+        "type": "list[ProjectFileEntry]",
+        "required": false
+      },
+      {
+        "name": "resource_files",
+        "type": "list[ProjectFileEntry]",
+        "required": false
+      },
+      {
+        "name": "solutions_using_it",
+        "type": "list[SolutionUsageContext]",
+        "required": false
+      },
+      {
+        "name": "is_external",
+        "type": "bool",
+        "required": false
+      },
+      {
+        "name": "encoding_used",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "encoding_replaced",
+        "type": "bool",
+        "required": false
+      },
+      {
+        "name": "parse_status",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "unresolved_macros",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "warnings",
+        "type": "list[str]",
+        "required": false
+      }
+    ],
+    "hermitcore.models.audit.Solution": [
+      {
+        "name": "id",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "path",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "name",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "format_version",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "visual_studio_label",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "declared_configurations",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "projects",
+        "type": "list[SolutionProjectRef]",
+        "required": false
+      },
+      {
+        "name": "encoding_used",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "encoding_replaced",
+        "type": "bool",
+        "required": false
+      },
+      {
+        "name": "parse_status",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "parse_warnings",
+        "type": "list[str]",
+        "required": false
+      }
+    ],
+    "hermitcore.models.audit.DiscoveredFile": [
+      {
+        "name": "path",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "relative_path",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "category",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "extension",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "size_bytes",
+        "type": "int",
+        "required": false
+      },
+      {
+        "name": "status",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "encoding_used",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "encoding_replaced",
+        "type": "bool",
+        "required": false
+      },
+      {
+        "name": "sha256",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "owning_projects",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "owning_project_ids",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "detected_language",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "language_uncertainty",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "notes",
+        "type": "str",
+        "required": false
+      }
+    ],
+    "hermitcore.models.audit.ExcludedEntry": [
+      {
+        "name": "path",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "reason",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "entry_type",
+        "type": "str",
+        "required": false
+      }
+    ],
+    "hermitcore.models.audit.UnresolvedReference": [
+      {
+        "name": "source_id",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "source_path",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "reference_type",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "raw_reference",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "context",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "line_number",
+        "type": "int | None",
+        "required": false
+      },
+      {
+        "name": "possible_causes",
+        "type": "str",
+        "required": false
+      }
+    ],
+    "hermitcore.models.audit.BinaryArtifact": [
+      {
+        "name": "id",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "path",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "name",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "artifact_type",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "architecture",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "parse_status",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "pe_subsystem",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "is_large_address_aware",
+        "type": "bool | None",
+        "required": false
+      },
+      {
+        "name": "timestamp_raw",
+        "type": "int | None",
+        "required": false
+      },
+      {
+        "name": "imported_dlls",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "delay_loaded_dlls",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "imported_symbols_sample",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "exported_symbols_sample",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "exported_symbol_count",
+        "type": "int",
+        "required": false
+      },
+      {
+        "name": "target_dll_from_import_lib",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "member_count",
+        "type": "int",
+        "required": false
+      },
+      {
+        "name": "sha256",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "referenced_by_projects",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "is_candidate_legacy_x86",
+        "type": "bool",
+        "required": false
+      },
+      {
+        "name": "has_matching_workspace_project",
+        "type": "bool",
+        "required": false
+      },
+      {
+        "name": "notes",
+        "type": "str",
+        "required": false
+      }
+    ],
+    "hermitcore.models.audit.BoostComponentUsage": [
+      {
+        "name": "component",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "headers_detected",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "linkage_model",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "linked_libraries",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "direct_projects",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "transitive_projects",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "files_using",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "std_equivalent_candidate",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "recommended_strategy",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "migration_risks",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "legacy_api_notes",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "confidence",
+        "type": "str",
+        "required": false
+      }
+    ],
+    "hermitcore.models.audit.CodejockUsage": [
+      {
+        "name": "detected",
+        "type": "bool",
+        "required": false
+      },
+      {
+        "name": "version_status",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "detected_version",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "informed_version",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "modules_used",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "headers_detected",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "symbols_detected",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "linked_libraries",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "library_architectures",
+        "type": "dict[str, str]",
+        "required": false
+      },
+      {
+        "name": "direct_projects",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "transitive_projects",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "solutions_affected",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "files_using",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "mfc_modes_in_consumers",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "resource_files_referencing",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "compatibility_status",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "notes",
+        "type": "list[str]",
+        "required": false
+      }
+    ],
+    "hermitcore.models.audit.ThirdPartyDependency": [
+      {
+        "name": "name",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "kind",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "version",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "version_source",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "architecture",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "resolution_status",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "paths",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "consumers",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "notes",
+        "type": "str",
+        "required": false
+      }
+    ],
+    "hermitcore.models.audit.ArchitectureCompatibilityRow": [
+      {
+        "name": "project_id",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "project_name",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "configuration_name",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "declared_architecture",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "binary_dependencies",
+        "type": "list[dict[str, str]]",
+        "required": false
+      },
+      {
+        "name": "static_result",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "migration_track",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "explanation",
+        "type": "str",
+        "required": false
+      }
+    ],
+    "hermitcore.models.audit.RoadmapTask": [
+      {
+        "name": "task_id",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "phase",
+        "type": "int",
+        "required": true
+      },
+      {
+        "name": "phase_name",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "title",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "objective",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "origin_evidence",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "affected_projects",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "affected_solutions",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "affected_files",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "prerequisites",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "proposed_actions",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "risk_and_impact",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "completion_criteria",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "effort_estimate",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "estimated_hours_min",
+        "type": "float",
+        "required": false
+      },
+      {
+        "name": "estimated_hours_max",
+        "type": "float",
+        "required": false
+      },
+      {
+        "name": "hours_breakdown",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "task_dependencies",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "deferrable",
+        "type": "bool",
+        "required": false
+      },
+      {
+        "name": "track",
+        "type": "str",
+        "required": false
+      }
+    ],
+    "hermitcore.models.audit.UnresolvedQuestion": [
+      {
+        "name": "question_id",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "category",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "question",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "why_it_matters",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "related_items",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "how_to_verify_offline",
+        "type": "str",
+        "required": false
+      }
+    ],
+    "hermitcore.models.audit.CoverageStats": [
+      {
+        "name": "total_files_discovered",
+        "type": "int",
+        "required": false
+      },
+      {
+        "name": "files_analyzed",
+        "type": "int",
+        "required": false
+      },
+      {
+        "name": "files_discovered_only",
+        "type": "int",
+        "required": false
+      },
+      {
+        "name": "files_skipped_too_large",
+        "type": "int",
+        "required": false
+      },
+      {
+        "name": "files_unsupported",
+        "type": "int",
+        "required": false
+      },
+      {
+        "name": "files_inaccessible",
+        "type": "int",
+        "required": false
+      },
+      {
+        "name": "files_parse_failed",
+        "type": "int",
+        "required": false
+      },
+      {
+        "name": "excluded_directories_count",
+        "type": "int",
+        "required": false
+      },
+      {
+        "name": "excluded_files_count",
+        "type": "int",
+        "required": false
+      },
+      {
+        "name": "skipped_symlinks_count",
+        "type": "int",
+        "required": false
+      },
+      {
+        "name": "solutions_total",
+        "type": "int",
+        "required": false
+      },
+      {
+        "name": "solutions_ok",
+        "type": "int",
+        "required": false
+      },
+      {
+        "name": "solutions_partial_or_failed",
+        "type": "int",
+        "required": false
+      },
+      {
+        "name": "projects_total",
+        "type": "int",
+        "required": false
+      },
+      {
+        "name": "projects_ok",
+        "type": "int",
+        "required": false
+      },
+      {
+        "name": "projects_partial_or_failed",
+        "type": "int",
+        "required": false
+      },
+      {
+        "name": "projects_unsupported",
+        "type": "int",
+        "required": false
+      },
+      {
+        "name": "includes_resolved",
+        "type": "int",
+        "required": false
+      },
+      {
+        "name": "includes_unresolved",
+        "type": "int",
+        "required": false
+      },
+      {
+        "name": "binaries_inspected",
+        "type": "int",
+        "required": false
+      },
+      {
+        "name": "binaries_unknown_arch",
+        "type": "int",
+        "required": false
+      },
+      {
+        "name": "partial_audit",
+        "type": "bool",
+        "required": false
+      },
+      {
+        "name": "limitations_triggered",
+        "type": "list[str]",
+        "required": false
+      }
+    ],
+    "hermitcore.models.audit.AuditMetadata": [
+      {
+        "name": "audit_id",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "tool_name",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "tool_version",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "started_at_local",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "completed_at_local",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "duration_seconds",
+        "type": "float",
+        "required": true
+      },
+      {
+        "name": "root_path",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "output_dir",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "include_roots",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "config_hash",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "ruleset_version",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "knowledge_base_version",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "anonymize_paths",
+        "type": "bool",
+        "required": false
+      },
+      {
+        "name": "migration_profile",
+        "type": "dict[str, str]",
+        "required": false
+      },
+      {
+        "name": "detected_local_toolchains",
+        "type": "dict[str, str]",
+        "required": false
+      },
+      {
+        "name": "exit_code",
+        "type": "int",
+        "required": false
+      },
+      {
+        "name": "project_name",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "project_slug",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "analysis_profile_hash",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "analysis_profile_label",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "scan_parameters",
+        "type": "dict[str, Any]",
+        "required": false
+      },
+      {
+        "name": "reference_snapshot",
+        "type": "dict[str, Any]",
+        "required": false
+      }
+    ],
+    "hermitcore.models.audit.ComponentSection": [
+      {
+        "name": "component_id",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "dimension",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "display_name",
+        "type": "str",
+        "required": true
+      },
+      {
+        "name": "summary",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "detected",
+        "type": "bool",
+        "required": false
+      },
+      {
+        "name": "metrics",
+        "type": "dict[str, Any]",
+        "required": false
+      },
+      {
+        "name": "tables",
+        "type": "list[dict[str, Any]]",
+        "required": false
+      },
+      {
+        "name": "observed_facts",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "inferences",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "recommendations",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "limitations",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "undetermined_items",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "raw_data",
+        "type": "dict[str, Any]",
+        "required": false
+      }
+    ],
+    "hermitcore.models.audit.AuditResult": [
+      {
+        "name": "metadata",
+        "type": "AuditMetadata",
+        "required": true
+      },
+      {
+        "name": "coverage",
+        "type": "CoverageStats",
+        "required": true
+      },
+      {
+        "name": "solutions",
+        "type": "list[Solution]",
+        "required": false
+      },
+      {
+        "name": "projects",
+        "type": "list[Project]",
+        "required": false
+      },
+      {
+        "name": "discovered_files",
+        "type": "list[DiscoveredFile]",
+        "required": false
+      },
+      {
+        "name": "excluded_entries",
+        "type": "list[ExcludedEntry]",
+        "required": false
+      },
+      {
+        "name": "unresolved_references",
+        "type": "list[UnresolvedReference]",
+        "required": false
+      },
+      {
+        "name": "graph_nodes",
+        "type": "list[GraphNode]",
+        "required": false
+      },
+      {
+        "name": "dependency_edges",
+        "type": "list[DependencyEdge]",
+        "required": false
+      },
+      {
+        "name": "impact_by_node",
+        "type": "dict[str, ImpactSummary]",
+        "required": false
+      },
+      {
+        "name": "graph_cycles",
+        "type": "list[list[str]]",
+        "required": false
+      },
+      {
+        "name": "include_cycles",
+        "type": "list[list[str]]",
+        "required": false
+      },
+      {
+        "name": "binaries",
+        "type": "list[BinaryArtifact]",
+        "required": false
+      },
+      {
+        "name": "boost_version_status",
+        "type": "str",
+        "required": false
+      },
+      {
+        "name": "boost_detected_versions",
+        "type": "list[str]",
+        "required": false
+      },
+      {
+        "name": "boost_components",
+        "type": "list[BoostComponentUsage]",
+        "required": false
+      },
+      {
+        "name": "codejock_usage",
+        "type": "CodejockUsage",
+        "required": false
+      },
+      {
+        "name": "third_party_dependencies",
+        "type": "list[ThirdPartyDependency]",
+        "required": false
+      },
+      {
+        "name": "windows_api_summary",
+        "type": "dict[str, list[str]]",
+        "required": false
+      },
+      {
+        "name": "arch_compatibility_matrix",
+        "type": "list[ArchitectureCompatibilityRow]",
+        "required": false
+      },
+      {
+        "name": "findings",
+        "type": "list[Finding]",
+        "required": false
+      },
+      {
+        "name": "roadmap_tasks",
+        "type": "list[RoadmapTask]",
+        "required": false
+      },
+      {
+        "name": "unresolved_questions",
+        "type": "list[UnresolvedQuestion]",
+        "required": false
+      },
+      {
+        "name": "component_sections",
+        "type": "list[ComponentSection]",
+        "required": false
+      },
+      {
+        "name": "active_components",
+        "type": "dict[str, list[str]]",
+        "required": false
+      }
+    ]
+  }
+}

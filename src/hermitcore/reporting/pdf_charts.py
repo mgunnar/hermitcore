@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
-from hermitcore.reporting.presentation import ChartSpec
+from hermitcore.reporting.presentation_models import ChartSpec
 
 SanitizeFn = Callable[[str], str]
 

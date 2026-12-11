@@ -1,0 +1,822 @@
+{
+  "views_dir_files": [
+    "__init__.py",
+    "history_view.py",
+    "results_view.py",
+    "scan_view.py",
+    "settings_view.py"
+  ],
+  "views_init_content": "\"\"\"Modular Flet views bound to `AuditAppState`.\"\"\"\n",
+  "inbound_imports": [
+    {
+      "file": "frontend/flet_app/app.py",
+      "lineno": 10,
+      "module": "frontend.flet_app.views.results_view",
+      "names": [
+        "build_results_view"
+      ]
+    },
+    {
+      "file": "tests/integration/test_custom_rule_lifecycle.py",
+      "lineno": 354,
+      "module": "flet_app.views.results_view",
+      "names": [
+        "build_results_view"
+      ]
+    },
+    {
+      "file": "tests/unit/test_domain_badge_and_security_tab_parity.py",
+      "lineno": 15,
+      "module": "frontend.flet_app.views.results_view",
+      "names": [
+        "_classify_issue_domain",
+        "_domain_badge",
+        "build_results_view"
+      ]
+    },
+    {
+      "file": "tests/unit/test_effort_and_c_cpp_kb.py",
+      "lineno": 180,
+      "module": "frontend.flet_app.views.results_view",
+      "names": [
+        "build_results_view"
+      ]
+    },
+    {
+      "file": "tests/unit/test_qt_deep_analysis_and_nav_back.py",
+      "lineno": 187,
+      "module": "frontend.flet_app.views.results_view",
+      "names": [
+        "build_results_view"
+      ]
+    },
+    {
+      "file": "tests/unit/test_qt_deep_analysis_and_nav_back.py",
+      "lineno": 407,
+      "module": "frontend.flet_app.views.results_view",
+      "names": [
+        "build_results_view"
+      ]
+    },
+    {
+      "file": "tests/unit/test_qt_removal_wave2_patches_and_traps.py",
+      "lineno": 217,
+      "module": "frontend.flet_app.views.results_view",
+      "names": [
+        "build_results_view"
+      ]
+    },
+    {
+      "file": "tests/unit/test_rules_expansion_editor_and_ref_hover.py",
+      "lineno": 11,
+      "module": "frontend.flet_app.views.results_view",
+      "names": [
+        "build_results_view"
+      ]
+    },
+    {
+      "file": "tests/unit/test_service_backend_and_gui_boundary.py",
+      "lineno": 264,
+      "module": "frontend.flet_app.views.results_view",
+      "names": [
+        "build_results_view"
+      ]
+    },
+    {
+      "file": "tests/unit/test_upgrade_readiness_verdict.py",
+      "lineno": 69,
+      "module": "frontend.flet_app.views.results_view",
+      "names": [
+        "build_results_view"
+      ]
+    },
+    {
+      "file": "tests/unit/test_ux_clarity_cpp_misra_security_quality.py",
+      "lineno": 20,
+      "module": "frontend.flet_app.views.results_view",
+      "names": [
+        "build_results_view"
+      ]
+    },
+    {
+      "file": "tests/unit/test_ux_qt_highlight_history_badges_ast_tree.py",
+      "lineno": 134,
+      "module": "frontend.flet_app.views.results_view",
+      "names": [
+        "build_results_view"
+      ]
+    },
+    {
+      "file": "tests/unit/test_ux_qt_highlight_history_badges_ast_tree.py",
+      "lineno": 211,
+      "module": "frontend.flet_app.views.results_view",
+      "names": [
+        "build_results_view"
+      ]
+    }
+  ],
+  "total_lines": 3981,
+  "imports": [
+    {
+      "module": "__future__",
+      "names": [
+        "annotations"
+      ]
+    },
+    {
+      "module": "import",
+      "names": [
+        "asyncio"
+      ]
+    },
+    {
+      "module": "import",
+      "names": [
+        "queue"
+      ]
+    },
+    {
+      "module": "import",
+      "names": [
+        "re"
+      ]
+    },
+    {
+      "module": "import",
+      "names": [
+        "threading"
+      ]
+    },
+    {
+      "module": "pathlib",
+      "names": [
+        "Path"
+      ]
+    },
+    {
+      "module": "typing",
+      "names": [
+        "Any",
+        "Callable"
+      ]
+    },
+    {
+      "module": "import",
+      "names": [
+        "flet"
+      ]
+    },
+    {
+      "module": "frontend.flet_app.components",
+      "names": [
+        "info_banner",
+        "kpi_card",
+        "severity_badge",
+        "styled_data_table",
+        "surface_card"
+      ]
+    },
+    {
+      "module": "frontend.flet_app.state",
+      "names": [
+        "AuditAppState"
+      ]
+    },
+    {
+      "module": "frontend.flet_app.theme",
+      "names": [
+        "icon",
+        "open_local_file",
+        "palette",
+        "path_to_file_uri"
+      ]
+    },
+    {
+      "module": "frontend.flet_app.verifier_bridge",
+      "names": [
+        "detect_sandbox_toolchain",
+        "run_optional_sandbox_verification"
+      ]
+    },
+    {
+      "module": "hermitcore.service",
+      "names": [
+        "AffectedFileSummaryDTO",
+        "FindingItemDTO"
+      ]
+    }
+  ],
+  "constants": [],
+  "classes": [],
+  "functions": [
+    {
+      "name": "_fmt_hours_short",
+      "lineno": 35,
+      "end_lineno": 43,
+      "loc": 9,
+      "signature": "def _fmt_hours_short(lo: float, hi: float, friendly: str = '') -> str"
+    },
+    {
+      "name": "_fmt_kpi_hours",
+      "lineno": 46,
+      "end_lineno": 49,
+      "loc": 4,
+      "signature": "def _fmt_kpi_hours(lo: float, hi: float) -> str"
+    },
+    {
+      "name": "_classify_issue_domain",
+      "lineno": 52,
+      "end_lineno": 66,
+      "loc": 15,
+      "signature": "def _classify_issue_domain(rule_id: str, origin_component: str = '') -> str"
+    },
+    {
+      "name": "_domain_badge",
+      "lineno": 69,
+      "end_lineno": 93,
+      "loc": 25,
+      "signature": "def _domain_badge(rule_id: str, origin_component: str = '') -> ft.Control"
+    },
+    {
+      "name": "_parse_unified_diff_blocks",
+      "lineno": 96,
+      "end_lineno": 135,
+      "loc": 40,
+      "signature": "def _parse_unified_diff_blocks(diff_text: str) -> list[dict[str, Any]]"
+    },
+    {
+      "name": "_split_dir_and_name",
+      "lineno": 138,
+      "end_lineno": 143,
+      "loc": 6,
+      "signature": "def _split_dir_and_name(rel_path: str) -> tuple[str, str]"
+    },
+    {
+      "name": "build_results_view",
+      "lineno": 146,
+      "end_lineno": 3981,
+      "loc": 3836,
+      "signature": "def build_results_view(page: ft.Page, state: AuditAppState, *, file_picker: ft.FilePicker, on_reload: Callable[[], None]) -> ft.Control",
+      "internals": {
+        "outer_local_count": 95,
+        "nested_closures": [
+          {
+            "name": "_notify",
+            "lineno": 157,
+            "end_lineno": 158,
+            "loc": 2,
+            "signature": "def _notify(msg: str) -> None",
+            "nonlocals": [],
+            "captured_outer_vars": [
+              "page"
+            ],
+            "calls_sibling_closures": [],
+            "references_top_level": []
+          },
+          {
+            "name": "_open_file_action",
+            "lineno": 160,
+            "end_lineno": 163,
+            "loc": 4,
+            "signature": "def _open_file_action(path_str: str) -> None",
+            "nonlocals": [],
+            "captured_outer_vars": [
+              "_notify"
+            ],
+            "calls_sibling_closures": [
+              "_notify"
+            ],
+            "references_top_level": []
+          },
+          {
+            "name": "_open_existing_audit",
+            "lineno": 165,
+            "end_lineno": 173,
+            "loc": 9,
+            "signature": "async def _open_existing_audit(_e) -> None",
+            "nonlocals": [],
+            "captured_outer_vars": [
+              "_notify",
+              "file_picker",
+              "on_reload",
+              "state"
+            ],
+            "calls_sibling_closures": [
+              "_notify"
+            ],
+            "references_top_level": []
+          },
+          {
+            "name": "_pop_nav_back",
+            "lineno": 216,
+            "end_lineno": 243,
+            "loc": 28,
+            "signature": "def _pop_nav_back(_e = None) -> None",
+            "nonlocals": [],
+            "captured_outer_vars": [
+              "current_tab_state",
+              "nav_back_stack",
+              "page",
+              "tab_scroll_containers",
+              "tabs_ref"
+            ],
+            "calls_sibling_closures": [],
+            "references_top_level": []
+          },
+          {
+            "name": "_make_file_tile",
+            "lineno": 665,
+            "end_lineno": 739,
+            "loc": 75,
+            "signature": "def _make_file_tile(af: AffectedFileSummaryDTO, short_label: str, selected_p: str) -> ft.Control",
+            "nonlocals": [],
+            "captured_outer_vars": [
+              "_render_source_viewer",
+              "p"
+            ],
+            "calls_sibling_closures": [
+              "_render_source_viewer"
+            ],
+            "references_top_level": []
+          },
+          {
+            "name": "_rebuild_files_nav",
+            "lineno": 741,
+            "end_lineno": 816,
+            "loc": 76,
+            "signature": "def _rebuild_files_nav(_e = None) -> None",
+            "nonlocals": [],
+            "captured_outer_vars": [
+              "_make_file_tile",
+              "audit",
+              "files_nav_col",
+              "nav_state",
+              "p",
+              "state"
+            ],
+            "calls_sibling_closures": [
+              "_make_file_tile"
+            ],
+            "references_top_level": [
+              "_split_dir_and_name"
+            ]
+          },
+          {
+            "name": "_render_source_viewer",
+            "lineno": 818,
+            "end_lineno": 1559,
+            "loc": 742,
+            "signature": "def _render_source_viewer(file_path: str, focus_line: int | None = None) -> None",
+            "nonlocals": [],
+            "captured_outer_vars": [
+              "_QT_SYM_HL_RE",
+              "_open_file_action",
+              "_pop_nav_back",
+              "_rebuild_files_nav",
+              "_render_source_viewer",
+              "code_viewer_box",
+              "nav_back_stack",
+              "p",
+              "page",
+              "qt_highlight_state",
+              "sec_by_cid",
+              "state"
+            ],
+            "calls_sibling_closures": [
+              "_open_file_action",
+              "_pop_nav_back",
+              "_rebuild_files_nav"
+            ],
+            "references_top_level": [
+              "_domain_badge"
+            ]
+          },
+          {
+            "name": "_toggle_tree_mode",
+            "lineno": 1567,
+            "end_lineno": 1571,
+            "loc": 5,
+            "signature": "def _toggle_tree_mode(_e) -> None",
+            "nonlocals": [],
+            "captured_outer_vars": [
+              "_rebuild_files_nav",
+              "nav_state",
+              "page",
+              "tree_mode_btn"
+            ],
+            "calls_sibling_closures": [
+              "_rebuild_files_nav"
+            ],
+            "references_top_level": []
+          },
+          {
+            "name": "_jump_to_code",
+            "lineno": 1620,
+            "end_lineno": 1656,
+            "loc": 37,
+            "signature": "def _jump_to_code(file_path: str, line: int | None, *, origin_tab_id: str | None = None, origin_label: str | None = None, origin_context: str = '', origin_scroll_key: str = '') -> None",
+            "nonlocals": [],
+            "captured_outer_vars": [
+              "_render_source_viewer",
+              "current_tab_state",
+              "nav_back_stack",
+              "page",
+              "qt_highlight_state",
+              "tab_index_by_id",
+              "tab_labels_by_idx",
+              "tabs_ref"
+            ],
+            "calls_sibling_closures": [
+              "_render_source_viewer"
+            ],
+            "references_top_level": []
+          },
+          {
+            "name": "_task_priority",
+            "lineno": 1659,
+            "end_lineno": 1669,
+            "loc": 11,
+            "signature": "def _task_priority(t) -> tuple[int, str, str]",
+            "nonlocals": [],
+            "captured_outer_vars": [
+              "p"
+            ],
+            "calls_sibling_closures": [],
+            "references_top_level": []
+          },
+          {
+            "name": "_finding_identity",
+            "lineno": 1745,
+            "end_lineno": 1749,
+            "loc": 5,
+            "signature": "def _finding_identity(f: FindingItemDTO) -> str",
+            "nonlocals": [],
+            "captured_outer_vars": [],
+            "calls_sibling_closures": [],
+            "references_top_level": []
+          },
+          {
+            "name": "_apply_finding_selection_styles",
+            "lineno": 1751,
+            "end_lineno": 1756,
+            "loc": 6,
+            "signature": "def _apply_finding_selection_styles() -> None",
+            "nonlocals": [],
+            "captured_outer_vars": [
+              "finding_row_containers",
+              "p",
+              "selected_finding_state"
+            ],
+            "calls_sibling_closures": [],
+            "references_top_level": []
+          },
+          {
+            "name": "_show_finding_detail",
+            "lineno": 1771,
+            "end_lineno": 1847,
+            "loc": 77,
+            "signature": "def _show_finding_detail(f: FindingItemDTO, scroll_key: str = '') -> None",
+            "nonlocals": [],
+            "captured_outer_vars": [
+              "_apply_finding_selection_styles",
+              "_finding_identity",
+              "_jump_to_code",
+              "finding_detail_box",
+              "p",
+              "page",
+              "selected_finding_state"
+            ],
+            "calls_sibling_closures": [
+              "_apply_finding_selection_styles",
+              "_finding_identity",
+              "_jump_to_code"
+            ],
+            "references_top_level": [
+              "_domain_badge"
+            ]
+          },
+          {
+            "name": "_rebuild_findings_list",
+            "lineno": 1853,
+            "end_lineno": 1912,
+            "loc": 60,
+            "signature": "def _rebuild_findings_list(_e = None) -> None",
+            "nonlocals": [],
+            "captured_outer_vars": [
+              "_SEV_ORDER",
+              "_finding_identity",
+              "_show_finding_detail",
+              "finding_row_containers",
+              "findings_count_lbl",
+              "findings_domain_state",
+              "findings_list",
+              "p",
+              "page",
+              "selected_finding_state",
+              "state"
+            ],
+            "calls_sibling_closures": [
+              "_finding_identity",
+              "_show_finding_detail"
+            ],
+            "references_top_level": [
+              "_classify_issue_domain",
+              "_domain_badge",
+              "_fmt_hours_short"
+            ]
+          },
+          {
+            "name": "_load_md",
+            "lineno": 1988,
+            "end_lineno": 1995,
+            "loc": 8,
+            "signature": "def _load_md(_e = None) -> None",
+            "nonlocals": [],
+            "captured_outer_vars": [
+              "audit",
+              "md_picker",
+              "md_view",
+              "page",
+              "state"
+            ],
+            "calls_sibling_closures": [],
+            "references_top_level": []
+          },
+          {
+            "name": "_sync_pdf_toggle_label",
+            "lineno": 2053,
+            "end_lineno": 2055,
+            "loc": 3,
+            "signature": "def _sync_pdf_toggle_label(pdf_count: int) -> None",
+            "nonlocals": [],
+            "captured_outer_vars": [
+              "pdf_drawer_state",
+              "pdf_toggle_btn"
+            ],
+            "calls_sibling_closures": [],
+            "references_top_level": []
+          },
+          {
+            "name": "_toggle_pdf_drawer",
+            "lineno": 2057,
+            "end_lineno": 2061,
+            "loc": 5,
+            "signature": "def _toggle_pdf_drawer(_e = None) -> None",
+            "nonlocals": [],
+            "captured_outer_vars": [
+              "_sync_pdf_toggle_label",
+              "audit",
+              "page",
+              "pdf_drawer",
+              "pdf_drawer_state"
+            ],
+            "calls_sibling_closures": [
+              "_sync_pdf_toggle_label"
+            ],
+            "references_top_level": []
+          },
+          {
+            "name": "_populate_pdf_links",
+            "lineno": 2065,
+            "end_lineno": 2088,
+            "loc": 24,
+            "signature": "def _populate_pdf_links(pdf_paths: list[str]) -> None",
+            "nonlocals": [],
+            "captured_outer_vars": [
+              "_open_file_action",
+              "_sync_pdf_toggle_label",
+              "p",
+              "pdf_links_col"
+            ],
+            "calls_sibling_closures": [
+              "_open_file_action",
+              "_sync_pdf_toggle_label"
+            ],
+            "references_top_level": []
+          },
+          {
+            "name": "_export_pdf_now",
+            "lineno": 2092,
+            "end_lineno": 2115,
+            "loc": 24,
+            "signature": "def _export_pdf_now(_e) -> None",
+            "nonlocals": [],
+            "captured_outer_vars": [
+              "_populate_pdf_links",
+              "_sync_pdf_toggle_label",
+              "audit",
+              "page",
+              "pdf_drawer",
+              "pdf_drawer_state",
+              "pdf_status",
+              "state"
+            ],
+            "calls_sibling_closures": [
+              "_populate_pdf_links",
+              "_sync_pdf_toggle_label"
+            ],
+            "references_top_level": []
+          },
+          {
+            "name": "_open_sandbox_verifier_dialog",
+            "lineno": 2171,
+            "end_lineno": 2365,
+            "loc": 195,
+            "signature": "def _open_sandbox_verifier_dialog(_e = None) -> None",
+            "nonlocals": [],
+            "captured_outer_vars": [
+              "_notify",
+              "_open_file_action",
+              "audit",
+              "p",
+              "page"
+            ],
+            "calls_sibling_closures": [
+              "_notify",
+              "_open_file_action"
+            ],
+            "references_top_level": []
+          },
+          {
+            "name": "_domain_rule_icon",
+            "lineno": 2591,
+            "end_lineno": 2613,
+            "loc": 23,
+            "signature": "def _domain_rule_icon(rule_id: str) -> tuple[str, str]",
+            "nonlocals": [],
+            "captured_outer_vars": [
+              "p"
+            ],
+            "calls_sibling_closures": [],
+            "references_top_level": []
+          },
+          {
+            "name": "_build_domain_tab",
+            "lineno": 2615,
+            "end_lineno": 2927,
+            "loc": 313,
+            "signature": "def _build_domain_tab(sec_id: str, domain_findings: list[FindingItemDTO], title_txt: str, empty_txt: str) -> ft.Control",
+            "nonlocals": [],
+            "captured_outer_vars": [
+              "_domain_rule_icon",
+              "_jump_to_code",
+              "p",
+              "sec_by_cid"
+            ],
+            "calls_sibling_closures": [
+              "_domain_rule_icon",
+              "_jump_to_code"
+            ],
+            "references_top_level": []
+          },
+          {
+            "name": "_build_qt_tab",
+            "lineno": 2948,
+            "end_lineno": 3858,
+            "loc": 911,
+            "signature": "def _build_qt_tab(qt_sec) -> tuple[ft.Control, int]",
+            "nonlocals": [],
+            "captured_outer_vars": [
+              "_jump_to_code",
+              "_open_file_action",
+              "p",
+              "page"
+            ],
+            "calls_sibling_closures": [
+              "_jump_to_code",
+              "_open_file_action"
+            ],
+            "references_top_level": []
+          },
+          {
+            "name": "_switch_tab",
+            "lineno": 3895,
+            "end_lineno": 3900,
+            "loc": 6,
+            "signature": "def _switch_tab(idx: int) -> None",
+            "nonlocals": [],
+            "captured_outer_vars": [
+              "current_tab_state",
+              "page",
+              "tab_bodies",
+              "tab_body_host",
+              "tabs"
+            ],
+            "calls_sibling_closures": [],
+            "references_top_level": []
+          },
+          {
+            "name": "_on_tab_change",
+            "lineno": 3902,
+            "end_lineno": 3913,
+            "loc": 12,
+            "signature": "def _on_tab_change(e) -> None",
+            "nonlocals": [],
+            "captured_outer_vars": [
+              "current_tab_state",
+              "page",
+              "tab_bodies",
+              "tab_body_host"
+            ],
+            "calls_sibling_closures": [],
+            "references_top_level": []
+          }
+        ],
+        "section_comments": [
+          {
+            "lineno": 245,
+            "text": "# Compact executive Upgrade Readiness Verdict banner with clear traffic-light icon (red/yellow/green)"
+          },
+          {
+            "lineno": 321,
+            "text": "# --- Tab 1: Detected Stack & Versions + Agnostic Component Sections ---"
+          },
+          {
+            "lineno": 412,
+            "text": "# Compact executive highlight strip for Wave 2 & Wave 3 specialized analyses (AST, ABI, Quality, CWE, Suppressions)"
+          },
+          {
+            "lineno": 445,
+            "text": "# Build collapsed-by-default expandable file/module tree for Advanced Structural Analyses (AST / ABI / Includes)"
+          },
+          {
+            "lineno": 645,
+            "text": "# --- Tab 2: Full-Height Folder Tree View + 1-Row Issue Navigator Code Explorer ---"
+          },
+          {
+            "lineno": 751,
+            "text": "# Always pin Critical & High blocking files to the top!"
+          },
+          {
+            "lineno": 770,
+            "text": "# Group files into collapsible directory tree nodes (`ExpansionTile`), pinning folders with Critical/High to top"
+          },
+          {
+            "lineno": 838,
+            "text": "# Compact 1-line file header (no wasted vertical banner!)"
+          },
+          {
+            "lineno": 862,
+            "text": "# Compact Qt File Summary & Light Highlight Toggle (never creates noisy inline error boxes!)"
+          },
+          {
+            "lineno": 943,
+            "text": "# Ultra-compact 1-row Issue Navigator (replaces multi-row pill wall so >85% is pure source code!)"
+          },
+          {
+            "lineno": 953,
+            "text": "# Deduplicate keys keeping first annotation per line cleanly for Dropdown"
+          },
+          {
+            "lineno": 1609,
+            "text": "# Full-height split Row (`expand=True` \u2014 utilizes 100% of window space!)"
+          },
+          {
+            "lineno": 1658,
+            "text": "# --- Tab 3: Friendly Roadmap Tasks & Hours (Blockers / Critical / High pinned to top!) ---"
+          },
+          {
+            "lineno": 1739,
+            "text": "# --- Tab 4: Interactive Findings Explorer (Full-Height!) ---"
+          },
+          {
+            "lineno": 1861,
+            "text": "# Always preserve strict severity ordering: Critical -> High -> Medium -> Low -> Informational"
+          },
+          {
+            "lineno": 1974,
+            "text": "# --- Tab 5: Markdown Reports ---"
+          },
+          {
+            "lineno": 2032,
+            "text": "# --- Unified Tab 5: Markdown (.md) + Compact Collapsible HTML & PDF Drawer ---"
+          },
+          {
+            "lineno": 2117,
+            "text": "# Unified Reports Tab: single-line HTML & PDF strip (PDFs collapsed by default) + full-height Markdown (.md) reader below"
+          },
+          {
+            "lineno": 2367,
+            "text": "# --- Tab 6: Programmer-Friendly Per-File / Per-Hunk Suggested `.diff` Patches ---"
+          },
+          {
+            "lineno": 2985,
+            "text": "# Register a reusable Clipboard service on page.services when available (Flet 1.1.4 async API)"
+          },
+          {
+            "lineno": 3084,
+            "text": "# Deep Coupling Diagnostic Cards (wrapped with ScrollKey so Back restores exact card!)"
+          },
+          {
+            "lineno": 3225,
+            "text": "# Interactive Removal Workbench State (fixed widths inside Row(wrap=True) \u2014 NEVER expand=True!)"
+          },
+          {
+            "lineno": 3835,
+            "text": "# Append concrete Qt -> std:: mapping table and Qt Modules reach table"
+          }
+        ]
+      }
+    }
+  ]
+}

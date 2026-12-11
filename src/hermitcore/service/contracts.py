@@ -482,22 +482,70 @@ class EnvironmentInfoDTO:
 
 
 @runtime_checkable
-class AuditBackendProtocol(Protocol):
-    """Strict boundary contract between the audit backend and any replaceable GUI/frontend."""
-
-    def get_catalog_info(self) -> CatalogInfoDTO: ...
-
-    def get_environment_info(self) -> EnvironmentInfoDTO: ...
+@runtime_checkable
+class ScanExecutionProtocol(Protocol):
+    """Segregated contract for validating scan inputs and executing audit runs."""
 
     def validate_scan_request(self, request: ScanRequest) -> ScanValidationResult: ...
-
-    def preview_effective_config_toml(self, request: ScanRequest) -> str: ...
 
     def run_scan(
         self,
         request: ScanRequest,
         on_progress: ProgressCallback | None = None,
     ) -> ScanJobResult: ...
+
+
+@runtime_checkable
+class RuleCatalogProtocol(Protocol):
+    """Segregated contract for inspecting rule catalogs, overrides, and custom rules."""
+
+    def get_catalog_info(self) -> CatalogInfoDTO: ...
+
+    def list_rule_definitions(self) -> list[RuleCatalogEntryDTO]: ...
+
+    def save_rule_override(
+        self,
+        rule_id: str,
+        *,
+        enabled: bool,
+        severity_override: str = "",
+        display_name: str = "",
+        justification: str = "",
+        why_problem: str = "",
+        recommendation: str = "",
+    ) -> tuple[bool, str, list[RuleCatalogEntryDTO]]: ...
+
+    def reset_rule_override(self, rule_id: str | None = None) -> list[RuleCatalogEntryDTO]: ...
+
+    def save_custom_rule(
+        self, rule_data: dict[str, Any]
+    ) -> tuple[bool, str, list[RuleCatalogEntryDTO]]: ...
+
+    def delete_custom_rule(self, rule_id: str) -> list[RuleCatalogEntryDTO]: ...
+
+
+@runtime_checkable
+class WorkspacePreferencesProtocol(Protocol):
+    """Segregated contract for environment diagnostics, workspace preferences, and TOML/JSON settings."""
+
+    def get_environment_info(self) -> EnvironmentInfoDTO: ...
+
+    def preview_effective_config_toml(self, request: ScanRequest) -> str: ...
+
+    def get_workspace_preferences(self) -> WorkspacePreferencesDTO: ...
+
+    def save_workspace_preferences(self, root_path: str, output_dir: str) -> None: ...
+
+    def save_app_settings(self, settings: WorkspacePreferencesDTO) -> WorkspacePreferencesDTO: ...
+
+    def export_settings_json(self, target_path: str) -> str: ...
+
+    def import_settings_json(self, source_path: str) -> WorkspacePreferencesDTO: ...
+
+
+@runtime_checkable
+class AuditQueryProtocol(Protocol):
+    """Segregated contract for querying audit history, findings, annotated source, and session logs."""
 
     def list_history(self, output_dir: str) -> list[AuditRunOverview]: ...
 
@@ -526,7 +574,13 @@ class AuditBackendProtocol(Protocol):
 
     def compare_runs(self, baseline_dir: str, current_dir: str) -> ComparisonDeltaDTO: ...
 
-    def get_project_progress(self, output_dir: str) -> ProjectProgressSummaryDTO: ...
+    def get_project_progress(
+        self,
+        output_dir: str,
+        *,
+        project_slug: str = "",
+        profile_hash: str = "",
+    ) -> ProjectProgressSummaryDTO: ...
 
     def list_affected_files(self, audit_dir: str) -> list[AffectedFileSummaryDTO]: ...
 
@@ -537,36 +591,6 @@ class AuditBackendProtocol(Protocol):
         *,
         max_mb: float = 16.0,
     ) -> SourceFileViewDTO: ...
-
-    def get_workspace_preferences(self) -> WorkspacePreferencesDTO: ...
-
-    def save_workspace_preferences(self, root_path: str, output_dir: str) -> None: ...
-
-    def save_app_settings(self, settings: WorkspacePreferencesDTO) -> WorkspacePreferencesDTO: ...
-
-    def list_rule_definitions(self) -> list[RuleCatalogEntryDTO]: ...
-
-    def save_rule_override(
-        self,
-        rule_id: str,
-        *,
-        enabled: bool,
-        severity_override: str = "",
-        display_name: str = "",
-        justification: str = "",
-        why_problem: str = "",
-        recommendation: str = "",
-    ) -> tuple[bool, str, list[RuleCatalogEntryDTO]]: ...
-
-    def reset_rule_override(self, rule_id: str | None = None) -> list[RuleCatalogEntryDTO]: ...
-
-    def save_custom_rule(self, rule_data: dict[str, Any]) -> tuple[bool, str, list[RuleCatalogEntryDTO]]: ...
-
-    def delete_custom_rule(self, rule_id: str) -> list[RuleCatalogEntryDTO]: ...
-
-    def export_settings_json(self, target_path: str) -> str: ...
-
-    def import_settings_json(self, source_path: str) -> WorkspacePreferencesDTO: ...
 
     def validate_audit_dir(self, audit_dir: str) -> tuple[bool, list[str]]: ...
 
@@ -589,3 +613,14 @@ class AuditBackendProtocol(Protocol):
     ) -> None: ...
 
     def get_session_log_path(self) -> str: ...
+
+
+@runtime_checkable
+class AuditBackendProtocol(
+    ScanExecutionProtocol,
+    AuditQueryProtocol,
+    RuleCatalogProtocol,
+    WorkspacePreferencesProtocol,
+    Protocol,
+):
+    """Composite backend protocol preserving full compatibility for legacy consumers."""

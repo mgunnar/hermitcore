@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from hermitcore.reporting.pdf_capabilities import is_pdf_backend_available
 from hermitcore.reporting.pdf_charts import render_vector_chart
 from hermitcore.reporting.presentation import (
     VALID_REPORT_VIEWS,
@@ -72,15 +73,6 @@ class MarkdownBlock:
     kind: str  # h1 | h2 | h3 | paragraph | quote | bullet | code | table
     text: str = ""
     rows: list[list[str]] = field(default_factory=list)
-
-
-def is_pdf_backend_available() -> bool:
-    """Return True when dedicated `fpdf2` package is importable offline."""
-    try:
-        import fpdf  # noqa: F401
-    except ImportError:
-        return False
-    return True
 
 
 def _silence_font_subsetting_noise() -> None:

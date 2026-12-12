@@ -638,6 +638,13 @@ def emit_qt_findings_and_section(session: QtAuditSession, consolidator: AuditCon
                 "sql_count": session.sql_total,
                 "samples": session.subsystem_samples[:25],
             },
+            "removal_precision": {
+                "file_contamination_counts": dict(sorted(session.file_contamination_counts.items())),
+                "hybrid_ui_logic_count": session.file_contamination_counts.get("hybrid_ui_logic_mix", 0),
+                "hybrid_ui_logic_files": session.hybrid_ui_logic_files[:30],
+                "contextless_lambda_connect_count": session.contextless_lambda_connect_total,
+                "contextless_lambda_connect_samples": session.contextless_lambda_connect_samples[:30],
+            },
             "breaking_apis": {
                 "count": sum(session.breaking_api_counts.values()),
                 "guarded_count": session.guarded_breaking_count,

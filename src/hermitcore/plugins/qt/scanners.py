@@ -52,6 +52,10 @@ from hermitcore.plugins.qt.parsers import (
     _parse_qrc_xml,
     _parse_ui_xml,
 )
+from hermitcore.plugins.qt.removal_analyzer import (
+    QtLineIndex,
+    analyze_qt_file_removal_profile,
+)
 from hermitcore.plugins.qt.state import QtAuditSession
 
 
@@ -305,6 +309,7 @@ def scan_qt_cpp_symbols(session: QtAuditSession) -> None:
         # 3. Scan comment/string-stripped C++ code for Qt symbols, MOC macros, SIGNAL/SLOT,
         #    event loop/threading, subsystems, domain->UI leaks, and breaking APIs
         for fpath, code_only in session.artifacts.sanitized_code_by_file.items():
+            line_index = QtLineIndex.from_text(code_only)
             raw_lines = session.artifacts.raw_lines_by_file.get(fpath, [])
             line_guards = session.artifacts.line_guards_by_file.get(fpath, {})
             scopes = session.scope_keys_for_file(fpath)
@@ -317,7 +322,7 @@ def scan_qt_cpp_symbols(session: QtAuditSession) -> None:
             for group_name, pat in std_regexes:
                 for m in pat.finditer(code_only):
                     sym = m.group(0)
-                    ln = code_only.count("\n", 0, m.start()) + 1
+                    ln = line_index.line_at(m.start())
                     snip = raw_lines[ln - 1].strip() if ln <= len(raw_lines) else sym
                     session.std_group_symbols_seen.setdefault(group_name, set()).add(sym)
                     session.mod_files.setdefault("QtCore", set()).add(fpath)
@@ -347,7 +352,7 @@ def scan_qt_cpp_symbols(session: QtAuditSession) -> None:
 
             # 3b. MOC macros (Q_OBJECT, Q_GADGET, signals:, slots:)
             for m in _QT_MOC_RE.finditer(code_only):
-                ln = code_only.count("\n", 0, m.start()) + 1
+                ln = line_index.line_at(m.start())
                 snip = raw_lines[ln - 1].strip() if ln <= len(raw_lines) else m.group(0).strip()
                 session.mod_files.setdefault("QtCore", set()).add(fpath)
                 if len(session.moc_samples) < 35:
@@ -368,7 +373,7 @@ def scan_qt_cpp_symbols(session: QtAuditSession) -> None:
 
             # 3c. Legacy string-based SIGNAL() / SLOT() & modern pointer-to-member connect()
             for m in _QT_SIGNAL_SLOT_MACRO_RE.finditer(code_only):
-                ln = code_only.count("\n", 0, m.start()) + 1
+                ln = line_index.line_at(m.start())
                 snip = raw_lines[ln - 1].strip() if ln <= len(raw_lines) else m.group(0)
                 session.legacy_connect_total += 1
                 if len(session.legacy_connect_samples) < 35:
@@ -389,7 +394,7 @@ def scan_qt_cpp_symbols(session: QtAuditSession) -> None:
             # 3d. Event loop & Qt threading coupling
             for m in _QT_EVENT_LOOP_RE.finditer(code_only):
                 sym = m.group(0)
-                ln = code_only.count("\n", 0, m.start()) + 1
+                ln = line_index.line_at(m.start())
                 snip = raw_lines[ln - 1].strip() if ln <= len(raw_lines) else sym
                 session.event_loop_total += 1
                 session.event_loop_files.add(fpath)
@@ -407,7 +412,7 @@ def scan_qt_cpp_symbols(session: QtAuditSession) -> None:
                 file_had_leak = fpath in session.domain_leak_files
                 for m in _QT_UI_TYPE_RE.finditer(code_only):
                     sym = m.group(0)
-                    ln = code_only.count("\n", 0, m.start()) + 1
+                    ln = line_index.line_at(m.start())
                     snip = raw_lines[ln - 1].strip() if ln <= len(raw_lines) else sym
                     session.domain_leak_total += 1
                     session.domain_leak_files.add(fpath)
@@ -424,7 +429,7 @@ def scan_qt_cpp_symbols(session: QtAuditSession) -> None:
             for m in _QT_SETTINGS_RE.finditer(code_only):
                 session.settings_total += 1
                 if len(session.subsystem_samples) < 35:
-                    ln = code_only.count("\n", 0, m.start()) + 1
+                    ln = line_index.line_at(m.start())
                     snip = raw_lines[ln - 1].strip() if ln <= len(raw_lines) else "QSettings"
                     session.subsystem_samples.append(
                         {"path": safe_f, "rel_path": rel_f, "line": ln, "symbol": "QSettings (Persistência)", "snippet": snip[:160]}
@@ -432,7 +437,7 @@ def scan_qt_cpp_symbols(session: QtAuditSession) -> None:
             for m in _QT_NETWORK_RE.finditer(code_only):
                 session.network_total += 1
                 if len(session.subsystem_samples) < 35:
-                    ln = code_only.count("\n", 0, m.start()) + 1
+                    ln = line_index.line_at(m.start())
                     snip = raw_lines[ln - 1].strip() if ln <= len(raw_lines) else m.group(0)
                     session.subsystem_samples.append(
                         {"path": safe_f, "rel_path": rel_f, "line": ln, "symbol": f"{m.group(0)} (QtNetwork)", "snippet": snip[:160]}
@@ -440,7 +445,7 @@ def scan_qt_cpp_symbols(session: QtAuditSession) -> None:
             for m in _QT_SQL_RE.finditer(code_only):
                 session.sql_total += 1
                 if len(session.subsystem_samples) < 35:
-                    ln = code_only.count("\n", 0, m.start()) + 1
+                    ln = line_index.line_at(m.start())
                     snip = raw_lines[ln - 1].strip() if ln <= len(raw_lines) else m.group(0)
                     session.subsystem_samples.append(
                         {"path": safe_f, "rel_path": rel_f, "line": ln, "symbol": f"{m.group(0)} (QtSql)", "snippet": snip[:160]}
@@ -552,7 +557,7 @@ def scan_qt_cpp_symbols(session: QtAuditSession) -> None:
             if breaking_regex is not None:
                 for m in breaking_regex.finditer(code_only):
                     api = m.group(0)
-                    ln = code_only.count("\n", 0, m.start()) + 1
+                    ln = line_index.line_at(m.start())
                     ln_guard = line_guards.get(ln, "")
                     if _is_qt_version_guarded(ln_guard):
                         session.guarded_breaking_count += 1
@@ -578,6 +583,46 @@ def scan_qt_cpp_symbols(session: QtAuditSession) -> None:
                                     context=ln_guard,
                                 )
                             )
+
+            # 3h. Per-file Qt contamination profile & contextless lambda connect traps
+            qt_incs_for_file = tuple(
+                inc[1]
+                for inc in session.artifacts.includes_by_file.get(fpath, [])
+                if len(inc) >= 2 and isinstance(inc[1], str) and inc[1].startswith("Q")
+            )
+            profile = analyze_qt_file_removal_profile(
+                file_path=fpath,
+                sanitized_code=code_only,
+                raw_lines=raw_lines,
+                qt_includes=qt_incs_for_file,
+                project_has_qt=any(sk in session.proj_modules for sk in scopes),
+            )
+            cls_key = profile.classification
+            session.file_contamination_counts[cls_key] = (
+                session.file_contamination_counts.get(cls_key, 0) + 1
+            )
+            if profile.is_hybrid_ui_logic and len(session.hybrid_ui_logic_files) < 50:
+                session.hybrid_ui_logic_files.append(
+                    {
+                        "path": safe_f,
+                        "rel_path": rel_f,
+                        "classification": cls_key,
+                        "traps_count": len(profile.traps),
+                    }
+                )
+            for trap in profile.traps:
+                if trap.trap_kind == "contextless_lambda_connect":
+                    session.contextless_lambda_connect_total += 1
+                    if len(session.contextless_lambda_connect_samples) < 30:
+                        session.contextless_lambda_connect_samples.append(
+                            {
+                                "path": safe_f,
+                                "rel_path": rel_f,
+                                "line": trap.line,
+                                "symbol": trap.symbol,
+                                "snippet": trap.snippet[:160],
+                            }
+                        )
 
 
 def scan_qt_binaries_and_fanin(session: QtAuditSession, consolidator: AuditConsolidator) -> None:

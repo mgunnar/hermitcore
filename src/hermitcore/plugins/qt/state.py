@@ -118,6 +118,10 @@ class QtAuditSession:
     tier_rows: list[dict[str, Any]] = field(default_factory=list)
     qt_units: list[dict[str, Any]] = field(default_factory=list)
     tier_counts: dict[str, int] = field(default_factory=dict)
+    file_contamination_counts: dict[str, int] = field(default_factory=dict)
+    hybrid_ui_logic_files: list[dict[str, Any]] = field(default_factory=list)
+    contextless_lambda_connect_total: int = 0
+    contextless_lambda_connect_samples: list[dict[str, Any]] = field(default_factory=list)
     quick_wins_count: int = 0
     impl_only_count: int = 0
     header_public_count: int = 0
